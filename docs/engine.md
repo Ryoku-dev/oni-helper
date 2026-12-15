@@ -1,8 +1,14 @@
 # Answers and read aloud
 
-The bubble, selection menu, saved actions, excerpts and local speech work without configuring a model. To get answers, choose a model served by an OpenAI-compatible Chat Completions endpoint.
+## Ryoni
 
-## Local model
+Open **Ryoni → Settings → Oni Helper** or run `oni-helper settings`. Pick a model under Pi (recommended) or OMP. This requires a Ryoni build with the Oni Helper settings page and runner. Connect your provider in that harness first. Use **Open Helper** to try it. The choice persists through disabling or restarting Oni and does not change defaults for ordinary chats or bots.
+
+The helper stores the harness, provider and model IDs alongside its switches in `~/.config/oni-helper/settings.json`. `oni-helper preferences` prints these preferences without text or credentials. On send, the runner checks the active model, uses an ephemeral session without tools, and streams the answer back. Your chosen provider receives the question, included selection or screen image and context for follow-ups. Changing the destination ends the current conversation. An unavailable model stops the request without trying a different provider.
+
+## Standalone server
+
+With no Ryoni model chosen, you can connect directly to an OpenAI-compatible Chat Completions endpoint. The following environment settings only control this direct connection.
 
 Use a model already available on your server. The following example assumes a model named `my-model` on the default local endpoint. Replace that name with the exact model ID.
 
@@ -14,11 +20,11 @@ Use a model already available on your server. The following example assumes a mo
    ONI_HELPER_BASE_URL=http://127.0.0.1:11434/v1
    ```
 
-3. Run `systemctl --user restart oni-helper.service`. Select a short phrase, tap Right Alt three times and ask a question.
+3. Run `systemctl --user restart oni-helper.service`. Select a short phrase, press **Super + /** and ask a question.
 
-The engine appends `/chat/completions` to the API base URL. Auto uses the configured model. Opening the menu makes no network request. Only an action or a submitted question contacts the server. If a request fails, check the model ID and whether the server is listening. Starting `oni-helper serve` directly uses the same variables from your process environment.
+The engine appends `/chat/completions` to the API base URL. Opening the menu makes no network request. Only an action or a submitted question contacts the server. If a request fails, check the model ID and whether the server is listening. Starting `oni-helper serve` directly uses the same variables from your process environment.
 
-## Remote models
+### Remote servers
 
 A remote model receives your question, the selection and its context, including any supplied page title, address and images. Follow-ups send the previous turns. To opt in, set an HTTPS API base URL, the model ID and `ONI_HELPER_ALLOW_REMOTE=1`. This also applies to servers on your LAN. If your server requires a bearer token, supply it through `ONI_HELPER_API_KEY` in the private environment file. Keep it out of the URL, shell history and Git. Use file mode `0600`.
 

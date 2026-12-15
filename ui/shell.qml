@@ -1,5 +1,5 @@
 //@ pragma Env QML_XHR_ALLOW_FILE_READ=1
-//@ pragma AppId oni-helper
+//@ pragma AppId dev.ryoku.OniHelper
 import QtQuick
 import Quickshell
 import Quickshell.Io

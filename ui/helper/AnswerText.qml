@@ -21,7 +21,7 @@ Column {
         mono: Look.mono, codePx: Math.round(12.5 * root.s), code: Look.codeInk, codeBg: Look.inlineCode,
         link: Look.linkInk, kw: Look.syntax.kw, str: Look.syntax.str, num: Look.syntax.num, com: Look.syntax.com, fn: Look.syntax.fn
     })
-    readonly property string caretHtml: "<span style=\"color:" + Lithic.sel + "\">\u258d</span>"
+    readonly property string caretHtml: "<span style=\"color:" + Look.accent + "\">\u258d</span>"
     readonly property var parts: Answer.blocks(root.text, root.ink, root.caret ? root.caretHtml : "")
     spacing: Math.round(10 * root.s)
 

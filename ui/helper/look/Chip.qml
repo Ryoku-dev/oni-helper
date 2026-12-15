@@ -20,9 +20,9 @@ Shape {
     readonly property bool hovered: area.containsMouse || root.lit
     readonly property bool pressed: area.pressed
     readonly property real inset: Math.round((root.text.length > 0 ? 12 : 8) * root.s)
-    readonly property color ink: root.tier === "accent" ? Lithic.onSel
+    readonly property color ink: root.tier === "accent" ? Look.onAccent
         : root.tier === "tonal" || (root.chosen && Look.material) ? Look.tonalInk : Lithic.fg
-    readonly property color rest: root.tier === "accent" ? Lithic.sel
+    readonly property color rest: root.tier === "accent" ? Look.accent
         : root.tier === "tonal" ? Look.tonal
         : root.tier === "line" ? (Look.material ? Lithic.alpha(Lithic.fg, Look.dark ? 0.08 : 0.06) : Look.adwaita ? Lithic.alpha(Lithic.fg, Look.dark ? 0.1 : 0.08) : "transparent")
         : root.chosen ? Look.cursorRow : "transparent"
@@ -64,7 +64,7 @@ Shape {
             anchors.verticalCenter: parent.verticalCenter
             visible: root.keyHint.length > 0
             key: root.keyHint
-            ink: root.tier === "accent" ? Lithic.alpha(Lithic.onSel, 0.75) : Lithic.fg3
+            ink: root.tier === "accent" ? Lithic.alpha(Look.onAccent, 0.75) : Lithic.fg3
             onAccent: root.tier === "accent"
         }
         Symbol {

@@ -147,7 +147,7 @@ func oniHelperCall(t *testing.T, d *daemon, method, args string) (any, error) {
 func TestOniHelperOffDoesNothing(t *testing.T) {
 	fake := newOniHelperFake(t)
 	d, h := newOniHelperTest(t, false)
-	for _, method := range []string{"tap", "open", "summon", "pointer", "dismiss", "run", "followup", "regenerate", "cancel", "page",
+	for _, method := range []string{"toggle", "open", "summon", "pointer", "dismiss", "run", "followup", "regenerate", "cancel", "page",
 		"keep", "saveAction", "removeAction", "pin", "setLanguage", "speak", "speakStop", "voices", "replace", "insert",
 		"undo", "copy", "disable", "refresh"} {
 		if _, err := oniHelperCall(t, d, method, `{"action":"explain","prompt":"x","text":"x"}`); !errors.Is(err, errOniHelperOff) {
@@ -193,45 +193,27 @@ func TestOniHelperSwitchOffStopsRun(t *testing.T) {
 	if f := oniHelperTopicFrame(t, h); f.On || len(f.Pages) != 0 {
 		t.Fatalf("frame after off: %+v", f)
 	}
-	if _, err := oniHelperCall(t, d, "tap", `{}`); !errors.Is(err, errOniHelperOff) {
-		t.Fatalf("tap after off: %v", err)
+	if _, err := oniHelperCall(t, d, "toggle", `{}`); !errors.Is(err, errOniHelperOff) {
+		t.Fatalf("toggle after off: %v", err)
 	}
 }
 
-func TestOniHelperTripleTapTiming(t *testing.T) {
+func TestShortcutOpensInOnePressAndClosesWithoutRecapture(t *testing.T) {
 	newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)
-	var clockMu sync.Mutex
-	clock := time.Unix(1000, 0)
-	h.mu.Lock()
-	h.now = func() time.Time { clockMu.Lock(); defer clockMu.Unlock(); return clock }
-	h.mu.Unlock()
-	tap := func(after time.Duration) int {
-		clockMu.Lock()
-		clock = clock.Add(after)
-		clockMu.Unlock()
-		value, err := oniHelperCall(t, d, "tap", `{}`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return value.(map[string]int)["count"]
+	h.readContext = func() (oniContext, error) { return oniContext{Text: "selection"}, nil }
+	if _, err := oniHelperCall(t, d, "toggle", `{}`); err != nil {
+		t.Fatal(err)
 	}
-	// A pause longer than 300 ms starts the count again.
-	if got := []int{tap(0), tap(400 * time.Millisecond), tap(250 * time.Millisecond)}; got[0] != 1 || got[1] != 1 || got[2] != 2 {
-		t.Fatalf("counts %v", got)
+	if f := oniHelperTopicFrame(t, h); f.Surface != "composer" || !f.Keyboard || f.Selection.Text != "selection" {
+		t.Fatalf("unexpected surface: %+v", f)
 	}
-	if f := oniHelperTopicFrame(t, h); f.Surface != "none" {
-		t.Fatalf("opened on two taps: %s", f.Surface)
+	h.readContext = func() (oniContext, error) { t.Fatal("read selection on close"); return oniContext{}, nil }
+	if _, err := oniHelperCall(t, d, "toggle", `{}`); err != nil {
+		t.Fatal(err)
 	}
-	if got := tap(300 * time.Millisecond); got != 3 {
-		t.Fatalf("third tap counted %d", got)
-	}
-	f := oniHelperTopicFrame(t, h)
-	if f.Surface != "composer" || !f.Keyboard || f.Seq != 1 || f.Anchor.Kind != "probe" || f.Anchor.Output != "DP-1" {
-		t.Fatalf("summon frame: %+v", f)
-	}
-	if got := tap(100 * time.Millisecond); got != 1 {
-		t.Fatalf("count after summon: %d", got)
+	if f := oniHelperTopicFrame(t, h); f.Surface != "none" || f.Selection.Text != "" {
+		t.Fatal("still open")
 	}
 }
 
@@ -478,7 +460,7 @@ func TestOniHelperRunFailures(t *testing.T) {
 func TestOniHelperRunNeedsText(t *testing.T) {
 	newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)
-	if err := h.summon(true); err != nil {
+	if err := h.open(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := oniHelperCall(t, d, "run", `{"action":"explain"}`); !errors.Is(err, errOniHelperNoText) {
@@ -510,7 +492,7 @@ func TestOniHelperScreenChipSendsPicture(t *testing.T) {
 		}
 		return "copied words", nil
 	}
-	if err := h.summon(true); err != nil {
+	if err := h.open(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := oniHelperCall(t, d, "run", `{"prompt":"Explain","context":["screen"],"copied":true}`); err != nil {
@@ -525,6 +507,10 @@ func TestOniHelperScreenChipSendsPicture(t *testing.T) {
 func TestOniHelperAtspiReplaceAndUndo(t *testing.T) {
 	newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)
+	// Browser opt-out must not disable editing in unrelated native apps.
+	if _, err := d.settings.preferences(json.RawMessage(`{"browser":false}`)); err != nil {
+		t.Fatal(err)
+	}
 	target := &oniReplaceTarget{original: "hello world", start: 6, end: 11, selected: true, window: "w1", pid: 4242}
 	h.readContext = func() (oniContext, error) { return oniContext{Text: "world", Source: "selection", target: target}, nil }
 	type write struct {

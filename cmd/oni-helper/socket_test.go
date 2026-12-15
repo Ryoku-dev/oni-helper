@@ -195,3 +195,71 @@ func TestNativeHostDisconnectClearsOnlyItsSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestRyoniPreferencesAreAtomicAndIndependentOfChat(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("ONI_HELPER_MODEL", "")
+	e := engine.New()
+	t.Cleanup(e.Close)
+	path := filepath.Join(t.TempDir(), "settings.json")
+	d := &daemon{engine: e}
+	if err := d.init(path); err != nil {
+		t.Fatal(err)
+	}
+	change := func(raw string) preferences {
+		t.Helper()
+		v, err := d.dispatch(42, request{Method: "configure", Args: json.RawMessage(raw)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(preferences)
+	}
+	if p := change(`{"browser":false}`); !p.Enabled || p.Browser || p.Configured || p.Harness != "pi" {
+		t.Fatalf("unexpected defaults %+v", p)
+	}
+	if p := change(`{"harness":"pi","provider":"example","model":"example/fast"}`); !p.Configured || p.Model != "example/fast" || p.Browser {
+		t.Fatal(p)
+	}
+	for _, raw := range []string{`{"enabled":false,"model":"invalid"}`, `{"harness":"other","provider":"x","model":"x"}`, `{"provider":"x","harness":"pi","model":"--help"}`, `{"enabled":null}`, `{"on":false}`} {
+		if _, err := d.dispatch(42, request{Method: "configure", Args: json.RawMessage(raw)}); err == nil {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+	next := &daemon{engine: e}
+	if err := next.init(path); err != nil {
+		t.Fatal(err)
+	}
+	p, err := next.dispatch(42, request{Method: "preferences"})
+	if err != nil || p != (preferences{Enabled: true, Browser: false, Harness: "pi", Provider: "example", Model: "example/fast", Configured: true}) {
+		t.Fatal(p, err)
+	}
+	if f := oniHelperTopicFrame(t, d.oniHelper); !f.Status.Ready || f.Status.Model != "example/fast" {
+		t.Fatal(f.Status)
+	}
+	if change(`{"enabled":false}`).Enabled || !change(`{"enabled":true}`).Configured {
+		t.Fatal("lost harness on disable")
+	}
+}
+
+func TestBrowserPreferenceClearsSelectionAndIgnoresLateMessages(t *testing.T) {
+	newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true)
+	send := func() {
+		if _, err := d.browserCall(77, json.RawMessage(`{"host":"firefox-77","msg":{"type":"selection","text":"fixture","url":"https://example.org"}}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send()
+	if oniHelperTopicFrame(t, h).Surface != "pill" {
+		t.Fatal("missing initial pill")
+	}
+	if _, err := d.dispatch(77, request{Method: "configure", Args: json.RawMessage(`{"browser":false}`)}); err != nil {
+		t.Fatal(err)
+	}
+	send()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.browser != nil || h.pending != nil || h.frame.Surface != "none" || !h.on {
+		t.Fatal("late browser event reached the helper")
+	}
+}

@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Oni Helper
+GenericName=Selection assistant
+Comment=Ask about selected text, your screen or a new question
+Exec=oni-helper summon
+TryExec=oni-helper
+Icon=dev.ryoku.OniHelper
+Terminal=false
+Categories=Utility;
+Keywords=Ryoku;Ryoni;assistant;selection;translate;summarize;
+StartupNotify=false
+Actions=Settings;
+
+[Desktop Action Settings]
+Name=Oni Helper Settings
+Exec=oni-helper settings

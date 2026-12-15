@@ -12,6 +12,8 @@ Scope {
     id: oni
 
     property var frame: ({})
+    readonly property alias overlay: host.item
+    property var deferredFrame: null
     readonly property bool on: oni.frame.on === true
     readonly property string surface: String(oni.frame.surface || "none")
     readonly property var anchor: oni.frame.anchor || null
@@ -56,7 +58,9 @@ Scope {
     // dismiss beside it would clear the selection or the answer it works on.
     // Here, not on the window, which may be gone by then.
     function finish(method, args) {
+        const seq = oni.seq;
         oni.call(method, args, (ok, value, error) => {
+            if (oni.seq !== seq) return;
             if (!ok && error)
                 oni.say(String(error));
             oni.call("dismiss", {}, () => {});   // refused once the call turned the helper off
@@ -81,9 +85,9 @@ Scope {
 
     function take(data) {
         const f = data && typeof data === "object" ? data : { on: false };
-        oni.frame = f;
         if (f.on !== true) {
             oni.drop();
+            oni.frame = f;
             return;
         }
         const seq = Number(f.seq || 0);
@@ -99,19 +103,33 @@ Scope {
             oni.lastNotice = mark;
             if (notice !== "") oni.say(notice, f.undo === true);
         }
-        if (f.anchor && f.anchor.kind === "probe" && fresh && f.surface !== "none") {
+        // A dismiss clears the daemon's pages immediately. Keep the painted
+        // frame until the exit ends, even if the stream delivers a late update.
+        if (f.anchor && f.anchor.kind === "probe" && (fresh || oni.probing) && f.surface !== "none") {
+            oni.deferredFrame = f;
+            if (!oni.probing) probe.start();
             oni.probing = true;
-            probe.start();
             return;
         }
-        if (f.anchor && f.anchor.kind !== "probe")
+        if (oni.probing) {
+            probe.stop();
             oni.probing = false;
+        }
+        if (oni.overlay && f.surface === "none")
+            oni.overlay.daemonClosed();
+        if (oni.overlay && oni.overlay.closing && seq === oni.overlay.seenSeq) {
+            oni.deferredFrame = f;
+            return;
+        }
+        oni.deferredFrame = null;
+        oni.frame = f;
         if (f.surface !== "none" && seq !== oni.doneSeq)
             oni.up = true;
     }
     // everything goes at once (Oni Helper turned off)
     function drop() {
         probe.stop();
+        oni.deferredFrame = null;
         oni.probing = false;
         oni.up = false;
         oni.seq = -1;
@@ -201,19 +219,25 @@ Scope {
             // the surface opens on the focused output
             if (screen)
                 oni.call("pointer", { output: screen.name, x: Math.round(x), y: Math.round(y) });
-            else
+            else {
                 oni.probing = false;
+                oni.take(oni.deferredFrame);
+            }
         }
     }
 
     LazyLoader {
         id: host
-        active: oni.up && !oni.probing
+        active: oni.up
         HelperHost {
             helper: oni
             onFinished: {
-                oni.doneSeq = oni.seq;
+                oni.doneSeq = Number(oni.frame.seq || 0);
                 oni.up = false;
+                if (!oni.probing && oni.deferredFrame) {
+                    oni.frame = oni.deferredFrame;
+                    oni.deferredFrame = null;
+                }
             }
         }
     }

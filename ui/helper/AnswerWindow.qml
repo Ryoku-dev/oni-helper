@@ -36,6 +36,7 @@ Bubble {
     readonly property var lastTurn: root.turns.length ? root.turns[root.turns.length - 1] : ({})
     readonly property bool hasAnswer: !root.writing && !root.failed && String(root.lastTurn.text || "") !== ""
     signal close()
+    signal settings()
     signal pinToggle()
     signal stop()
     signal regenerate()
@@ -52,22 +53,22 @@ Bubble {
     signal resizeBy(real dx, real dy)
     signal resizeDone()
 
-    readonly property real pad: Math.round(16 * root.s)
-    readonly property real headH: Math.round(54 * root.s)
+    readonly property real pad: Math.round(20 * root.s)
+    readonly property real headH: Math.round(62 * root.s)
     readonly property real deckGap: Math.round(10 * root.s)
     readonly property real bodyTop: (quoteBlock.visible ? quoteBlock.y + quoteBlock.height : root.headH) + Math.round(12 * root.s)
     // the height that shows the whole thread, before any cap
     readonly property real naturalHeight: root.bodyTop + bodyCol.height + Math.round(14 * root.s) + deck.height + root.deckGap
-    width: Math.round(460 * root.s)
+    width: Math.round(504 * root.s)
     height: root.fit ? Math.max(Math.round(300 * root.s), Math.min(root.naturalHeight, root.maxBody)) : root.fixedHeight
 
     readonly property var order: {
-        const out = ["pin", "close"];
+        const out = ["settings", "pin", "close"];
         if (quoteBlock.visible) out.push("quote");
         if (root.writing) {
             out.push("regen");
         } else {
-            if (String(root.lastTurn.text || "") !== "") out.push("acopy");
+            if (root.write && String(root.lastTurn.text || "") !== "") out.push("acopy");
             if (Number(root.lastTurn.alts || 1) > 1) out.push("prev", "next");
             if (String(root.lastTurn.prompt || "") !== "") out.push("edit");
             out.push("regen", "regen:menu");
@@ -121,6 +122,7 @@ Bubble {
     }
     function activate(key) {
         switch (key) {
+        case "settings": root.settings(); break;
         case "pin": root.pinToggle(); break;
         case "close": root.close(); break;
         case "quote": root.quoteOpen = !root.quoteOpen; break;
@@ -165,8 +167,20 @@ Bubble {
         if (alt && k === Qt.Key_Right) { root.goAlt(1); return true; }
         if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
             if (root.cursor !== "" && root.ring) root.activate(root.cursor);
-            else if (!root.writing && k !== Qt.Key_Space) root.primary();
+            else if (root.hasAnswer && k !== Qt.Key_Space) root.primary();
             return true;
+        }
+        // Start typing anywhere on an answer. Leave shortcuts, navigation
+        // and input-method events to Qt and keep the first typed character.
+        if (!followUp.input.activeFocus && !(event.modifiers & Qt.MetaModifier) && !alt) {
+            const paste = ctrl && k === Qt.Key_V;
+            if (paste || (!ctrl && event.text && event.text.charCodeAt(0) >= 32 && k !== Qt.Key_Delete)) {
+                root.ring = false;
+                root.setCursor("@follow");
+                if (paste) followUp.input.paste();
+                else followUp.input.insert(followUp.input.cursorPosition, event.text);
+                return true;
+            }
         }
         if (k === Qt.Key_Down || k === Qt.Key_PageDown) { body.flick(k === Qt.Key_Down ? 40 : body.height * 0.9); return true; }
         if (k === Qt.Key_Up || k === Qt.Key_PageUp) { body.flick(k === Qt.Key_Up ? -40 : -body.height * 0.9); return true; }
@@ -201,14 +215,14 @@ Bubble {
             id: badge
             x: root.pad
             anchors.verticalCenter: parent.verticalCenter
-            box: 28
+            box: 30
         }
         Text2 {
             x: badge.x + badge.width + Math.round(11 * root.s)
             anchors.verticalCenter: parent.verticalCenter
             width: headButtons.x - x - Math.round(10 * root.s)
             text: root.title.replace(/\s+/g, " ")
-            px: 15
+            px: 16
             w: Font.DemiBold
             Accessible.role: Accessible.Heading
         }
@@ -218,6 +232,15 @@ Bubble {
             anchors.rightMargin: Math.round(10 * root.s)
             anchors.verticalCenter: parent.verticalCenter
             spacing: Math.round(2 * root.s)
+            IconButton {
+                box: 30
+                glyph: "tune"
+                glyphSize: 17
+                label: I18n.tr("Oni Helper settings")
+                lit: root.lit("settings")
+                focusShown: lit
+                onClicked: root.settings()
+            }
             IconButton {
                 box: 30
                 glyph: "keep"
@@ -305,6 +328,7 @@ Bubble {
                     width: bodyCol.width
                     turn: index < root.turns.length ? root.turns[index] : ({})
                     question: root.turns.length > 1
+                    showCopy: root.write || index < root.turns.length - 1
                     ring: root.ring
                     cursor: root.cursor
                     onCopyAnswer: text => root.copyText(text)
@@ -388,7 +412,7 @@ Bubble {
                         text: root.write ? I18n.tr("Replace") : I18n.tr("Copy")
                         glyph: root.write ? "" : "content_copy"
                         keyHint: "Enter"
-                        tier: root.hasAnswer ? "accent" : "line"
+                        tier: root.hasAnswer ? "tonal" : "quiet"
                         enabled: root.hasAnswer
                         lit: root.lit("primary")
                         focusShown: root.lit("primary")

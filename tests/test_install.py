@@ -53,9 +53,10 @@ fi""")
         self.invoke("--no-start", "--shortcuts")
         self.invoke("--no-start", "--shortcuts")
         self.assertTrue(os.access(self.binary, os.X_OK))
+        self.assertFalse((self.ui.parent / "tests").exists())
         self.assertEqual(self.ui.read_bytes(), (ROOT / "ui/shell.qml").read_bytes())
         self.assertIn("ExecStart=%h/.local/bin/oni-helper serve", self.service.read_text())
-        self.assertIn(f'Alt+Alt_R repeat=false {{ spawn "{self.binary}" "tap"; }}', self.user.read_text())
+        self.assertIn(f'Super+slash repeat=false {{ spawn "{self.binary}" "toggle"; }}', self.user.read_text())
         self.assertEqual(self.user.read_text().count("Mod+Shift+O"), 1)
         config = self.home / ".config/oni-helper/model.env"
         config.parent.mkdir(parents=True)
@@ -75,6 +76,24 @@ fi""")
         self.assertNotIn("systemctl", log)
         self.assertNotIn("reload", log)
 
+    def test_upgrade_releases_alt_and_installs_launcher(self):
+        self.invoke("--no-start", "--shortcuts")
+        launcher = self.home / ".local/share/applications/dev.ryoku.OniHelper.desktop"
+        self.assertIn("Name=Oni Helper", launcher.read_text())
+        self.assertIn(f"//@ pragma AppId {launcher.stem}\n", self.ui.read_text())
+        icon = self.home / f".local/share/icons/hicolor/scalable/apps/{launcher.stem}.svg"
+        self.assertIn(f"Icon={icon.stem}\n", launcher.read_text())
+        self.assertTrue(icon.is_file())
+        self.assertIn("Exec=oni-helper settings", launcher.read_text())
+        self.user.write_text(self.user.read_text().replace('Super+slash', 'Alt+Alt_R').replace('"toggle"', '"tap"'))
+        self.invoke("--no-start")
+        self.assertEqual(self.user.read_text().count("Super+slash"), 1)
+        self.assertNotIn('"tap"', self.user.read_text())
+        self.invoke("--no-start", remove=True)
+        self.assertFalse(launcher.exists())
+        self.assertFalse(icon.exists())
+        self.assertEqual(self.user.read_bytes(), self.original)
+
     def test_service_lifecycle_without_shortcuts(self):
         self.invoke()
         self.assertEqual(self.user.read_bytes(), self.original)
@@ -86,13 +105,13 @@ fi""")
 
     def test_live_niri_watches_includes_without_a_reload_action(self):
         self.invoke("--shortcuts")
-        self.assertIn("Alt+Alt_R", self.user.read_text())
+        self.assertIn("Super+slash", self.user.read_text())
         self.invoke(remove=True)
         self.assertEqual(self.original, self.user.read_bytes())
         self.assertNotIn("wm act config.reload", self.log.read_text())
 
     def test_refuse_conflicts_before_install(self):
-        for key in ("Alt+Alt_R", "Mod+Shift+O", "Shift+Super+o"):
+        for key in ("Mod+slash", "Super+Slash", "Mod+Shift+O", "Shift+Super+o"):
             (self.niri / "rebinds.kdl").write_text(f'binds {{ {key} {{ spawn "other"; }}; }}\n')
             self.assertIn("already in use", self.invoke("--shortcuts", fail=True))
             self.assertEqual(self.user.read_bytes(), self.original)
@@ -123,7 +142,7 @@ fi""")
         self.assertEqual(self.user.read_bytes(), self.original)
         self.binary.unlink()
         self.invoke("--shortcuts")
-        changed = self.user.read_text().replace('"tap"', '"other"')
+        changed = self.user.read_text().replace('"toggle"', '"other"')
         self.user.write_text(changed)
         self.invoke(remove=True, fail=True)
         self.assertEqual(self.user.read_text(), changed)

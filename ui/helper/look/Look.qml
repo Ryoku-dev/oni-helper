@@ -30,12 +30,16 @@ Singleton {
     readonly property bool still: Lithic.reduceMotion
     readonly property var planes: Lithic.planes(look.design)
 
+    // Cool ink from the current palette. Keep the strongest contrast for
+    // the one action that sends data, not the icon or the entire panel.
+    readonly property color accent: Lithic.mix(Lithic.lapis, Lithic.fg, look.dark ? 0.37 : 0.5)
+    readonly property color onAccent: look.bubble
     // ── planes: every helper surface floats over somebody else's page
-    readonly property color bubble: look.material ? Lithic.mix(Lithic.stone4, Lithic.sel, look.dark ? 0.06 : 0.05)
+    readonly property color bubble: look.material ? Lithic.mix(Lithic.stone4, Lithic.lapis, look.dark ? 0.06 : 0.05)
         : look.adwaita ? (look.dark ? Lithic.mix(Lithic.stone4, Lithic.fg, 0.06) : Lithic.stone4)
-        : look.fluent ? Lithic.mix(look.planes.card, Lithic.sel, look.dark ? 0.04 : 0.03)
-        : Lithic.stone4
-    readonly property color bubbleStroke: look.lithic ? Lithic.vein
+        : look.fluent ? Lithic.mix(look.planes.card, Lithic.lapis, look.dark ? 0.04 : 0.03)
+        : Lithic.mix(Lithic.stone4, Lithic.lapis, look.dark ? 0.065 : 0.035)
+    readonly property color bubbleStroke: look.lithic ? Lithic.alpha(Lithic.fg, look.dark ? 0.19 : 0.14)
         : look.fluent ? Lithic.alpha(Lithic.fg, look.dark ? 0.14 : 0.13)
         : look.adwaita ? Lithic.alpha(Lithic.fg, look.dark ? 0.1 : 0.09)
         : "transparent"
@@ -44,7 +48,7 @@ Singleton {
     readonly property var shadows: look.material ? [{ y: 3, blur: 12, spread: 1, a: look.dark ? 0.55 : 0.16 }, { y: 1, blur: 3, spread: 0, a: look.dark ? 0.5 : 0.2 }]
         : look.adwaita ? [{ y: 4, blur: 20, spread: 1, a: look.dark ? 0.6 : 0.13 }, { y: 1, blur: 3, spread: 1, a: look.dark ? 0.4 : 0.08 }]
         : look.fluent ? [{ y: 8, blur: 26, spread: 0, a: look.dark ? 0.62 : 0.18 }, { y: 1, blur: 3, spread: 0, a: look.dark ? 0.3 : 0.08 }]
-        : [{ y: 10, blur: 28, spread: -2, a: look.dark ? 0.9 : 0.3 }]
+        : [{ y: 10, blur: 28, spread: -2, a: look.dark ? 0.65 : 0.22 }]
     // the room a surface keeps round itself for its shadow (reference px)
     readonly property real bleed: 30
 
@@ -52,8 +56,8 @@ Singleton {
     readonly property color well: look.material ? Lithic.alpha(Lithic.fg, look.dark ? 0.07 : 0.05)
         : look.adwaita ? Lithic.alpha(Lithic.fg, look.dark ? 0.08 : 0.06)
         : look.fluent ? Lithic.alpha(look.dark ? Lithic.fg : "#ffffff", look.dark ? 0.05 : 0.7)
-        : Lithic.alpha(Lithic.ground, 0.5)
-    readonly property color wellStroke: look.lithic ? Lithic.vein
+        : Lithic.alpha(Lithic.fg, look.dark ? 0.055 : 0.045)
+    readonly property color wellStroke: look.lithic ? Lithic.alpha(Lithic.fg, 0.1)
         : look.fluent ? Lithic.alpha(Lithic.fg, look.dark ? 0.12 : 0.14)
         : "transparent"
     readonly property bool wellLined: look.lithic || look.fluent
@@ -62,8 +66,8 @@ Singleton {
     readonly property color inset: look.material ? Lithic.alpha(Lithic.fg, look.dark ? 0.055 : 0.045)
         : look.adwaita ? Lithic.alpha(Lithic.fg, look.dark ? 0.06 : 0.045)
         : look.fluent ? Lithic.alpha(Lithic.fg, look.dark ? 0.04 : 0.03)
-        : "transparent"
-    readonly property color insetStroke: look.lithic ? Lithic.vein
+        : Lithic.alpha(Lithic.fg, 0.05)
+    readonly property color insetStroke: look.lithic ? "transparent"
         : look.fluent ? Lithic.alpha(Lithic.fg, 0.1)
         : "transparent"
 
@@ -74,11 +78,11 @@ Singleton {
     readonly property color cursorRow: look.material ? Lithic.container : Lithic.alpha(Lithic.fg, look.dark ? 0.08 : 0.06)
     readonly property color cursorInk: look.material ? Lithic.containerInk : Lithic.fg
     // the one tonal action (the Oni mark, a chosen chip)
-    readonly property color tonal: Lithic.container
-    readonly property color tonalInk: look.material ? Lithic.containerInk : Lithic.fg
+    readonly property color tonal: Lithic.alpha(look.accent, look.dark ? 0.16 : 0.12)
+    readonly property color tonalInk: look.accent
     // a pinned glyph, a chosen check
-    readonly property color pinInk: look.material ? Lithic.containerInk : Lithic.goldInk
-    readonly property color markInk: look.material ? Lithic.containerInk : Lithic.sel
+    readonly property color pinInk: look.accent
+    readonly property color markInk: look.accent
     readonly property color rule: look.lithic ? Lithic.vein
         : look.fluent ? Lithic.alpha(Lithic.fg, 0.1)
         : Lithic.alpha(Lithic.fg, 0.09)
@@ -89,10 +93,10 @@ Singleton {
     // ── the answer's layers, each a step off the plane it sits on: the deck
     // at the window's foot a step up (dark) or down (light), code a step down,
     // the person's own words on the design's tonal container
-    readonly property color deck: look.lithic ? Lithic.mix(look.bubble, Lithic.ground, look.dark ? 0.45 : 0.55)
+    readonly property color deck: look.lithic ? look.bubble
         : look.dark ? Lithic.mix(look.bubble, Lithic.fg, look.material ? 0.06 : 0.05)
         : Lithic.mix(look.bubble, Lithic.ground, look.material ? 0.55 : 0.5)
-    readonly property color deckStroke: look.lithic ? Lithic.vein
+    readonly property color deckStroke: look.lithic ? "transparent"
         : look.fluent ? Lithic.alpha(Lithic.fg, look.dark ? 0.1 : 0.09)
         : look.adwaita && !look.dark ? Lithic.alpha(Lithic.fg, 0.06)
         : "transparent"
@@ -103,7 +107,7 @@ Singleton {
         : look.adwaita ? Lithic.alpha(Lithic.sel, look.dark ? 0.2 : 0.14)
         : look.fluent ? Lithic.alpha(Lithic.sel, look.dark ? 0.14 : 0.1)
         : Lithic.mix(look.bubble, Lithic.fg, look.dark ? 0.06 : 0.04)
-    readonly property color userStroke: look.lithic ? Lithic.vein
+    readonly property color userStroke: look.lithic ? "transparent"
         : look.fluent ? Lithic.alpha(Lithic.sel, 0.3)
         : "transparent"
     readonly property color userInk: look.material ? Lithic.containerInk : Lithic.fg
@@ -120,13 +124,12 @@ Singleton {
     readonly property color tableStroke: look.lithic ? Lithic.vein : Lithic.alpha(Lithic.fg, 0.12)
     readonly property color tableFill: "transparent"
     // the accent used as ink: links, bullets, code's calls
-    readonly property color linkInk: look.material ? Lithic.sel : Lithic.goldInk
+    readonly property color linkInk: look.accent
     readonly property color bulletInk: Lithic.alpha(look.linkInk, 0.9)
     readonly property color doneInk: Lithic.jade
     readonly property var syntax: ({ kw: String(Lithic.lapis), str: String(Lithic.jade), num: String(Lithic.amber), com: String(Lithic.fg3), fn: String(look.linkInk) })
-    // Oni's mark on its tile: the host's mark in onSel on the accent (Lithic's BrandMark)
-    readonly property color brandFill: Lithic.sel
-    readonly property color brandInk: Lithic.onSel
+    readonly property color brandFill: look.tonal
+    readonly property color brandInk: look.tonalInk
 
     // ── shapes: cuts, which each design turns into its own corner
     readonly property real cutToken: LithicTokens.cut.token      // 3: keycaps, inline code

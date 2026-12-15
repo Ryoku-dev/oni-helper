@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"ryoku/oni/internal/gate"
 	"ryoku/oni/internal/helper"
@@ -17,10 +18,16 @@ import (
 	"ryoku/oni/wire"
 )
 
+type session struct {
+	gate   *gate.Gate
+	helper *helper.Service
+}
+
 type Engine struct {
-	gate    *gate.Gate
-	helper  *helper.Service
-	speaker *speak.Speaker
+	current    atomic.Pointer[session]
+	standalone *gate.Gate
+	options    helper.Options
+	speaker    *speak.Speaker
 }
 
 // New starts no programs and sends no requests. Actions and excerpts are
@@ -38,8 +45,8 @@ func New() *Engine {
 		APIKey:      key,
 		AllowRemote: os.Getenv("ONI_HELPER_ALLOW_REMOTE") == "1",
 	})
-	h := helper.New(helper.Options{
-		Gate: g, Dir: filepath.Join(data, "oni-helper"),
+	options := helper.Options{
+		Dir:      filepath.Join(data, "oni-helper"),
 		Settings: func() settings.Helper { return settings.Helper{On: true} },
 		Scrub: func(s string) string {
 			if key != "" {
@@ -47,14 +54,28 @@ func New() *Engine {
 			}
 			return s
 		},
-	})
-	return &Engine{gate: g, helper: h, speaker: speak.New(speak.Options{})}
+	}
+	e := &Engine{standalone: g, options: options, speaker: speak.New(speak.Options{})}
+	e.SetTarget(gate.Target{})
+	return e
+}
+
+// SetTarget starts a fresh conversation space. A previously accepted run
+// retains its own session until cancellation and cannot change destinations.
+func (e *Engine) SetTarget(t gate.Target) {
+	g := e.standalone
+	if t != (gate.Target{}) {
+		g = gate.Ryoni(t)
+	}
+	opts := e.options
+	opts.Gate = g
+	e.current.Store(&session{gate: g, helper: helper.New(opts)})
 }
 
 func (e *Engine) Close() {
 	e.speaker.Close()
-	e.helper.Close()
-	e.gate.Close()
+	e.current.Load().helper.Close()
+	e.standalone.Close()
 }
 
 var errRequest = errors.New("Invalid Oni Helper request.")
@@ -68,6 +89,7 @@ func result(v any, err error) ([]byte, error) {
 
 // Call handles the menus and explicitly saved local data.
 func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+	session := e.current.Load()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -76,21 +98,21 @@ func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte
 	}
 	switch args[1] {
 	case "status":
-		st := e.helper.Status(ctx)
+		st := session.helper.Status(ctx)
 		if !st.Ready {
-			// The legacy settings page is no longer present.
+			// Setup is one action in the overlay.
 			st.Fix, st.FixAction = "", ""
 		} else {
-			st.Model, _ = e.gate.Names("")
+			st.Model, _ = session.gate.Names("")
 		}
 		return json.Marshal(st)
 	case "actions":
-		return result(e.helper.Actions())
+		return result(session.helper.Actions())
 	case "models":
-		models := []map[string]any{{"id": "", "name": "Auto", "group": "auto"}}
-		if e.gate.Usable("") == "" {
-			model, provider := e.gate.Names("")
-			models = append(models, map[string]any{"id": model, "name": model, "group": "chosen", "provider": provider, "local": e.gate.Local()})
+		models := []map[string]any{}
+		if session.gate.Usable("") == "" {
+			model, provider := session.gate.Names("")
+			models = append(models, map[string]any{"id": model, "name": model, "group": "chosen", "provider": provider, "local": session.gate.Local()})
 		}
 		return json.Marshal(models)
 	case "keep":
@@ -98,23 +120,23 @@ func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte
 		if json.Unmarshal(stdin, &a) != nil {
 			return nil, errRequest
 		}
-		return result(e.helper.Keep(a))
+		return result(session.helper.Keep(a))
 	case "excerpts":
-		return result(e.helper.Excerpts())
+		return result(session.helper.Excerpts())
 	case "action":
 		if len(args) == 3 && args[2] == "save" {
 			var a wire.HelperActionSaveArgs
 			if json.Unmarshal(stdin, &a) != nil {
 				return nil, errRequest
 			}
-			return result(e.helper.SaveAction(a))
+			return result(session.helper.SaveAction(a))
 		}
 		if len(args) == 4 && args[2] == "remove" {
-			return result(struct{}{}, e.helper.RemoveAction(args[3]))
+			return result(struct{}{}, session.helper.RemoveAction(args[3]))
 		}
 	case "continue":
 		if len(args) == 3 {
-			return result(e.helper.Continue(args[2]))
+			return result(session.helper.Continue(args[2]))
 		}
 	case "voices":
 		v := e.speaker.Voices(ctx)
@@ -133,6 +155,7 @@ func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte
 // Stream emits one JSON object per event. It waits for callbacks to finish
 // even after cancellation so the caller can safely release its window.
 func (e *Engine) Stream(ctx context.Context, stdin []byte, emit func([]byte), args ...string) error {
+	session := e.current.Load()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -148,12 +171,12 @@ func (e *Engine) Stream(ctx context.Context, stdin []byte, emit func([]byte), ar
 		if json.Unmarshal(stdin, &a) != nil {
 			return errRequest
 		}
-		res, finished, err := e.helper.Run(a, func(ev wire.HelperEvent) { send(ev) })
+		res, finished, err := session.helper.Run(a, func(ev wire.HelperEvent) { send(ev) })
 		if err != nil {
 			return err
 		}
 		done = finished
-		stop = func() { e.helper.Cancel(res.Run) }
+		stop = func() { session.helper.Cancel(res.Run) }
 	case "speak":
 		var a wire.HelperSpeakArgs
 		if json.Unmarshal(stdin, &a) != nil {

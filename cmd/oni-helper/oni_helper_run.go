@@ -9,10 +9,13 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"ryoku/oni/internal/gate"
 )
 
 // One engine per session keeps follow-up threads in memory.
 type helperEngine interface {
+	SetTarget(gate.Target)
 	Call(context.Context, []byte, ...string) ([]byte, error)
 	Stream(context.Context, []byte, func([]byte), ...string) error
 }

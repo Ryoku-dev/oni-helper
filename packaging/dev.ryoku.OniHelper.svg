@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <title>Oni Helper</title>
+  <defs>
+    <linearGradient id="lapis" x2=".3" y2="1">
+      <stop stop-color="#52668d"/>
+      <stop offset="1" stop-color="#202941"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#lapis)" d="M20 4h56l16 16v56L76 92H20L4 76V20Z"/>
+  <path fill="#edf3ff" fill-rule="evenodd" transform="translate(15 16)" d="M28 3H35L31 12H24Z M16 12H48L50 14V36L48 38H16L14 36V14Z M19 17H30V23H19Z M34 17H45V23H34Z M19 27H30V33H19Z M34 27H45V33H34Z M20 38H27L16 60H8Z M30 38H35V53H54V47L59 42V58H32L30 56Z M45 39H51L45 45H52V49H38V46Z"/>
+</svg>

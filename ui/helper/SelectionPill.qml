@@ -18,8 +18,8 @@ Bubble {
     property string cursor: ""            // the keyboard cursor
     property bool ring: false             // drawn only for keyboard use
     property string open: ""              // "more" | "close" | pin id + ":list": its menu is unfolded
-    readonly property real pad: Math.round(4 * root.s)
-    readonly property bool labelled: root.pins.length <= 2
+    readonly property real pad: Math.round(6 * root.s)
+    readonly property bool labelled: root.pins.length <= 3
     signal mark()
     signal pin(string id)
     signal pinList(string id)
@@ -28,7 +28,7 @@ Bubble {
     signal hide()
 
     cutSize: Look.cutPill
-    height: Math.round(40 * root.s)
+    height: Math.round(44 * root.s)
     width: row.width + root.pad * 2
 
     // the keyboard walks these, in this order
@@ -124,7 +124,7 @@ Bubble {
         spacing: Math.round(2 * root.s)
         IconButton {
             objectName: "mark"
-            tier: "accent"
+            tier: "tonal"
             label: I18n.tr("Ask Oni")
             lit: root.ring && root.cursor === "mark"
             focusShown: root.ring && root.cursor === "mark"
@@ -161,7 +161,7 @@ Bubble {
                         x: Math.round(30 * root.s)
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.min(implicitWidth, Math.round(80 * root.s))
-                        text: root.titleOf(pinRow.modelData)
+                        text: pinRow.modelData.title || root.titleOf(pinRow.modelData)
                         px: 13
                         color: main.ink
                     }

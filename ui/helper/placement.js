@@ -80,7 +80,7 @@ function grow(left, top, w, h, W, H, anchor, s, minH) {
     return { x: x, y: clampY(top, capped, H, m), h: capped };
 }
 
-// The composer from the Right Alt gesture with nothing selected: centred on
+// The composer from the shortcut with nothing selected: centred on
 // the pointer, its top 16 below it. Over a cut region (a rect with no
 // selection) it sits centred under the region, else above it, else clamped
 // over it.

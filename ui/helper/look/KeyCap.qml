@@ -14,7 +14,7 @@ Shape {
     cutSize: Look.cutToken
     height: Math.round(18 * root.s)
     width: Math.max(height, Math.ceil((root.mark.length ? g.implicitWidth : t.implicitWidth) + 8 * root.s))
-    fill: root.onAccent ? Lithic.alpha(Lithic.onSel, 0.12) : Look.cap
+    fill: root.onAccent ? Lithic.alpha(Look.onAccent, 0.12) : Look.cap
     strokeColor: root.onAccent ? "transparent" : Look.capStroke
     strokeWidth: Qt.colorEqual(strokeColor, "transparent") ? 0 : 1
     Symbol { id: g; anchors.centerIn: parent; visible: root.mark.length > 0; name: root.mark; size: 12; ink: root.ink }

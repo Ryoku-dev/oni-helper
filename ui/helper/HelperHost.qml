@@ -55,9 +55,9 @@ PanelWindow {
     // working alike on every compositor). The pill alone never takes it; a
     // pinned window, the shrunk pill and the read-aloud pill take it only when
     // pressed, so the page keeps working around them.
-    readonly property bool modal: win.menu !== "" || win.view === "composer" || win.view === "dict"
-        || (win.view === "window" && !win.pinned) || (win.view === "" && win.pillUp && win.ring)
-    readonly property bool loose: (win.view === "window" && win.pinned) || win.view === "shrunk" || win.reading
+    readonly property bool modal: win.menuOpen || (win.stageNext === "" && (win.view === "composer" || win.view === "dict"
+        || (win.view === "window" && !win.pinned) || (win.view === "" && win.pillUp && !win.pillLeaving && win.ring)))
+    readonly property bool loose: win.stageNext === "" && ((win.view === "window" && win.pinned) || win.view === "shrunk" || win.reading)
     WlrLayershell.keyboardFocus: win.modal ? WlrKeyboardFocus.Exclusive : win.loose ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     function takeKeys() { Qt.callLater(win.focusSurface); }
 
@@ -65,13 +65,12 @@ PanelWindow {
     property string view: ""                 // pill | composer | window | dict | shrunk
     property string origin: "pill"           // what the stage came from: pill | composer | gesture | menu
     property bool pillUp: false
-    property string menu: ""                 // more | close | lang | model | regen | actions | voices | dictLang
+    property string menu: ""                 // more | close | lang | regen | actions | voices | dictLang
     property string menuOwner: ""
     property string sub: ""                  // a menu row whose list is open
     property bool reading: false
     property bool ring: false
     property bool pinned: false
-    property bool fromGesture: false
     property int expectPage: -1              // the page a run just asked for, until the frame shows it
     property string pendingTitle: ""
     property string draftKey: ""
@@ -162,6 +161,7 @@ PanelWindow {
         win.expectPage = 1e9;
     }
     function settleCall(ok, value, error) {
+        if (win.closing || !win.pending) return;
         if (ok) {
             win.expectPage = Number(value && value.page !== undefined ? value.page : -1);
             win.settlePending();
@@ -187,12 +187,17 @@ PanelWindow {
 
     // the stage: from (what opened it) to (where it settles), and how far along
     property rect stageFrom
+    property rect exitRect
     property bool fromPill: false            // the stage grew out of the pill (the pill hides as it goes)
-    property real stageM: 0
-    property string stageNext: ""            // after a fold: "" closes, else a view to show
+    property real stageT: 0
+    readonly property var morphCurve: Spatial.curve(Look.unfoldCurve)
+    readonly property real stageM: win.morphCurve(win.stageT)
+    property string stageNext: ""            // close | pill | shrunk while leaving
+    readonly property bool closing: win.stageNext === "close"
+    property real stageOpacity: 1
     property real winX: 0
     property real winY: 0
-    property real winW: Math.round(460 * win.s)
+    property real winW: Math.round(504 * win.s)
     property real winH: 0
     property bool fit: true
     property bool handled: false             // being dragged or resized: no easing
@@ -202,6 +207,7 @@ PanelWindow {
     readonly property real winCap: Math.min(Math.round(640 * win.s), win.tall * 0.68)
     readonly property real composerW: composerSize.width
     readonly property rect stageTo: {
+        if (win.closing || win.stageNext === "shrunk") return win.exitRect;
         if (win.view === "composer") {
             const at = win.origin === "gesture"
                 ? Placement.atPointer(win.anchor, composerSize.width, composerSize.height, win.wide, win.tall, win.s)
@@ -210,13 +216,12 @@ PanelWindow {
         }
         if (win.view === "window") return Qt.rect(win.winX, win.winY, win.winW, win.winH);
         if (win.view === "dict") return Qt.rect(win.winX, win.winY, dictSize.width, dictSize.height);
-        if (win.view === "shrunk") return Qt.rect(win.winX, win.winY, shrunkSize.width, shrunkSize.height);
+        if (win.view === "shrunk") return Qt.rect(win.winX, win.winY, compact.width, compact.height);
         return win.stageFrom;
     }
     // stand-ins that measure what a surface wants before it is shown
-    Item { id: composerSize; visible: false; width: stageLoader.item && win.view === "composer" ? stageLoader.item.width : Math.round(440 * win.s); height: stageLoader.item && win.view === "composer" ? stageLoader.item.height : Math.round(94 * win.s) }
+    Item { id: composerSize; visible: false; width: stageLoader.item && win.view === "composer" ? stageLoader.item.width : Math.round(504 * win.s); height: stageLoader.item && win.view === "composer" ? stageLoader.item.height : Math.round(120 * win.s) }
     Item { id: dictSize; visible: false; width: stageLoader.item && win.view === "dict" ? stageLoader.item.width : Math.round(380 * win.s); height: stageLoader.item && win.view === "dict" ? stageLoader.item.height : Math.round(200 * win.s) }
-    Item { id: shrunkSize; visible: false; width: stageLoader.item && win.view === "shrunk" ? stageLoader.item.width : Math.round(120 * win.s); height: Math.round(36 * win.s) }
 
     // the window's height follows its answer (when the reader has not sized
     // it), and its bottom edge moves, not its top
@@ -226,7 +231,7 @@ PanelWindow {
         return Math.max(Math.round(300 * win.s), Math.min(stageLoader.item.naturalHeight, win.winCap));
     }
     onWinWantChanged: {
-        if (win.view !== "window" || win.handled) return;
+        if (win.view !== "window" || win.handled || win.stageNext !== "") return;
         win.ease("winH", win.winWant);
         win.ease("winY", Placement.keepInside(win.winY, win.winWant, win.tall, win.s));
     }
@@ -234,7 +239,7 @@ PanelWindow {
     // a spring for a place; nothing while it is held, mid-morph or still
     function ease(prop, value) {
         const spring = prop === "winH" ? hSpring : prop === "winY" ? ySpring : xSpring;
-        if (Look.still || win.handled || win.stageM < 1) {
+        if (Look.still || win.handled || win.stageT < 1) {
             spring.stop();
             if (prop === "winH") hEase.stop();
             win[prop] = value;
@@ -253,7 +258,7 @@ PanelWindow {
     SpringAnimation { id: hSpring; target: win; property: "winH"; spring: Look.springDefault.spring; damping: Look.springDefault.damping; epsilon: 0.25 }
     SpringAnimation { id: ySpring; target: win; property: "winY"; spring: Look.springDefault.spring; damping: Look.springDefault.damping; epsilon: 0.25 }
     SpringAnimation { id: xSpring; target: win; property: "winX"; spring: Look.springDefault.spring; damping: Look.springDefault.damping; epsilon: 0.25 }
-    NumberAnimation { id: hEase; target: win; property: "winH"; duration: Look.dur(Look.sizeMs); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.sizeCurve }
+    NumberAnimation { id: hEase; target: win; property: "winH"; duration: Look.dur(Look.sizeMs); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.sizeCurve.concat([1, 1]) }
 
     // ── motion: one value per moving part, each eased by its design
     property real pillT: 0                   // the pill's arrival 0..1
@@ -267,7 +272,7 @@ PanelWindow {
         id: pillIn
         target: win; property: "pillT"; to: 1
         duration: Look.dur(Look.pillInMs)
-        easing.type: Easing.BezierSpline; easing.bezierCurve: Look.pillInCurve
+        easing.type: Easing.BezierSpline; easing.bezierCurve: Look.pillInCurve.concat([1, 1])
     }
     SpringAnimation {
         id: pillSpring
@@ -278,7 +283,7 @@ PanelWindow {
         id: pillOut
         target: win; property: "pillT"; to: 0
         duration: Look.dur(Look.pillOutMs)
-        easing.type: Easing.BezierSpline; easing.bezierCurve: Look.pillOutCurve
+        easing.type: Easing.BezierSpline; easing.bezierCurve: Look.pillOutCurve.concat([1, 1])
         onFinished: {
             win.pillUp = false;
             win.pillLeaving = false;
@@ -331,19 +336,19 @@ PanelWindow {
         menuAnim.to = 1;
         menuAnim.duration = Look.dur(Look.menuOpenMs);
         menuAnim.easing.type = Easing.BezierSpline;
-        menuAnim.easing.bezierCurve = Look.menuOpenCurve;
+        menuAnim.easing.bezierCurve = Look.menuOpenCurve.concat([1, 1]);
         if (Look.still) win.menuR = 1; else menuAnim.start();
         stage.forceActiveFocus();
     }
     function closeMenu() {
-        if (win.menu === "") return;
+        if (!win.menuOpen) return;
         win.closeSub(true);
         win.menuBend = Look.menuBends ? -1 : 0;
         menuAnim.stop();
         menuAnim.to = 0;
         menuAnim.duration = Look.dur(Look.menuCloseMs * Math.max(0.3, win.menuR));
         menuAnim.easing.type = Easing.BezierSpline;
-        menuAnim.easing.bezierCurve = Look.menuCloseCurve;
+        menuAnim.easing.bezierCurve = Look.menuCloseCurve.concat([1, 1]);
         if (Look.still || win.menuR <= 0) { win.menuR = 0; menuAnim.finished(); } else menuAnim.start();
         win.focusSurface();
     }
@@ -361,7 +366,7 @@ PanelWindow {
         subAnim.to = 1;
         subAnim.duration = Look.dur(Look.subOpenMs);
         subAnim.easing.type = Easing.BezierSpline;
-        subAnim.easing.bezierCurve = Look.menuOpenCurve;
+        subAnim.easing.bezierCurve = Look.menuOpenCurve.concat([1, 1]);
         if (Look.still) win.subR = 1; else subAnim.start();
     }
     function closeSub(now) {
@@ -372,70 +377,116 @@ PanelWindow {
         subAnim.to = 0;
         subAnim.duration = Look.dur(Look.subCloseMs);
         subAnim.easing.type = Easing.BezierSpline;
-        subAnim.easing.bezierCurve = Look.menuCloseCurve;
+        subAnim.easing.bezierCurve = Look.menuCloseCurve.concat([1, 1]);
         subAnim.start();
     }
 
+    // An anchored surface reverses its actual timeline. A dismissed chat
+    // has no opener left, so use the desktop dialog exit on its last frame.
     NumberAnimation {
         id: stageAnim
-        target: win; property: "stageM"
+        target: win; property: "stageT"
         onFinished: {
-            if (win.stageM > 0) {
-                // what opened from the pill took its place
-                if (win.fromPill) {
-                    win.pillUp = false;
-                    win.pillT = 0;
-                }
-                win.focusSurface();
-                return;
-            }
-            const next = win.stageNext;
-            win.stageNext = "";
-            if (next === "pill") {
+            if (win.stageNext === "shrunk") {
+                win.view = "shrunk";
+                win.stageT = 1;
+            } else if (win.stageNext === "pill") {
                 win.view = "";
                 if (!win.pillUp) win.showPill();
-                win.focusSurface();
-            } else {
-                win.view = "";
-                win.checkDone();
+            } else if (win.fromPill) {
+                win.pillUp = false;
+                win.pillT = 0;
+            }
+            win.stageNext = "";
+            if (win.view === "") win.focusSurface();
+        }
+    }
+    NumberAnimation {
+        id: fade
+        target: win; property: "stageOpacity"
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: fade.to === 1 ? Lithic.curveTint : Lithic.curve
+        onFinished: {
+            if (!win.closing) return;
+            win.view = "";
+            win.stageNext = "";
+            win.checkDone();
+        }
+    }
+    Connections {
+        target: Lithic
+        function onReduceMotionChanged() {
+            if (!Lithic.reduceMotion) return;
+            for (const motion of [stageAnim, fade, menuAnim, subAnim, pillIn, pillOut, hEase])
+                if (motion.running) motion.complete();
+            for (const spring of [pillSpring, xSpring, ySpring, hSpring]) {
+                if (!spring.running) continue;
+                spring.stop();
+                win[spring.property] = spring.to;
             }
         }
     }
-    // the stage grows from `from` into `view`
+    function fadeTo(value) {
+        fade.stop();
+        fade.to = value;
+        const style = Lithic.style;
+        const enter = style.look.layer ? style.motion.effects : style.motion.dialogIn;
+        fade.duration = Look.dur((value ? enter : style.motion.dialogOut) * Math.abs(win.stageOpacity - value));
+        if (fade.duration <= 0) {
+            win.stageOpacity = value;
+            fade.finished();
+        } else fade.start();
+    }
     function unfold(view, from) {
+        stageAnim.stop();
+        const reopening = win.closing;
+        const unanchored = win.view === "" && !win.pillUp;
         win.fromPill = win.pillUp && Math.abs(from.x - win.pillRect.x) < 0.5 && Math.abs(from.y - win.pillRect.y) < 0.5
             && Math.abs(from.width - win.pillRect.width) < 0.5;
-        win.stageFrom = from;
-        win.view = view;
+        win.stageFrom = reopening ? win.stageBox : from;
         win.stageNext = "";
-        win.stageM = 0;
-        stageAnim.stop();
+        win.view = view;
+        if (unanchored) {
+            win.stageT = 1;
+            win.stageOpacity = 0;
+            win.fadeTo(1);
+            return;
+        }
+        win.stageT = 0;
+        if (reopening) win.fadeTo(1);
+        else if (!fade.running) win.stageOpacity = 1;
         stageAnim.to = 1;
         stageAnim.duration = Look.dur(Look.unfoldMs);
-        stageAnim.easing.type = Easing.BezierSpline;
-        stageAnim.easing.bezierCurve = Look.unfoldCurve;
-        if (Look.still) { win.stageM = 1; stageAnim.finished(); } else stageAnim.start();
+        if (Look.still) { win.stageT = 1; stageAnim.finished(); } else stageAnim.start();
     }
-    // the same timeline back to where it came from, even mid-unfold
     function fold(next) {
-        if (win.view === "") return;
+        if (win.view === "" || win.closing || win.stageNext === (next || "close")) return;
         win.closeMenu();
-        // folding back into the pill: it shows again as the face reaches it
-        if (next === "pill" && win.fromPill) {
+        stageAnim.stop();
+        hEase.stop();
+        hSpring.stop();
+        ySpring.stop();
+        xSpring.stop();
+        win.exitRect = next === "shrunk" ? win.stageBox : win.stageTo;
+        win.stageNext = next || "close";
+        if (win.closing) {
+            win.fadeTo(0);
+            return;
+        }
+        if (next === "shrunk") {
+            win.stageFrom = Qt.rect(win.winX, win.winY, compact.width, compact.height);
+            win.fromPill = false;
+            win.stageT = 1;
+        } else if (win.fromPill) {
             pillOut.stop();
             win.pillLeaving = false;
             win.pillUp = true;
             win.pillT = 1;
         }
-        win.stageNext = next || "";
-        stageAnim.stop();
         stageAnim.to = 0;
-        stageAnim.duration = Look.dur(Look.foldMs * Math.max(0.35, win.stageM));
-        stageAnim.easing.type = Easing.BezierSpline;
-        stageAnim.easing.bezierCurve = Look.foldCurve;
-        if (Look.still || win.stageM <= 0) { win.stageM = 0; stageAnim.finished(); } else stageAnim.start();
+        stageAnim.duration = Look.dur(Look.foldMs * win.stageT);
+        if (Look.still || win.stageT <= 0) { win.stageT = 0; stageAnim.finished(); } else stageAnim.start();
     }
-    readonly property real eased: win.stageM
     // the pill hides as the surface it opened leaves it
     readonly property real pillShown: win.fromPill && (win.view === "composer" || win.view === "dict" || win.view === "window")
         ? Spatial.openerShown(win.stageM) : 1
@@ -453,7 +504,6 @@ PanelWindow {
     function sync() {
         const h = win.helper;
         if (!h || !h.on || !win.sized) return;
-        // the frame's own seq: frameChanged fires before the helper copies it
         const seq = Number(h.frame.seq || 0);
         const fresh = seq !== win.seenSeq;
         win.seenSeq = seq;
@@ -461,7 +511,6 @@ PanelWindow {
         if (fresh) {
             win.ring = h.frame.keyboard === true;
             win.expectPage = -1;
-            win.fromGesture = false;
             if (want === "pill") {
                 // a new selection: the pill; a pinned window stays
                 if (win.view !== "" && !(win.view === "window" && win.pinned)) win.fold("");
@@ -471,8 +520,7 @@ PanelWindow {
             } else if (want === "composer") {
                 win.closeMenu();
                 win.context = { screen: false, copied: false };
-                win.fromGesture = !win.hasSel;
-                win.origin = win.hasSel ? "pill" : "gesture";
+                win.origin = win.hasSel ? "selection" : "gesture";
                 win.pillUp = false;
                 const a = win.anchor;
                 const from = win.hasSel ? win.pillRect : Qt.rect(a.x - 2, a.y, 4, 4);
@@ -481,21 +529,18 @@ PanelWindow {
             } else if (want === "window") {
                 win.closeMenu();
                 win.openWindow(win.pillUp ? win.pillRect : Qt.rect(win.anchor.x, win.anchor.y, 4, 4), String(h.page ? h.page.title || "" : ""));
-            } else if (want === "none") {
-                win.daemonClosed();
             }
-        } else if (want === "none" && win.view === "" && win.pillUp) {
-            win.daemonClosed();
         }
     }
-    // the selection went: the pill, its menus and an empty composer go; an
-    // answer keeps its own rules
     function daemonClosed() {
-        win.closeMenu();
-        if (win.view === "composer" && stageLoader.item && !stageLoader.item.hasText) win.fold("");
-        win.hidePill();
-        if (win.reading && win.helper.speak.state !== "reading" && win.helper.speak.state !== "starting") win.reading = false;
-        win.checkDone();
+        if (win.closing) return;
+        // Losing a browser selection must not discard a local draft.
+        if (win.view === "composer" && stageLoader.item && stageLoader.item.hasText && win.origin === "pill" && win.helper.surface === "pill") {
+            win.hidePill();
+            win.closeMenu();
+            return;
+        }
+        win.closeLocal();
     }
     Connections {
         target: win.helper
@@ -510,6 +555,10 @@ PanelWindow {
 
     // ── what the surfaces ask for
     function run(id, from, extra) {
+        if (win.helper.status.ready === false) {
+            win.openSettings();
+            return;
+        }
         const a = win.actionOf(id);
         const args = Object.assign({ action: id }, extra || {});
         // the window's title is the action's name, not its id
@@ -519,7 +568,9 @@ PanelWindow {
         const dict = id === "translate" && Languages.isWord(win.selText) && !args.prompt;
         win.pendingTurn = { kind: "run", prompt: args.prompt || "", title: args.prompt || args.title || id };
         win.expectPage = 1e9;
+        const seq = win.seenSeq;
         win.helper.call("run", args, (ok, value, error) => {
+            if (win.closing || win.seenSeq !== seq) return;
             if (ok) {
                 win.expectPage = Number(value && value.page !== undefined ? value.page : -1);
                 win.settlePending();
@@ -536,7 +587,7 @@ PanelWindow {
         win.pendingTitle = title || "";
         win.closeMenu();
         win.fit = !(win.helper.winHeight > 0);
-        win.winW = Math.max(Math.round(400 * win.s), win.helper.winWidth > 0 ? win.helper.winWidth : Math.round(460 * win.s));
+        win.winW = Math.max(Math.round(400 * win.s), win.helper.winWidth > 0 ? win.helper.winWidth : Math.round(504 * win.s));
         const h = win.fit ? Math.round(300 * win.s) : Math.min(win.helper.winHeight, win.tall - 2 * win.m);
         const at = Placement.grow(from.x, from.y, win.winW, h, win.wide, win.tall, win.anchor, win.s, 300);
         win.winX = at.x;
@@ -553,7 +604,24 @@ PanelWindow {
         win.unfold("dict", from);
         win.takeKeys();
     }
+    readonly property string modelName: win.helper.status.ready === false
+        ? I18n.tr("Choose a model") : String(win.helper.status.model || win.helper.modelNow.name)
+    function rememberDraft() {
+        const it = stageLoader.item;
+        if (win.view !== "composer" || !it) return;
+        const drafts = Object.assign({}, win.helper.drafts);
+        if (it.hasText) drafts[win.selText] = it.text;
+        else delete drafts[win.selText];
+        win.helper.drafts = drafts;
+    }
+    function openSettings() {
+        win.rememberDraft();
+        Quickshell.execDetached(["oni-helper", "settings"]);
+        win.closeAll();
+    }
     function closeAll() {
+        if (win.closing) return;
+        // Dismiss cancels the stream atomically in the daemon.
         win.helper.call("dismiss");
         win.closeLocal();
     }
@@ -569,16 +637,6 @@ PanelWindow {
         win.reading = false;
         win.pinned = false;
         win.checkDone();
-    }
-    function closeWindow() {
-        if (win.writing) win.helper.call("cancel");
-        win.closeAll();
-    }
-    function shrink() {
-        if (win.view !== "window") return;
-        const r = Qt.rect(win.winX, win.winY, win.winW, win.winH);
-        win.view = "shrunk";
-        win.unfold("shrunk", r);
     }
     function regrow() {
         const r = win.stageTo;
@@ -635,21 +693,15 @@ PanelWindow {
         win.run(key, win.pillRect, { tone: t });
     }
     function pickModel(id) {
-        const owner = win.menuOwner;
-        const kind = win.menu;
         win.closeMenu();
+        if (id === "@settings") { win.openSettings(); return; }
         if (id === "@save") {
             const p = win.shown ? String(win.shown.prompt || win.shown.title || "") : "";
             if (p) win.helper.call("saveAction", { title: p.length > 40 ? p.slice(0, 39) + "…" : p, prompt: p, mode: "both" });
             return;
         }
-        if (kind === "regen") {
-            win.expect("regen", "");
-            win.helper.call("regenerate", { model: id }, win.settleCall);
-            return;
-        }
-        win.helper.call("setModel", { model: id });
-        if (owner === "composer") win.focusSurface();
+        win.expect("regen", "");
+        win.helper.call("regenerate", { model: id }, win.settleCall);
     }
     function sendQuestion(text) {
         win.helper.lastQuestion = text;
@@ -669,11 +721,8 @@ PanelWindow {
     readonly property var contextChips: {
         if (win.hasSel) return [];
         const out = [{ key: "screen", glyph: "desktop_windows", text: I18n.tr("Screen"), on: win.context.screen }];
-        const copied = win.helper ? String(win.helper.frame.copied || "") : "";
-        if (copied !== "") {
-            const short = copied.replace(/\s+/g, " ").trim();
-            out.push({ key: "copied", glyph: "content_paste", text: I18n.tr("Copied: “%1”").arg(short.length > 24 ? short.slice(0, 23) + "…" : short), on: win.context.copied });
-        }
+        if (win.helper && win.helper.frame.copied)
+            out.push({ key: "copied", glyph: "content_paste", text: I18n.tr("Clipboard"), on: win.context.copied });
         return out;
     }
 
@@ -681,6 +730,7 @@ PanelWindow {
     // a menu folding away no longer holds the keys: they go back to the surface
     readonly property bool menuOpen: win.menu !== "" && menuAnim.to > 0
     function focusSurface() {
+        if (win.stageNext !== "") return;
         if (win.menuOpen) { stage.forceActiveFocus(); return; }
         const it = stageLoader.item;
         if (win.view === "composer" && it) it.focusInput();
@@ -705,7 +755,8 @@ PanelWindow {
 
     // ── a press elsewhere
     function outsidePress() {
-        if (win.menu !== "") {
+        if (win.stageNext !== "") return;
+        if (win.menuOpen) {
             // a press outside a menu closes only the menu
             win.closeMenu();
             return;
@@ -715,18 +766,12 @@ PanelWindow {
             return;
         }
         if (win.view === "composer") {
-            const it = stageLoader.item;
-            if (it && it.hasText && win.origin === "pill") {
-                const d = Object.assign({}, win.helper.drafts);
-                d[win.selText] = it.text;
-                win.helper.drafts = d;
-                win.fold("pill");
-            } else if (!it || !it.hasText) {
-                win.closeAll();
-            }
+            win.rememberDraft();
+            if (win.origin === "pill" && stageLoader.item && stageLoader.item.hasText) win.fold("pill");
+            else win.closeAll();
         } else if (win.view === "window" || win.view === "dict") {
             if (win.pinned) return;
-            if (win.writing && win.view === "window") win.shrink();
+            if (win.writing && win.view === "window") win.fold("shrunk");
             else win.closeAll();
         }
     }
@@ -736,10 +781,10 @@ PanelWindow {
     // Each region follows an item, so it moves with it
     mask: Region {
         Region { item: win.modal ? stage : null }
-        Region { item: win.pillUp && win.pillShown > 0.5 ? pill : null }
-        Region { item: win.menu !== "" ? menuDrop : null }
+        Region { item: win.pillUp && !win.pillLeaving && win.pillShown > 0.5 ? pill : null }
+        Region { item: win.menuOpen ? menuDrop : null }
         Region { item: win.sub !== "" ? subDrop : null }
-        Region { item: win.view !== "" ? (win.handled ? stage : stageHit) : null }
+        Region { item: win.view !== "" && win.stageNext === "" ? (win.handled ? stage : stageHit) : null }
         Region { item: win.reading ? readHit : null }
         Region { item: placard.opened ? placardHit : null }
     }
@@ -781,7 +826,6 @@ PanelWindow {
             onMark: {
                 win.closeMenu();
                 win.origin = "pill";
-                win.fromGesture = false;
                 win.context = { screen: false, copied: false };
                 win.unfold("composer", win.pillRect);
                 win.takeKeys();
@@ -798,15 +842,32 @@ PanelWindow {
             id: unfoldItem
             anchors.fill: parent
             visible: win.view !== ""
+            enabled: win.stageNext === ""
+            opacity: win.stageOpacity
+            transform: Translate {
+                y: Lithic.style.look.layer ? 0 : (1 - win.stageOpacity) * Lithic.style.size.dialogExitTravel * win.s
+            }
             from: win.stageFrom
             to: win.stageTo
-            fromCut: win.fromPill || win.view === "window" && win.origin === "shrunk" ? Look.cutPill : Look.cutBubble
+            fromCut: win.fromPill || win.stageNext === "shrunk" || win.view === "window" && win.origin === "shrunk" ? Look.cutPill : Look.cutBubble
             toCut: win.view === "shrunk" ? Look.cutPill : Look.cutBubble
             m: win.stageM
             Loader {
                 id: stageLoader
-                active: win.view !== ""
-                sourceComponent: win.view === "composer" ? composerC : win.view === "window" ? windowC : win.view === "dict" ? dictC : win.view === "shrunk" ? shrunkC : null
+                active: win.view !== "" && win.view !== "shrunk"
+                sourceComponent: win.view === "composer" ? composerC : win.view === "window" ? windowC : win.view === "dict" ? dictC : null
+                opacity: 1 - compact.opacity
+            }
+            WritingPill {
+                id: compact
+                bare: true
+                lifted: false
+                done: !win.writing
+                enabled: win.view === "shrunk"
+                visible: opacity > 0
+                opacity: win.view === "shrunk" ? 1
+                    : win.stageNext === "shrunk" || (win.view === "window" && win.origin === "shrunk") ? Spatial.openerShown(win.stageM) : 0
+                onReopen: win.regrow()
             }
         }
 
@@ -824,13 +885,7 @@ PanelWindow {
                 if (win.menuOwner === "pill") {
                     return Qt.rect(win.pillRect.x, win.pillRect.y, win.pillRect.width, win.pillRect.height);
                 }
-                if (win.menuOwner === "composer" && stageLoader.item) {
-                    if (win.menu === "model") {
-                        const c = stageLoader.item.chipRect();
-                        return Qt.rect(win.stageTo.x + c.x, win.stageTo.y + c.y, c.width, c.height);
-                    }
-                    return win.stageTo;
-                }
+                if (win.menuOwner === "composer") return win.stageTo;
                 if (win.menuOwner === "window" && stageLoader.item && stageLoader.item.regenRect) {
                     const r = stageLoader.item.regenRect();
                     return Qt.rect(win.winX + r.x, win.winY + r.y, r.width, r.height);
@@ -840,7 +895,7 @@ PanelWindow {
                 return Qt.rect(0, 0, 0, 0);
             }
             readonly property var at: body
-                ? Placement.menu(trigger, win.menuOwner === "composer" && win.menu === "model" ? trigger.x - Math.round(6 * win.s) : trigger.x,
+                ? Placement.menu(trigger, trigger.x,
                     win.menu === "close" || win.menuOwner === "window" ? trigger.x + trigger.width : null,
                     body.width, wantH, win.wide, win.tall, win.s)
                 : { x: 0, y: 0, h: 0, edge: "bottom" }
@@ -856,7 +911,7 @@ PanelWindow {
                 active: win.menu !== ""
                 sourceComponent: win.menu === "more" || win.menu === "actions" ? actionMenuC
                     : win.menu === "close" ? dismissC
-                    : win.menu === "model" || win.menu === "regen" ? modelC
+                    : win.menu === "regen" ? modelC
                     : win.menu === "lang" || win.menu === "dictLang" ? langC
                     : win.menu === "voices" ? voicesC : null
             }
@@ -958,22 +1013,16 @@ PanelWindow {
             bare: true
             lifted: false
             quote: win.selText
-            sourceGlyph: win.sel.source === "browser" ? "public" : win.sel.source === "clipboard" ? "content_paste" : "text_select_start"
             context: win.contextChips
-            hints: win.fromGesture
-            setup: win.helper.status.ready === false ? String(win.helper.status.why || "") : ""
-            modelName: win.helper.modelNow.name
-            modelOni: !!win.helper.modelNow.oni
-            modelLetter: win.helper.modelNow.letter || ""
-            chipOpen: win.menu === "model" && win.menuOwner === "composer"
-            ring: win.ring
-            cursor: win.fromGesture && win.contextChips.length ? win.contextChips[0].key : "@input"
+            harness: String(win.helper.frame.harness || "")
+            setup: win.helper.status.ready === false ? String(win.helper.status.why || win.modelName) : ""
+            modelName: win.modelName
             Component.onCompleted: {
                 const d = win.helper.drafts[win.selText];
                 if (d) text = d;
             }
+            onSettings: win.openSettings()
             onSend: text => win.sendQuestion(text)
-            onChip: win.openMenu("model", "composer")
             onToggleContext: key => win.toggleContext(key)
             onOpenActions: win.openMenu("actions", "composer")
             onRecall: if (win.helper.lastQuestion) text = win.helper.lastQuestion
@@ -1001,9 +1050,8 @@ PanelWindow {
             phase: win.phase
             write: win.sel.mode === "write" && win.sel.replace === true
             pinned: win.pinned
-            ring: win.ring
-            cursor: win.writing ? "regen" : "primary"
-            onClose: win.closeWindow()
+            onSettings: win.openSettings()
+            onClose: win.closeAll()
             onPinToggle: win.pinned = !win.pinned
             onStop: {
                 win.helper.call("cancel");
@@ -1087,15 +1135,6 @@ PanelWindow {
         }
     }
     Component {
-        id: shrunkC
-        WritingPill {
-            bare: true
-            lifted: false
-            done: !win.writing
-            onReopen: win.regrow()
-        }
-    }
-    Component {
         id: actionMenuC
         ActionMenu {
             bare: true
@@ -1105,7 +1144,7 @@ PanelWindow {
             ring: win.ring
             cursor: win.ring ? (win.menuRows.length ? win.menuRows[0].key : "") : ""
             expanded: win.sub
-            modelName: win.helper.modelNow.name
+            modelName: win.modelName
             modelOni: !!win.helper.modelNow.oni
             modelLetter: win.helper.modelNow.letter || ""
             foot: win.menuOwner === "pill"
@@ -1114,7 +1153,7 @@ PanelWindow {
             onOpenList: key => win.openSub(key)
             onCloseList: win.closeSub(false)
             onPin: key => win.pinToggle(key)
-            onChip: win.openMenu("model", "pill")
+            onChip: win.openSettings()
         }
     }
     Component {
@@ -1135,6 +1174,7 @@ PanelWindow {
             lifted: false
             groups: {
                 const g = win.helper.modelGroups.slice();
+                g.push({ title: "", rows: [{ id: "@settings", name: I18n.tr("Choose model in Ryoni"), note: "", oni: true }] });
                 if (win.menu === "regen" && win.shown && win.shown.action === "ask")
                     g.push({ title: "", rows: [{ id: "@save", name: I18n.tr("Save as action"), note: "", oni: true }] });
                 return g;

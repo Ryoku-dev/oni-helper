@@ -12,15 +12,19 @@ cd oni-helper
 ./install.sh --shortcuts
 ```
 
-On Niri, `--shortcuts` adds two bindings to your user override after validating the configuration. Existing conflicting shortcuts stop the install. Omit the flag to install only the service. Other compositors can bind the same commands with their shortcut editor.
+Open **Ryoni → Settings → Oni Helper**. Turn on the system helper, then select **Choose model** next to **Pi** (recommended) or **OMP**. The model you choose applies only to Oni. Use **Show on browser selections** to control the automatic menu separately. If a harness is unavailable, the page links to the corresponding account or harness settings.
+
+On Niri, `--shortcuts` adds two bindings to your user override after validating the configuration. Existing conflicting shortcuts stop the install. Omit the flag on a fresh install to use just the launcher and service. Upgrades replace the old managed Right Alt binding automatically. Other compositors can bind the same commands with their shortcut editor.
 
 | Gesture | Command | Effect |
 |---|---|---|
-| Tap **Right Alt** three times, at most 300 ms apart | `oni-helper tap` once per press | Open the question box with the current selection |
+| **Super + /** | `oni-helper toggle` | Ask about a selection or start a question. Press again to close |
 | **Super + Shift + O** | `oni-helper open` | Show selection actions, or the question box if there is no selection |
-| **Esc** | `oni-helper dismiss` | Close the current surface |
+| **Esc** | `oni-helper dismiss` | Stop a reply in progress or close the current surface |
 
-`oni-helper summon` opens the question box directly. `oni-helper status` shows the state without printing the selected text. `oni-helper disable` and `oni-helper enable` turn the helper off and on.
+Find **Oni Helper** in the app launcher or run `oni-helper summon`. Use `oni-helper settings` to open its page in Ryoni. Type a follow-up directly in an answer. Click away during a reply to collapse it and click the small indicator to resume. **Shift + Enter** starts a new line in the prompt.
+
+`oni-helper status` shows the state without printing the selected text. `oni-helper disable` and `oni-helper enable` turn the helper off and on.
 
 ## Connect the browser
 
@@ -34,7 +38,7 @@ The extension reports selections from supported pages so the menu can open autom
 
 ## Answers and privacy
 
-Choose a model using the [model and speech guide](docs/engine.md). The service starts without a model. To enable answers, set `ONI_HELPER_MODEL` in `~/.config/oni-helper/model.env` and restart `oni-helper.service`. The default API address is `http://127.0.0.1:11434/v1`. A remote endpoint requires explicit opt-in.
+Ryoni uses the account for your selected harness and provider. Opening the helper does not ask a model anything. If you prefer a standalone OpenAI-compatible endpoint, the [model and speech guide](docs/engine.md) covers that setup. An explicit choice in Ryoni takes precedence.
 
 Selecting text does not send it to a model. Running an action or submitting a question sends the relevant text and any context you added to the configured model. Conversations stay in memory. Saved actions and kept excerpts are local. Review sensitive text before sending or saving it.
 
@@ -47,7 +51,7 @@ Run the installer again after updating the checkout. It checks the previous inst
 ./uninstall.sh
 ```
 
-Uninstall removes the managed bindings, service, binary and UI. It leaves settings, saved actions, excerpts and the browser extension in place.
+Uninstall removes the managed bindings, launcher, service, binary and UI. It leaves settings, saved actions, excerpts and the browser extension in place.
 
 ## Tests
 
@@ -62,10 +66,10 @@ ui/tests/smoke.sh
 tests/shortcut-smoke.sh
 ```
 
-The two smoke tests use isolated homes and nested Niri sessions. They need the Ryoku QML libraries, Xvfb, xauth, xdotool, wtype, dbus-run-session and systemd-analyze. The shortcut test builds the service, presses Right Alt three times, submits a question to a local test server and checks that uninstall restores the original configuration.
+The two smoke tests use isolated homes and nested Niri sessions. They need the Ryoku QML libraries, Xvfb, xauth, xdotool, wtype, dbus-run-session and systemd-analyze. The shortcut test builds the service, checks that Right Alt stays free, opens Oni with Super + /, submits a question to a local test server and checks that uninstall restores the original configuration.
 
 ## Source history
 
 Recovered from [Ryoku revision 23362e315](https://github.com/Ryoku-dev/ryoku/tree/23362e315eef503cbd27d8b5525990f66fa80a44) before the desktop split. The `recovered` tag preserves the original extracted files, including the settings page and integration code that depended on the old desktop. That tag is a source snapshot. Use `unstable-dev` for the standalone application.
 
-The standalone app uses its own service, settings and model connection. The former Ryoni settings page, tool approvals, chat handoff, voice dictation and region picker depend on retired components and are outside the standalone build. The [license](LICENSE) is GPLv3. The inherited [NOTICE](NOTICE) records attribution for the original desktop, including components outside this extraction.
+The standalone app uses its own service, settings and model connection. The current Ryoni integration supports settings and replies without agent tools, conversation handoff or voice dictation. The [license](LICENSE) is GPLv3. The inherited [NOTICE](NOTICE) records attribution for the original desktop, including components outside this extraction.

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"ryoku/oni/internal/gate"
 	"ryoku/oni/wire"
 )
 
@@ -34,7 +35,7 @@ func TestMenusAndSavedItemsNeedNoModel(t *testing.T) {
 	ctx := t.Context()
 	var st wire.HelperStatus
 	b, err := e.Call(ctx, nil, "helper", "status")
-	if err != nil || json.Unmarshal(b, &st) != nil || st.Ready || !strings.Contains(st.Why, "ONI_HELPER_MODEL") {
+	if err != nil || json.Unmarshal(b, &st) != nil || st.Ready || !strings.Contains(st.Why, "Choose a model in Ryoni") {
 		t.Fatalf("status=%s error=%v", b, err)
 	}
 	var a wire.HelperAction
@@ -174,5 +175,26 @@ func TestReadAloudUsesLocalVoicesOnly(t *testing.T) {
 	err = e.Stream(t.Context(), []byte(`{"text":"example","voice":"openai:alloy"}`), func([]byte) { t.Error("remote speech started") }, "helper", "speak")
 	if err == nil || !strings.Contains(err.Error(), "Piper") {
 		t.Fatalf("remote speech: %v", err)
+	}
+}
+
+func TestSwitchingHarnessDoesNotForwardOldConversation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"choices":[{"message":{"content":"first answer"}}]}`)
+	}))
+	defer server.Close()
+	e := setup(t, server.URL, "first")
+	var event wire.HelperEvent
+	if err := e.Stream(t.Context(), []byte(`{"prompt":"private first question"}`), func(raw []byte) {
+		json.Unmarshal(raw, &event)
+	}, "helper", "run"); err != nil || event.Thread == "" {
+		t.Fatal("missing original thread", err)
+	}
+	e.SetTarget(gate.Target{Harness: "pi", Provider: "local", Model: "next"})
+	t.Setenv("PATH", t.TempDir())
+	payload, _ := json.Marshal(wire.HelperRunArgs{Thread: event.Thread, Prompt: "more"})
+	err := e.Stream(t.Context(), payload, func([]byte) { t.Error("old conversation escaped its model") }, "helper", "run")
+	if err == nil || !strings.Contains(err.Error(), "no longer kept") {
+		t.Fatal("old thread should not be reachable", err)
 	}
 }

@@ -23,7 +23,7 @@ Shape {
     readonly property bool hovered: area.containsMouse || root.lit
     readonly property bool pressed: area.pressed
     readonly property color ink: !Qt.colorEqual(root.inkOverride, "transparent") ? root.inkOverride
-        : root.tier === "accent" ? Lithic.onSel
+        : root.tier === "accent" ? Look.onAccent
         : root.tier === "tonal" ? Look.tonalInk
         : root.tier === "danger" ? (root.hovered ? Look.danger : Lithic.fg3)
         : (root.hovered ? Lithic.fg : Lithic.fg2)
@@ -32,7 +32,7 @@ Shape {
 
     cutSize: Look.cutRow + (root.pressed && Look.lithic ? Lithic.pressCutGrow : 0)
     height: Math.round(root.box * root.s); width: height
-    fill: root.tier === "accent" ? (root.hovered ? Lithic.hoverFill(Lithic.sel) : Lithic.sel)
+    fill: root.tier === "accent" ? (root.hovered ? Lithic.hoverFill(Look.accent) : Look.accent)
         : root.tier === "tonal" ? (root.hovered ? Lithic.hoverFill(Look.tonal) : Look.tonal)
         : root.tier === "danger" ? "transparent"
         : root.pressed ? Look.press : (root.hovered || (root.chosen && root.plate)) ? Look.hover : "transparent"

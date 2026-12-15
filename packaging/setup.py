@@ -14,6 +14,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 HOME = Path.home()
 BINARY = HOME / ".local/bin/oni-helper"
+LAUNCHER = HOME / ".local/share/applications/dev.ryoku.OniHelper.desktop"
+ICON = HOME / ".local/share/icons/hicolor/scalable/apps/dev.ryoku.OniHelper.svg"
 UNIT = HOME / ".config/systemd/user/oni-helper.service"
 SHARE = HOME / ".local/share/oni-helper"
 RECEIPT = SHARE / ".install.json"
@@ -59,18 +61,20 @@ def shortcuts(install):
     block = f"""
 {BEGIN}
 binds {{
-    Alt+Alt_R repeat=false {{ spawn {binary} "tap"; }}
+    Super+slash repeat=false {{ spawn {binary} "toggle"; }}
     Mod+Shift+O {{ spawn {binary} "open"; }}
 }}
 {END}
 """
     if BEGIN in text or END in text:
-        if text.count(BEGIN) != 1 or text.count(END) != 1 or block not in text:
+        legacy = block.replace("Super+slash", "Alt+Alt_R").replace('"toggle"', '"tap"')
+        managed = legacy if legacy in text else block
+        if text.count(BEGIN) != 1 or text.count(END) != 1 or managed not in text:
             raise SystemExit(f"The Oni Helper shortcuts in {USER} have been edited. Resolve them before continuing.")
-        text = text.replace(block, "")
+        text = text.replace(managed, "")
     if install:
         # A later include can silently replace a binding from rebinds.kdl.
-        chord = re.compile(r'(?:^|[;{])\s*"?(?:Alt\+Alt_R|(?:(?:Super|Mod)\+Shift|Shift\+(?:Super|Mod))\+O)"?(?=[\s{])', re.I | re.M)
+        chord = re.compile(r'(?:^|[;{])\s*"?(?:(?:Super|Mod)\+slash|(?:(?:Super|Mod)\+Shift|Shift\+(?:Super|Mod))\+O)"?(?=[\s{])', re.I | re.M)
         for path in NIRI.glob("*.kdl"):
             contents = text if path == USER else path.read_text()
             if chord.search(re.sub(r"//[^\n]*", "", contents)):
@@ -105,7 +109,7 @@ def apply(install, add_shortcuts, no_start):
     owned = {HOME / name: value for name, value in old.get("files", {}).items()}
     owner(UNIT)
     user_change = None
-    if add_shortcuts or (not install and old.get("shortcuts")):
+    if add_shortcuts or old.get("shortcuts"):
         user_change = shortcuts(install)
     files = {}
     if install:
@@ -113,12 +117,15 @@ def apply(install, add_shortcuts, no_start):
             binary = Path(tmp) / "oni-helper"
             subprocess.run(["go", "build", "-trimpath", "-o", binary, "./cmd/oni-helper"], cwd=ROOT, check=True)
             files[BINARY] = binary.read_bytes()
-        files[UNIT] = (ROOT / "packaging" / UNIT.name).read_bytes()
+        for path in (LAUNCHER, ICON, UNIT):
+            files[path] = (ROOT / "packaging" / path.name).read_bytes()
         for path in (ROOT / "ui").rglob("*"):
+            if path.is_relative_to(ROOT / "ui/tests"):
+                continue
             if path.suffix in (".qml", ".js") or path.name == "qmldir":
                 files[SHARE / path.relative_to(ROOT)] = path.read_bytes()
     for path in owned.keys() | files.keys():
-        if path not in (BINARY, UNIT):
+        if path not in (BINARY, UNIT, LAUNCHER, ICON):
             ui = SHARE / "ui"
             if ".." in path.parts or not path.is_relative_to(ui) or not path.resolve().is_relative_to(ui.resolve()):
                 raise SystemExit(f"Invalid install record for {path}")
@@ -158,7 +165,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog=f"./{action}.sh", description=f"{action.capitalize()} Oni Helper for the current Ryoku user.")
     parser.add_argument("--no-start", action="store_true", help="change files without calling systemctl")
     if install:
-        parser.add_argument("--shortcuts", action="store_true", help="install Niri shortcuts for Right Alt and Super+Shift+O")
+        parser.add_argument("--shortcuts", action="store_true", help="install Niri shortcuts for Super+/ and Super+Shift+O")
     options = parser.parse_args(sys.argv[2:])
     try:
         apply(install, install and options.shortcuts, options.no_start)

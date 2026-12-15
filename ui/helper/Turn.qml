@@ -15,6 +15,7 @@ Column {
     id: root
     readonly property real s: Lithic.scaleOf(root)
     property var turn: ({})
+    property bool showCopy: true
     property bool question: true             // the question shows above the answer
     property bool ring: false
     property string cursor: ""
@@ -156,7 +157,7 @@ Column {
                 readonly property string name: String(root.turn.model || "")
                 oni: mark.name === "" || mark.name === "Auto" || mark.name === "Oni"
                 letter: mark.name.charAt(0).toUpperCase()
-                tint: [Lithic.lapis, Lithic.amber, Lithic.jasper, Lithic.jade][(mark.name.charCodeAt(0) || 0) % 4]
+                tint: Look.accent
                 box: 20
             }
             Text2 {
@@ -165,7 +166,7 @@ Column {
                 width: parent.width - Math.round(27 * root.s)
                 px: 12
                 color: Lithic.fg3
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
                 elide: Text.ElideNone
                 textFormat: Text.StyledText
                 readonly property string modelName: String(root.turn.model || "")
@@ -186,7 +187,7 @@ Column {
             spacing: Math.round(2 * root.s)
             IconButton {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: !root.writing && String(root.turn.text || "") !== ""
+                visible: root.showCopy && !root.writing && String(root.turn.text || "") !== ""
                 box: 30; glyphSize: 17
                 glyph: root.copied ? "check" : "content_copy"
                 inkOverride: root.copied ? Look.doneInk : "transparent"

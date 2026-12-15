@@ -1,0 +1,139 @@
+//@ pragma Env QML_XHR_ALLOW_FILE_READ=1
+import QtQuick
+import Quickshell
+import Lithic
+
+// Run as shell.qml in smoke.sh. Sample the actual Wayland overlay between
+// frames, including the daemon's immediate empty response to a dismiss.
+ShellRoot {
+    id: test
+    OniHelper { id: oni }
+
+    function frame(seq, surface, state) {
+        oni.take({ on: true, seq, surface, keyboard: true,
+            anchor: { kind: "pointer", x: 310, y: 200 },
+            copied: surface === "composer" ? "private sample" : "",
+            pages: state ? [{ turn: 0, action: "ask", prompt: "Hello", state, text: "A reply" }] : [] });
+    }
+    function check(ok, why) {
+        if (!ok) {
+            console.error("Motion failed", tick.step, why);
+            Qt.exit(1);
+            throw new Error(why);
+        }
+    }
+
+    function checkFocus(win) {
+        let surface = win.contentItem.Window.window.activeFocusItem;
+        while (surface && !surface.step) surface = surface.parent;
+        test.check(surface && !surface.ring, "focus ring appeared before keyboard navigation");
+        surface.key({ key: Qt.Key_Tab, modifiers: Qt.NoModifier });
+        test.check(surface.ring, "Tab failed to show focus");
+    }
+
+    Component.onCompleted: test.frame(1, "composer")
+    Timer {
+        id: tick
+        property int step: 0
+        property int frames: 0
+        property real opacity: 1
+        property rect bounds
+        interval: 16
+        repeat: true
+        running: true
+        onTriggered: {
+            const win = oni.overlay;
+            switch (step) {
+            case 0:
+                if (!win || win.stageT !== 1 || win.stageOpacity !== 1) return;
+                test.checkFocus(win);
+                const clipboard = win.contextChips.find(chip => chip.key === "copied");
+                test.check(clipboard && !clipboard.on && !clipboard.text.includes("private sample"), "private clipboard preview");
+                win.openWindow(win.stageTo, "Hello");
+                test.frame(1, "window", "writing");
+                break;
+            case 1:
+                if (win.stageT < 0.25) return;
+                test.check(win.writing, "expected streaming chat");
+                bounds = win.stageBox;
+                win.outsidePress();
+                test.check(win.stageBox === bounds, "collapse jumped during entry");
+                test.check(!win.modal && win.view === "window", "collapse discarded live chat or kept focus");
+                break;
+            case 2:
+                if (win.view !== "shrunk") {
+                    if (win.stageT < 1) ++frames;
+                    return;
+                }
+                test.check(frames > 0 && win.writing && !win.modal, "collapse skipped or stopped the stream");
+                win.regrow();
+                break;
+            case 3:
+                if (win.stageT !== 1) return;
+                test.check(win.view === "window" && win.modal && win.writing, "chat did not resume");
+                Lithic.motionScale = 2;
+                bounds = win.stageBox;
+                win.closeAll();
+                test.frame(1, "none");
+                frames = 0;
+                break;
+            case 4:
+                if (win && win.view !== "") {
+                    test.check(win.turns[0]?.text === "A reply", "dismiss cleared the outgoing chat");
+                    test.check(!win.modal && !win.loose, "outgoing chat still grabs input");
+                    test.check(win.stageBox === bounds, "chat jumped back to the composer");
+                    test.check(win.stageOpacity <= opacity, "dismiss reversed");
+                    opacity = win.stageOpacity;
+                    if (opacity < 1) ++frames;
+                    return;
+                }
+                test.check(frames >= 2 && opacity < 0.15, "chat vanished before its final frames");
+                if (oni.up) return;
+                test.check(!oni.pages.length, "closed chat retained its answer");
+                Lithic.motionScale = 1;
+                test.frame(2, "window", "done");
+                break;
+            case 5:
+                if (!win || win.stageT !== 1 || win.stageOpacity !== 1) return;
+                test.checkFocus(win);
+                win.outsidePress();
+                test.frame(2, "none");
+                break;
+            case 6:
+                if (win.stageOpacity === 1) return;
+                opacity = win.stageOpacity;
+                test.frame(3, "composer");
+                test.check(win.view === "composer" && win.stageOpacity === opacity, "reopen jumped");
+                break;
+            case 7:
+                if (win.stageT !== 1) return;
+                test.check(win.modal && win.stageOpacity === 1, "old close tore down the new surface");
+                win.closeAll();
+                Lithic.reduceMotion = true;
+                test.check(win.view === "", "mid-animation reduction kept moving");
+                test.frame(4, "window", "done");
+                test.check(win.stageT === 1 && win.view === "window", "reduced motion animated entry");
+                test.frame(4, "none");
+                test.check(win.view === "" && !win.modal, "daemon dismiss ignored reduced motion");
+                break;
+            case 8:
+                if (oni.up) return;
+                oni.drafts = { "": "unsent" };
+                test.frame(5, "composer");
+                break;
+            case 9:
+                if (!win || win.view !== "composer") return;
+                oni.drafts = {};
+                win.outsidePress();
+                test.check(!win.modal && oni.drafts[""] === "unsent", "outside click trapped focus or lost draft");
+                break;
+            case 10:
+                if (oni.up) return;
+                console.log("Oni motion passed", Lithic.design);
+                Qt.quit();
+                break;
+            }
+            ++step;
+        }
+    }
+}

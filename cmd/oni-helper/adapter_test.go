@@ -8,6 +8,7 @@ import (
 	"errors"
 	"golang.org/x/sys/unix"
 	"os/exec"
+	"ryoku/oni/internal/gate"
 	"strings"
 	"testing"
 	"time"
@@ -76,3 +77,5 @@ func (s *settingsStore) stringsAt(path string) []string {
 }
 
 func pidAlive(pid int) bool { return unix.Kill(pid, 0) == nil }
+
+func (scriptEngine) SetTarget(gate.Target) {}

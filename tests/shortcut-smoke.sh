@@ -53,6 +53,9 @@ until oni-helper status 2>/dev/null | grep -q '"surface":"none"'; do wait_step; 
 sleep 0.6
 DISPLAY="$XVFB" xdotool search --onlyvisible --name niri windowfocus
 DISPLAY="$XVFB" xdotool key --delay 70 Alt_R Alt_R Alt_R
+sleep 0.2
+oni-helper status | grep -q '"surface":"none"'
+DISPLAY="$XVFB" xdotool key Super_L+slash
 until oni-helper status | grep -q '"surface":"composer"'; do wait_step; done
 until niri msg --json layers | grep -q ryoku-oni-helper; do wait_step; done
 sleep 0.5
@@ -60,7 +63,8 @@ wtype "Hello Oni" -k Return
 until [[ -f "$HOME/asked" ]]; do wait_step; done
 wait "$model"
 until oni-helper status | grep -q '"surface":"window"'; do wait_step; done
-oni-helper dismiss
+DISPLAY="$XVFB" xdotool key Super_L+slash
+until oni-helper status | grep -q '"surface":"none"'; do wait_step; done
 kill "$helper"
 wait "$helper"
 touch "$HOME/passed"

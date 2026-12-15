@@ -1,6 +1,5 @@
 // Package gate adapts the original assistant's completion interface to one
-// explicitly configured OpenAI-compatible server. No tools or other providers
-// are available to a completion.
+// explicitly selected Ryoni model or OpenAI-compatible server.
 package gate
 
 import (
@@ -37,9 +36,9 @@ type Options struct {
 }
 
 type Gate struct {
-	client                                     *http.Client
-	endpoint, provider, model, apiKey, problem string
-	local                                      bool
+	client                                              *http.Client
+	endpoint, provider, model, apiKey, problem, harness string
+	local                                               bool
 }
 
 func Open(o Options) *Gate {
@@ -68,7 +67,7 @@ func Open(o Options) *Gate {
 		return g
 	}
 	if g.model == "" {
-		g.problem = "Set ONI_HELPER_MODEL to the name of a model on your server."
+		g.problem = "Choose a model in Ryoni to start asking questions."
 		return g
 	}
 	g.provider = host
@@ -127,6 +126,9 @@ func (g *Gate) Complete(ctx context.Context, c Completion, delta func(string)) (
 	var out CompletionResult
 	if why := g.Usable(c.Model); why != "" {
 		return out, wire.NewError(wire.CodeUnavailable, why)
+	}
+	if g.harness != "" {
+		return g.askRyoni(ctx, c, delta)
 	}
 	raw, err := json.Marshal(map[string]any{"model": g.model, "messages": encodeMessages(c.Messages), "stream": true})
 	if err != nil {

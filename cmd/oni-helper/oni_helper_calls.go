@@ -38,12 +38,9 @@ func (h *oniHelper) registerCalls(d *daemon) {
 	}
 	none := func(err error) (any, error) { return nil, err }
 
-	call("tap", "helper", func(json.RawMessage) (any, error) {
-		count, err := h.tap()
-		return map[string]int{"count": count}, err
-	})
+	call("toggle", "helper", func(json.RawMessage) (any, error) { return none(h.toggle()) })
 	call("open", "helper", func(json.RawMessage) (any, error) { return none(h.open()) })
-	call("summon", "helper", func(json.RawMessage) (any, error) { return none(h.summon(false)) })
+	call("summon", "helper", func(json.RawMessage) (any, error) { return none(h.show(true)) })
 	call("region", "helper", func(raw json.RawMessage) (any, error) {
 		var a struct {
 			Output string `json:"output"`

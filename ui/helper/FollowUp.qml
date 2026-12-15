@@ -22,9 +22,9 @@ Shape {
     signal stop()
     signal cancelEdit()
     cutSize: Look.cutField
-    height: Math.round(42 * root.s)
+    height: Math.round(46 * root.s)
     fill: Look.well
-    strokeColor: (root.focused || root.editing) && Look.wellLined ? Lithic.sel : Look.wellStroke
+    strokeColor: (root.focused || root.editing) && Look.wellLined ? Look.accent : Look.wellStroke
     strokeWidth: Look.wellLined ? 1 : 0
     function submit() {
         if (root.hasText) root.send(field.text.trim());
@@ -45,16 +45,14 @@ Shape {
         width: buttons.x - x - Math.round(6 * root.s)
         anchors.verticalCenter: parent.verticalCenter
         color: Lithic.fg
-        selectionColor: Lithic.alpha(Lithic.sel, 0.35)
+        selectionColor: Lithic.alpha(Look.accent, 0.35)
         selectedTextColor: Lithic.fg
         font.family: Look.sans
-        font.pixelSize: Math.round(13 * root.s)
+        font.pixelSize: Math.round(14 * root.s)
         renderType: Text.NativeRendering
-        // the caret below is steady; focus turns the built-in blink back on after
-        // this sees the change, so it goes off again once the focus event is through
+        // Use one steady caret in the palette accent.
         cursorVisible: false
         onCursorVisibleChanged: if (cursorVisible) cursorVisible = false
-        onActiveFocusChanged: if (activeFocus) Qt.callLater(() => { field.cursorVisible = true; })
         clip: true
         Accessible.role: Accessible.EditableText
         Accessible.name: hint.text
@@ -68,8 +66,8 @@ Shape {
             visible: field.text.length === 0
             anchors.verticalCenter: parent.verticalCenter
             text: root.editing ? I18n.tr("Edit your question") : I18n.tr("Ask a follow-up")
-            px: 13
-            color: Lithic.fg3
+            px: 14
+            color: Lithic.fg2
         }
         Rectangle {
             visible: field.activeFocus
@@ -77,7 +75,7 @@ Shape {
             y: (field.height - height) / 2
             width: Math.max(1, Math.round(2 * root.s))
             height: Math.round(17 * root.s)
-            color: Lithic.sel
+            color: Look.accent
         }
     }
     MouseArea {

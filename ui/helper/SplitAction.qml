@@ -17,8 +17,8 @@ Row {
     signal main()
     signal menu()
     spacing: 1
-    readonly property color ink: Look.material ? Lithic.containerInk : Lithic.goldInk
-    readonly property color rest: Look.material ? Lithic.alpha(Lithic.sel, 0.1) : "transparent"
+    readonly property color ink: Look.accent
+    readonly property color rest: Look.material ? Look.tonal : "transparent"
     Shape {
         id: mainPart
         cutSize: Look.cutRow

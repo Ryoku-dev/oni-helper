@@ -5,55 +5,51 @@ import Lithic
 import Ryoku.Ui.Singletons
 import "look"
 
-// Ask Oni: what it is about (the quoted selection, or chips for the screen
-// or the copied text), the question, who answers, and send. It unfolds
-// from the pill, or opens at the pointer from the Right Alt gesture.
-// Enter sends, Shift+Enter is a new line; with the input empty ↓ or / opens
-// the actions and ↑ recalls the last question; Alt+↓ opens the model list;
-// Backspace on an empty input turns off the last chip that is on.
+// The prompt owns focus immediately. Tab walks the visible attachments,
+// model settings and send button. The selection can be inspected in place.
 Bubble {
     id: root
     property string setup: ""
+    property string harness: ""
     property string quote: ""
-    property string sourceGlyph: "public"
     // [{ key, glyph, text, on }]
     property var context: []
-    property bool hints: false
     property string modelName: ""
-    property bool modelOni: true
-    property string modelLetter: ""
-    property bool chipOpen: false
     property bool ring: false
     property string cursor: "@input"      // a chip key, @chip, @input, @send
     property alias text: input.text
     readonly property bool hasText: input.text.trim().length > 0
     signal send(string text)
-    signal chip()
     signal toggleContext(string key)
     signal openActions()
     signal recall()
     signal close()
+    signal settings()
 
-    width: Math.round((root.quote.length > 0 ? 440 : 520) * root.s)
+    width: Math.round(504 * root.s)
     height: col.implicitHeight
 
+    readonly property bool onboarding: root.setup !== ""
+    readonly property string modelLabel: (root.harness === "pi" ? "Pi · " : root.harness === "omp" ? "OMP · " : "") + root.modelName
     readonly property var order: {
-        const out = [];
-        if (root.hints)
-            for (let i = 0; i < root.context.length; ++i) out.push(root.context[i].key);
-        out.push("@chip", "@input", "@send");
-        if (!root.hints)
-            for (let j = 0; j < root.context.length; ++j) out.push(root.context[j].key);
+        if (root.onboarding) return ["@chip", "@close"];
+        const out = ["@input"];
+        if (root.quote) out.push("@quote");
+        for (const item of root.context) out.push(item.key);
+        if (root.quote) out.push("@actions");
+        out.push("@chip", "@send", "@close");
         return out;
     }
     function focusInput() {
-        root.cursor = "@input";
-        input.forceActiveFocus();
+        if (root.onboarding) {
+            root.cursor = "@chip";
+            keys.forceActiveFocus();
+        } else {
+            root.cursor = "@input";
+            input.forceActiveFocus();
+        }
     }
-    function chipRect() {
-        const p = modelChip.mapToItem(root, 0, 0);
-        return Qt.rect(p.x, p.y, modelChip.width, modelChip.height);
-    }
+    onOnboardingChanged: if (root.activeFocus) root.focusInput()
     function step(by) {
         const list = root.order.filter(k => k !== "@send" || root.hasText);
         let i = list.indexOf(root.cursor);
@@ -64,20 +60,28 @@ Bubble {
         else keys.forceActiveFocus();
     }
     function activate(key) {
-        if (key === "@chip") root.chip();
+        if (key === "@chip") root.settings();
+        else if (key === "@close") root.close();
+        else if (key === "@quote") quoteBlock.toggled();
+        else if (key === "@actions") root.openActions();
         else if (key === "@send") root.submit();
         else if (key === "@input") input.forceActiveFocus();
         else root.toggleContext(key);
     }
     function submit() {
-        if (root.hasText) root.send(input.text.trim());
+        if (root.onboarding) root.settings();
+        else if (root.hasText) root.send(input.text.trim());
     }
     // keys that reach the composer while the input does not hold them
     function key(event) {
         const k = event.key;
+        if (root.onboarding && (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space)) {
+            root.activate(root.cursor === "@close" ? "@close" : "@chip");
+            return true;
+        }
         if (k === Qt.Key_Tab) { root.step(1); return true; }
         if (k === Qt.Key_Backtab) { root.step(-1); return true; }
-        if (k === Qt.Key_Down && (event.modifiers & Qt.AltModifier)) { root.chip(); return true; }
+        if (k === Qt.Key_Down && (event.modifiers & Qt.AltModifier)) { root.settings(); return true; }
         if (k === Qt.Key_Escape) { root.close(); return true; }
         if (root.cursor !== "@input" && (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space)) {
             root.activate(root.cursor);
@@ -87,8 +91,6 @@ Bubble {
         return false;
     }
 
-    // the keys when a chip or a button has the cursor
-    // holds the keyboard when a chip or a button has the cursor; its keys rise here
     Item { id: keys }
     Keys.onPressed: event => event.accepted = root.key(event)
 
@@ -96,80 +98,65 @@ Bubble {
         id: col
         width: parent.width
         Item {
-            visible: root.quote.length > 0
+            visible: root.quote.length > 0 && !root.onboarding
             width: parent.width
-            height: Math.round(38 * root.s)
-            Symbol { x: Math.round(16 * root.s); y: Math.round(13 * root.s); name: root.sourceGlyph; size: 15; ink: Lithic.fg3 }
-            Text2 {
-                x: Math.round(38 * root.s)
-                y: Math.round(12 * root.s)
-                width: parent.width - x - Math.round(16 * root.s)
-                text: root.quote.replace(/\s+/g, " ")
-                px: 13
-                color: Lithic.fg2
-            }
-        }
-        Item {
-            visible: root.context.length > 0
-            width: parent.width
-            height: ctx.y + ctx.height + Math.round(4 * root.s)
-            Micro { x: Math.round(16 * root.s); y: Math.round(14 * root.s); text: I18n.tr("Add to the question") }
-            Flow {
-                id: ctx
-                x: Math.round(12 * root.s)
-                y: Math.round(34 * root.s)
-                width: parent.width - Math.round(24 * root.s)
-                spacing: Math.round(6 * root.s)
-                Repeater {
-                    model: root.context
-                    delegate: Chip {
-                        required property var modelData
-                        h: 30
-                        px: 12
-                        glyph: modelData.on ? "check" : modelData.glyph
-                        text: modelData.text
-                        tier: modelData.on ? "tonal" : "line"
-                        lit: root.ring && root.cursor === modelData.key
-                        focusShown: root.ring && root.cursor === modelData.key
-                        onClicked: root.toggleContext(modelData.key)
-                    }
-                }
+            height: quoteBlock.height + Math.round(14 * root.s)
+            QuoteBlock {
+                id: quoteBlock
+                x: Math.round(14 * root.s)
+                y: x
+                width: parent.width - 2 * x
+                text: root.quote
+                focusShown: root.ring && root.cursor === "@quote"
+                onToggled: expanded = !expanded
             }
         }
         Item {
             width: parent.width
-            height: Math.max(Math.round(56 * root.s), input.height + Math.round(28 * root.s))
-            ModelChip {
-                id: modelChip
-                x: Math.round(12 * root.s)
-                y: Math.round(12 * root.s)
-                compact: true
-                name: root.modelName
-                oni: root.modelOni
-                letter: root.modelLetter
-                open: root.chipOpen
-                lit: root.ring && root.cursor === "@chip"
-                focusShown: root.ring && root.cursor === "@chip"
-                onClicked: root.chip()
+            height: Math.max(Math.round(66 * root.s), input.height + Math.round(34 * root.s))
+            OniBadge {
+                id: badge
+                x: Math.round(16 * root.s)
+                y: Math.round(16 * root.s)
+                box: 34
+            }
+            IconButton {
+                id: closeButton
+                anchors.right: parent.right
+                anchors.rightMargin: Math.round(12 * root.s)
+                y: Math.round(16 * root.s)
+                glyph: "close"
+                label: I18n.tr("Close")
+                lit: root.ring && root.cursor === "@close"
+                focusShown: lit
+                onClicked: root.close()
+            }
+            Column {
+                visible: root.onboarding
+                x: badge.x + badge.width + Math.round(12 * root.s)
+                anchors.verticalCenter: parent.verticalCenter
+                width: closeButton.x - x - Math.round(6 * root.s)
+                spacing: Math.round(3 * root.s)
+                Text2 { text: I18n.tr("Oni Helper"); w: Font.DemiBold; px: 16 }
+                Text2 { text: I18n.tr("Choose a default model to get started."); color: Lithic.fg2; px: 13; width: parent.width }
             }
             TextEdit {
                 id: input
+                visible: !root.onboarding
                 textFormat: TextEdit.PlainText
-                x: modelChip.x + modelChip.width + Math.round(12 * root.s)
-                y: Math.round(28 * root.s) - Math.round(lineHeight / 2)
-                readonly property real lineHeight: Math.round(21 * root.s)
-                width: buttons.x - x - Math.round(8 * root.s)
+                x: badge.x + badge.width + Math.round(12 * root.s)
+                y: Math.round((parent.height - height) / 2)
+                readonly property real lineHeight: Math.round(23 * root.s)
+                width: closeButton.x - x - Math.round(8 * root.s)
                 height: Math.min(contentHeight, lineHeight * 5)
                 wrapMode: TextEdit.Wrap
                 color: Lithic.fg
                 selectionColor: Lithic.alpha(Lithic.sel, 0.35)
                 selectedTextColor: Lithic.fg
                 font.family: Look.sans
-                font.pixelSize: Math.round(14 * root.s)
+                font.pixelSize: Math.round(16 * root.s)
                 renderType: Text.NativeRendering
-                // the caret below is steady: nothing draws at rest. Focus turns the
-                // built-in caret's blink back on after this sees the change, so it
-                // is switched off again once the focus event is through
+                // Use one steady caret in the palette accent.
                 cursorVisible: false
                 onCursorVisibleChanged: if (cursorVisible) cursorVisible = false
                 clip: true
@@ -177,14 +164,13 @@ Bubble {
                 Accessible.name: placeholder.text
                 onActiveFocusChanged: if (activeFocus) {
                     root.cursor = "@input";
-                    Qt.callLater(() => { input.cursorVisible = true; });
                 }
                 Keys.onPressed: event => {
                     const k = event.key;
                     if ((k === Qt.Key_Return || k === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
                         root.submit();
                         event.accepted = true;
-                    } else if (input.text.length === 0 && (k === Qt.Key_Down && !(event.modifiers & Qt.AltModifier) || k === Qt.Key_Slash)) {
+                    } else if (root.quote && input.text.length === 0 && (k === Qt.Key_Down && !(event.modifiers & Qt.AltModifier) || k === Qt.Key_Slash)) {
                         root.openActions();
                         event.accepted = true;
                     } else if (input.text.length === 0 && k === Qt.Key_Up) {
@@ -204,8 +190,8 @@ Bubble {
                     visible: input.text.length === 0
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.quote.length ? I18n.tr("Ask about the selection") : I18n.tr("Ask Oni anything")
-                    px: 14
-                    color: Lithic.fg3
+                    px: 16
+                    color: Lithic.fg2
                 }
                 Rectangle {
                     visible: input.activeFocus
@@ -213,62 +199,104 @@ Bubble {
                     y: input.cursorRectangle.y + (input.cursorRectangle.height - height) / 2
                     width: Math.max(1, Math.round(2 * root.s))
                     height: Math.round(18 * root.s)
-                    color: Lithic.sel
+                    color: Look.accent
                 }
             }
+        }
+        Item {
+            width: parent.width
+            height: Math.round(54 * root.s)
             Row {
-                id: buttons
+                visible: !root.onboarding
+                id: contextRow
+                x: Math.round(12 * root.s)
+                y: Math.round(5 * root.s)
+                spacing: Math.round(2 * root.s)
+                Repeater {
+                    model: root.context
+                    delegate: Chip {
+                        required property var modelData
+                        h: 32
+                        px: 12
+                        glyph: modelData.on ? "check" : modelData.glyph
+                        text: modelData.text
+                        tier: modelData.on ? "tonal" : "quiet"
+                        lit: root.ring && root.cursor === modelData.key
+                        focusShown: lit
+                        onClicked: root.toggleContext(modelData.key)
+                    }
+                }
+                Chip {
+                    visible: root.quote.length > 0
+                    glyph: "bolt"
+                    text: I18n.tr("Quick actions")
+                    trailing: "expand_more"
+                    px: 12
+                    lit: root.ring && root.cursor === "@actions"
+                    focusShown: lit
+                    onClicked: root.openActions()
+                }
+            }
+            IconButton {
+                id: sendButton
+                visible: !root.onboarding
                 anchors.right: parent.right
-                anchors.rightMargin: Math.round(12 * root.s)
-                y: Math.round(12 * root.s)
-                spacing: Math.round(4 * root.s)
-                IconButton {
-                    glyph: "arrow_upward"
-                    glyphSize: 18
-                    label: I18n.tr("Send")
-                    tier: root.hasText ? "accent" : "quiet"
-                    enabled: root.hasText
-                    cutSize: Look.cutRound
-                    lit: root.ring && root.cursor === "@send"
-                    focusShown: root.ring && root.cursor === "@send"
-                    onClicked: root.submit()
+                anchors.rightMargin: Math.round(14 * root.s)
+                y: Math.round(3 * root.s)
+                box: 36
+                glyph: "arrow_upward"
+                glyphSize: 21
+                label: I18n.tr("Send")
+                tier: root.hasText ? "accent" : "tonal"
+                enabled: root.hasText
+                cutSize: Look.cutRound
+                lit: root.ring && root.cursor === "@send"
+                focusShown: lit
+                onClicked: root.submit()
+            }
+            IconButton {
+                id: modelChip
+                visible: !root.onboarding
+                label: I18n.tr("Oni Helper settings") + " · " + root.modelLabel
+                glyph: "tune"
+                glyphSize: 16
+                glyphCenter: Math.round(15 * root.s)
+                width: modelLabel.width + Math.round(40 * root.s)
+                anchors.right: sendButton.left
+                anchors.rightMargin: Math.round(8 * root.s)
+                y: Math.round(5 * root.s)
+                lit: root.ring && root.cursor === "@chip"
+                focusShown: lit
+                onClicked: root.settings()
+                Text2 {
+                    id: modelLabel
+                    x: Math.round(30 * root.s)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, Math.max(0, sendButton.x - contextRow.x - contextRow.width - Math.round(54 * root.s)))
+                    text: root.modelLabel
+                    px: 12
+                    color: modelChip.ink
                 }
             }
-        }
-        Item {
-            visible: root.setup !== ""
-            width: parent.width
-            height: message.implicitHeight + Math.round(16 * root.s)
-            Rule { width: parent.width }
-            Text2 {
-                id: message
-                anchors.centerIn: parent
-                width: parent.width - Math.round(32 * root.s)
-                text: root.setup
-                wrapMode: Text.Wrap
-                elide: Text.ElideNone
-                px: 12
-                color: Lithic.fg2
-            }
-        }
-        Item {
-            visible: root.hints
-            width: parent.width
-            height: Math.round(34 * root.s)
-            Rule { width: parent.width }
             Row {
-                x: Math.round(16 * root.s)
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.verticalCenterOffset: 1
-                spacing: Math.round(6 * root.s)
-                KeyCap { key: "Tab"; anchors.verticalCenter: parent.verticalCenter }
-                Text2 { text: I18n.tr("add context"); px: 11; color: Lithic.fg3; anchors.verticalCenter: parent.verticalCenter }
-                Item { width: Math.round(8 * root.s); height: 1 }
-                KeyCap { key: "Enter"; anchors.verticalCenter: parent.verticalCenter }
-                Text2 { text: I18n.tr("send"); px: 11; color: Lithic.fg3; anchors.verticalCenter: parent.verticalCenter }
-                Item { width: Math.round(8 * root.s); height: 1 }
-                KeyCap { key: "Esc"; anchors.verticalCenter: parent.verticalCenter }
-                Text2 { text: I18n.tr("close"); px: 11; color: Lithic.fg3; anchors.verticalCenter: parent.verticalCenter }
+                visible: root.onboarding
+                x: badge.x + badge.width + Math.round(12 * root.s)
+                y: Math.round(3 * root.s)
+                spacing: Math.round(14 * root.s)
+                Chip {
+                    text: I18n.tr("Choose model in Ryoni")
+                    tier: "accent"
+                    trailing: "arrow_outward"
+                    lit: root.ring && root.cursor === "@chip"
+                    focusShown: lit
+                    onClicked: root.settings()
+                }
+                Text2 {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: I18n.tr("Pi recommended")
+                    color: Lithic.fg2
+                    px: 12
+                }
             }
         }
     }

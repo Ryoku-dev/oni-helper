@@ -89,6 +89,19 @@ func helperPeer(conn *net.UnixConn) int {
 
 func (d *daemon) dispatch(peer int, r request) (any, error) {
 	switch r.Method {
+	case "preferences":
+		return d.settings.preferences(nil)
+	case "configure":
+		if len(r.Args) == 0 {
+			return nil, errors.New("Expected an Oni Helper settings object")
+		}
+		prefs, err := d.settings.preferences(r.Args)
+		if err == nil && prefs.Enabled {
+			if epoch, err := d.oniHelper.access(); err == nil {
+				d.oniHelper.refreshMenu(epoch)
+			}
+		}
+		return prefs, err
 	case "enable", "disable":
 		return nil, d.settings.patch("oni.helper.on", json.RawMessage(strconv.FormatBool(r.Method == "enable")))
 	case "status":
@@ -206,5 +219,9 @@ func uiBridge(conn net.Conn) error {
 	}
 	go func() { io.Copy(conn, os.Stdin); conn.Close() }()
 	_, err := io.Copy(os.Stdout, conn)
+	// Closing the UI input above also wakes this reader on a normal exit.
+	if errors.Is(err, net.ErrClosed) {
+		return nil
+	}
 	return err
 }

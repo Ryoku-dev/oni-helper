@@ -53,7 +53,7 @@ type oniHelperRectF struct {
 // browserCall is oni.helper.browser from a native host.
 func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 	h.mu.Lock()
-	on, epoch := h.on, h.epoch
+	on, epoch := h.on && h.settings.browserOn(), h.epoch
 	allowed := h.peerAllowed
 	h.mu.Unlock()
 	var call struct {
@@ -196,7 +196,7 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 	}
 	h.mu.Lock()
 	b.at = h.now()
-	if !h.current(epoch) {
+	if !h.current(epoch) || !h.settings.browserOn() {
 		h.mu.Unlock()
 		return nil
 	}

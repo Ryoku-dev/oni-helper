@@ -19,7 +19,7 @@ Bubble {
             out.push({ key: "site", glyph: "public_off", text: I18n.tr("Off on %1").arg(root.site), note: I18n.tr("This site only") });
         if (root.app !== "")
             out.push({ key: "app", glyph: "web_asset_off", text: I18n.tr("Off in %1").arg(root.app), note: I18n.tr("Every page and window of this app") });
-        out.push({ key: "everywhere", glyph: "block", text: I18n.tr("Off everywhere"), note: I18n.tr("Turn on with oni-helper enable") });
+        out.push({ key: "everywhere", glyph: "block", text: I18n.tr("Off everywhere"), note: I18n.tr("Turn back on in Ryoni settings") });
         return out;
     }
     width: Math.round(300 * root.s)

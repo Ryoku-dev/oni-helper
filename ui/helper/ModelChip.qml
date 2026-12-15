@@ -31,7 +31,7 @@ Shape {
             const t = words.slice(0, n).join(" ") + "…";
             if (metrics.advanceWidth(t) <= limit) return t;
         }
-        return words[0];
+        return metrics.elidedText(root.name, Qt.ElideRight, limit);
     }
     readonly property bool shortened: root.shortName !== root.name
 
@@ -44,8 +44,8 @@ Shape {
     strokeWidth: Look.lithic ? 1 : 0
     Behavior on fill { ColorAnimation { duration: Look.dur(root.hovered ? Look.hoverInMs : Look.hoverOutMs) } }
 
-    Accessible.role: Accessible.ButtonMenu
-    Accessible.name: I18n.tr("Model: %1").arg(root.name)
+    Accessible.role: Accessible.Button
+    Accessible.name: I18n.tr("Oni Helper settings · %1").arg(root.name)
     Accessible.onPressAction: root.clicked()
 
     Row {
@@ -63,7 +63,7 @@ Shape {
             w: Font.Medium
             color: root.open ? Look.cursorInk : Lithic.fg
         }
-        Symbol { anchors.verticalCenter: parent.verticalCenter; name: root.open ? "expand_less" : "expand_more"; size: 16; ink: Lithic.fg3 }
+        Symbol { anchors.verticalCenter: parent.verticalCenter; name: "tune"; size: 16; ink: Lithic.fg3 }
     }
     MouseArea {
         id: area

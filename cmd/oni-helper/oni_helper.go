@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"ryoku/oni/internal/gate"
 )
 
 // Oni Helper is the small window that acts on selected text. The daemon
@@ -17,17 +19,13 @@ import (
 // oni.on && oni.helper.on; while it is off nothing here runs or waits.
 
 var (
-	errOniHelperOff       = errors.New("Run oni-helper enable to turn on Oni Helper")
+	errOniHelperOff       = errors.New("Turn on Oni Helper in Ryoni settings")
 	errOniHelperAppOff    = errors.New("Oni Helper is off in this app. Check your Oni Helper settings")
 	errOniHelperNoAnswer  = errors.New("There is no answer to use yet")
 	errOniHelperNoText    = errors.New("Select some text or type a question")
 	errOniHelperNoRegion  = errors.New("Could not place the picture")
 	errOniHelperNoSetting = errors.New("Oni Helper could not save this setting")
 )
-
-// oniHelperTapGap is the longest pause between two right Alt taps that still
-// counts toward the three that summon the helper.
-const oniHelperTapGap = 300 * time.Millisecond
 
 const (
 	oniHelperTextMax   = 64 << 10  // selection and typed text
@@ -121,6 +119,7 @@ type oniHelperPins struct {
 }
 
 type oniHelperFrame struct {
+	Harness   string             `json:"harness"`
 	On        bool               `json:"on"`
 	Seq       uint64             `json:"seq"`
 	Surface   string             `json:"surface"`
@@ -147,8 +146,10 @@ type oniHelperFrame struct {
 
 // oniHelperSettings is what the daemon reads of oni.helper.
 type oniHelperSettings struct {
-	On    bool `json:"on"`
-	Model struct {
+	Target  gate.Target `json:"target"`
+	Browser *bool       `json:"browser"`
+	On      bool        `json:"on"`
+	Model   struct {
 		Quick string `json:"quick"`
 	} `json:"model"`
 	Pins struct {
@@ -164,8 +165,10 @@ type oniHelperSettings struct {
 	} `json:"tts"`
 }
 
+func (s oniHelperSettings) browserOn() bool { return s.Browser == nil || *s.Browser }
+
 // oniHelperBrowserSelection is the last selection a browser reported, kept so
-// Super+Shift+O and the taps reach it, and so Replace knows where to write.
+// both shortcuts can reach it, and so Replace knows where to write.
 type oniHelperBrowserSelection struct {
 	host     string
 	hostPID  int
@@ -211,9 +214,6 @@ type oniHelper struct {
 	epoch    uint64
 	settings oniHelperSettings
 	frame    oniHelperFrame
-
-	tapCount int
-	tapLast  time.Time
 
 	selection oniHelperSelection
 	target    *oniReplaceTarget
@@ -356,34 +356,37 @@ func (h *oniHelper) configure(oniOn bool, raw json.RawMessage) {
 	}
 	on := oniOn && s.On
 	h.mu.Lock()
-	was := h.on
-	h.settings = s
-	h.on = on
-	var stopRun, stopSpeak context.CancelFunc
-	if was != on {
+	changed := s.Target != h.settings.Target
+	browserOff := !s.browserOn() && h.settings.browserOn()
+	if h.on != on || changed || browserOff {
 		h.epoch++
 	}
-	if !on {
-		if was {
-			stopRun, stopSpeak = h.runStop, h.speakStop
-			h.clearLocked()
-			h.frame = oniHelperFrame{}
-			h.tapCount = 0
-			h.refresh = time.Time{}
-			h.browser = nil
-			h.publishOutboundLocked("*", 0, map[string]any{"type": "dismiss"})
+	if h.on && (!on || changed || browserOff && h.selection.Source == "browser") {
+		if h.runStop != nil {
+			h.runStop()
 		}
+		if h.speakStop != nil {
+			h.speakStop()
+		}
+		h.clearLocked()
+	}
+	if !on || changed || browserOff {
+		h.browser = nil
+		h.pending = nil
+		h.publishOutboundLocked("*", 0, map[string]any{"type": "dismiss"})
+	}
+	if !on || changed {
+		h.refresh = time.Time{}
+		h.frame = oniHelperFrame{Seq: h.frame.Seq}
+	}
+	if changed {
+		h.d.engine.SetTarget(s.Target)
+	}
+	h.settings = s
+	h.on = on
+	if !on {
 		h.publishLocked()
 		h.mu.Unlock()
-		if stopRun != nil {
-			stopRun()
-		}
-		if stopSpeak != nil {
-			stopSpeak()
-		}
-		if was {
-
-		}
 		return
 	}
 	h.frame.Pins = oniHelperPins{
@@ -391,7 +394,11 @@ func (h *oniHelper) configure(oniOn bool, raw json.RawMessage) {
 		Write: oniHelperPinList(s.Pins.Write, oniHelperDefaultPinsWrite),
 	}
 	h.frame.Languages = oniHelperStrings(s.Languages, oniHelperLanguagesMax)
+	h.frame.Harness = s.Target.Harness
 	h.frame.Model = s.Model.Quick
+	if s.Target.Valid() {
+		h.frame.Model = s.Target.Model
+	}
 	h.frame.Speak.Speed = s.TTS.Speed
 	if h.frame.Speak.Speed <= 0 {
 		h.frame.Speak.Speed = 1
@@ -474,44 +481,23 @@ func (h *oniHelper) current(epoch uint64) bool {
 	return h.on && h.epoch == epoch
 }
 
-// tap counts one right Alt tap. The third one, each at most oniHelperTapGap
-// after the one before, brings the helper up as Super+Shift+O does.
-func (h *oniHelper) tap() (int, error) {
+// Super+/ promotes a passive selection pill to a focused question.
+// Pressing it again dismisses the question or answer without reading new text.
+func (h *oniHelper) toggle() error {
 	h.mu.Lock()
-	if !h.on {
-		h.tapCount = 0
-		h.mu.Unlock()
-		return 0, errOniHelperOff
-	}
-	now := h.now()
-	if h.tapCount == 0 || now.Sub(h.tapLast) > oniHelperTapGap || now.Before(h.tapLast) {
-		h.tapCount = 1
-	} else {
-		h.tapCount++
-	}
-	h.tapLast = now
-	count := h.tapCount
-	if count >= 3 {
-		h.tapCount = 0
-	}
+	shown := h.frame.Surface == "composer" || h.frame.Surface == "window"
 	h.mu.Unlock()
-	if count < 3 {
-		return count, nil
+	if shown {
+		h.dismiss()
+		return nil
 	}
-	return 3, h.summon(true)
+	return h.show(true)
 }
 
 // open is Super+Shift+O: the pill at the selection with the keyboard, or
 // the composer when nothing is selected.
 func (h *oniHelper) open() error {
 	return h.show(false)
-}
-
-// summon opens the composer: quoting the selection, or at the pointer with
-// the context chips when nothing is selected. The right Alt taps bring up
-// the pill on a selection instead (the composer when nothing is selected).
-func (h *oniHelper) summon(fromTaps bool) error {
-	return h.show(!fromTaps)
 }
 
 func (h *oniHelper) show(composer bool) error {

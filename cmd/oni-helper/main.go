@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -16,7 +17,7 @@ import (
 	"ryoku/oni/internal/engine"
 )
 
-const usage = "Usage: oni-helper serve | tap | open | summon | dismiss | status | enable | disable"
+const usage = "Usage: oni-helper serve | toggle | open | summon | dismiss | settings | preferences | configure | status | enable | disable"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -40,9 +41,11 @@ func run(args []string) error {
 	switch action {
 	case "serve":
 		return serve()
-	case "open", "tap", "summon", "dismiss":
+	case "settings":
+		return openSettings()
+	case "open", "toggle", "summon", "dismiss":
 		action = "oni.helper." + action
-	case "ui", "status", "enable", "disable":
+	case "ui", "preferences", "configure", "status", "enable", "disable":
 	default:
 		return errors.New(usage)
 	}
@@ -54,8 +57,15 @@ func run(args []string) error {
 	if action == "ui" {
 		return uiBridge(conn)
 	}
+	body := json.RawMessage(`{}`)
+	if action == "configure" {
+		body, err = io.ReadAll(io.LimitReader(os.Stdin, 4097))
+		if err != nil || len(body) > 4096 || !json.Valid(body) {
+			return errors.New("expected a settings object")
+		}
+	}
 	conn.SetDeadline(time.Now().Add(12 * time.Second))
-	if err = json.NewEncoder(conn).Encode(request{ID: 1, Method: action, Args: json.RawMessage(`{}`)}); err != nil {
+	if err = json.NewEncoder(conn).Encode(request{ID: 1, Method: action, Args: body}); err != nil {
 		return err
 	}
 	var response reply
@@ -63,12 +73,23 @@ func run(args []string) error {
 		return err
 	}
 	if !response.OK {
+		if action == "oni.helper.summon" && response.Error == errOniHelperOff.Error() {
+			return openSettings()
+		}
 		return errors.New(response.Error)
 	}
 	if response.Value != nil {
 		return json.NewEncoder(os.Stdout).Encode(response.Value)
 	}
 	return nil
+}
+
+func openSettings() error {
+	path, err := exec.LookPath("ryoku-ryoni")
+	if err != nil {
+		return errors.New("Install Ryoni to open Oni Helper settings")
+	}
+	return syscall.Exec(path, []string{path, "--oni-helper-settings"}, os.Environ())
 }
 
 func serve() error {

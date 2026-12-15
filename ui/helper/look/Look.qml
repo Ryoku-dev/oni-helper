@@ -109,6 +109,9 @@ Singleton {
     readonly property bool rounded: Lithic.style.shape === "round"
     // a part's corner in px at a drawn size: the cut, or a radius never past a pill
     function corner(part, w, h, s) { return Lithic.partCorner(part, w / s, h / s) * s }
+    // a bar floating over the page: Material draws it as a pill. A library from before the
+    // toolbar corner has only the menu's
+    readonly property string toolbar: Lithic.style.corner.toolbar !== undefined ? "toolbar" : "menu"
 
     // ── type
     readonly property string sans: Lithic.font.sans

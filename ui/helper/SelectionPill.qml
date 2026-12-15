@@ -12,6 +12,7 @@ import "look"
 // a pin, Enter or Space act, ↓ or M open the menu, Esc hides.
 Bubble {
     id: root
+    shapePart: Look.toolbar
     // [{ id, glyph, title, list }]: list is "language" when the pin holds one
     property var pins: []
     property string language: "English"

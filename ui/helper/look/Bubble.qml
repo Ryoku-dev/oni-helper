@@ -12,12 +12,14 @@ Item {
     id: root
     readonly property real s: Lithic.scaleOf(root)
     property string part: "menu"
+    // the corner may come from another part than the paint: a pill floats like a toolbar
+    property string shapePart: root.part
     property color fill: Lithic.paint(root.part)
     property color stroke: Lithic.paint(root.part + "Stroke")
     property bool lifted: true
     property bool bare: false
     default property alias content: body.data
-    readonly property real radius: Look.corner(root.part, root.width, root.height, root.s)
+    readonly property real radius: Look.corner(root.shapePart, root.width, root.height, root.s)
 
     Repeater {
         model: root.lifted && !root.bare ? Look.shadows : []
@@ -34,7 +36,7 @@ Item {
     Shape {
         visible: !root.bare
         anchors.fill: parent
-        part: root.part
+        part: root.shapePart
         fill: root.fill
         strokeColor: root.stroke
         strokeWidth: Look.edge(root.stroke)

@@ -18,12 +18,12 @@ const parts = new Set(['button', 'buttonPress', 'iconButton', 'iconButtonPress',
     'chipPress', 'segmentTrack', 'segment', 'segmentOn', 'segmentPress', 'switchTrack', 'switchKnob',
     'slider', 'tab', 'tabMark', 'swatch', 'row', 'rowInner', 'rowHover', 'card', 'tile', 'pane',
     'nav', 'railItem', 'menu', 'menuItem', 'menuItemEdge', 'dialog', 'drawer', 'snackbar',
-    'tooltip', 'badge', 'progress', 'thumb']);
+    'tooltip', 'toolbar', 'badge', 'progress', 'thumb']);
 
 test('a corner is a part of the style, never a number or a style name', () => {
     for (const f of files) {
         for (const { text, at } of lines(f)) {
-            const m = text.match(/\b(radius|cut|cutSize|cut(?:Top|Bottom)(?:Left|Right)|part|partTo|fromPart|toPart)\s*:\s*(.+)$/);
+            const m = text.match(/\b(radius|cut|cutSize|cut(?:Top|Bottom)(?:Left|Right)|part|shapePart|partTo|fromPart|toPart)\s*:\s*(.+)$/);
             if (!m || text.includes('property var')) continue;
             const value = m[2].trim();
             assert.ok(!style.test(value), `${at} picks a corner by style`);
@@ -33,6 +33,12 @@ test('a corner is a part of the style, never a number or a style name', () => {
                 assert.ok(parts.has(name), `${at} names no part: ${name}`);
         }
     }
+});
+
+// the pills float over the page like Material's floating toolbar, a pill there
+test('a floating pill takes the toolbar corner', () => {
+    for (const f of ['SelectionPill.qml', 'ReadAloudPill.qml'])
+        assert.ok(lines(f).some(({ text }) => /shapePart:\s*Look\.toolbar\b/.test(text)), `${f} keeps the menu corner`);
 });
 
 test('Look keeps no corner of its own', () => {

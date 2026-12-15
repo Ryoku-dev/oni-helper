@@ -44,6 +44,7 @@ Item {
     HoverHandler { id: hover }
     Bubble {
         id: pill
+        shapePart: Look.toolbar
         height: Math.round(44 * root.s)
         width: row.width + Math.round(10 * root.s)
         Row {

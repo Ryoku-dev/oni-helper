@@ -231,7 +231,21 @@ func (h *oniHelper) browserClear(host string, tab int64) {
 	if b == nil || b.host != host || (tab >= 0 && b.tab != tab) {
 		return
 	}
+	h.clearBrowserLocked()
+}
+
+// A browser can terminate its native host without a final message.
+func (h *oniHelper) browserDisconnected(peer int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.browser != nil && h.browser.hostPID == peer {
+		h.clearBrowserLocked()
+	}
+}
+
+func (h *oniHelper) clearBrowserLocked() {
 	h.browser = nil
+	h.pending = nil
 	if h.selection.Source == "browser" && h.frame.Surface == "pill" {
 		h.clearLocked()
 		h.publishLocked()

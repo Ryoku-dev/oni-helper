@@ -158,3 +158,40 @@ func TestTopicSkipsStaleFramesAndNeverReplaysWrites(t *testing.T) {
 		}
 	}
 }
+
+// The native process may exit before a clear or bye frame reaches the daemon.
+func TestNativeHostDisconnectClearsOnlyItsSelection(t *testing.T) {
+	newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true)
+	testSocket(t, d)
+	for _, pid := range []int{os.Getpid() + 1, os.Getpid()} {
+		host := testConnect(t)
+		if err := json.NewEncoder(host).Encode(request{Method: "subscribe.browser"}); err != nil {
+			t.Fatal(err)
+		}
+		var init browserUpdate
+		if err := json.NewDecoder(host).Decode(&init); err != nil || init.Settings == nil {
+			t.Fatal("missing browser settings", err)
+		}
+		msg := fmt.Sprintf(`{"host":"chromium-%d","msg":{"type":"selection","tab":1,"mode":"read","text":"sample","url":"https://example.org/"}}`, pid)
+		if _, err := h.browserCall(pid, json.RawMessage(msg)); err != nil {
+			t.Fatal(err)
+		}
+		if f := oniHelperTopicFrame(t, h); f.Surface != "pill" {
+			t.Fatalf("initial surface %q", f.Surface)
+		}
+		host.Close()
+		busWaitFor(t, "browser disconnected", func() bool {
+			d.browserPrefs.mu.Lock()
+			defer d.browserPrefs.mu.Unlock()
+			return len(d.browserPrefs.subs) == 0
+		})
+		if pid == os.Getpid() {
+			if f := oniHelperTopicFrame(t, h); f.Surface != "none" || f.Selection.Text != "" {
+				t.Fatalf("stale selection after native host exit: %s", f.Surface)
+			}
+		} else if f := oniHelperTopicFrame(t, h); f.Surface != "pill" {
+			t.Fatal("a different host's selection was lost")
+		}
+	}
+}

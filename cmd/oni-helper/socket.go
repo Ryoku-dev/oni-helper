@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -89,7 +90,7 @@ func helperPeer(conn *net.UnixConn) int {
 func (d *daemon) dispatch(peer int, r request) (any, error) {
 	switch r.Method {
 	case "enable", "disable":
-		return nil, d.settings.patch("oni.helper.on", json.RawMessage(map[bool]string{true: "true", false: "false"}[r.Method == "enable"]))
+		return nil, d.settings.patch("oni.helper.on", json.RawMessage(strconv.FormatBool(r.Method == "enable")))
 	case "status":
 		h := d.oniHelper
 		h.mu.Lock()
@@ -165,6 +166,7 @@ func (d *daemon) servePeer(ctx context.Context, c *net.UnixConn) {
 				follow(d.oniHelper.topic, "frame")
 				continue
 			case "subscribe.browser":
+				defer d.oniHelper.browserDisconnected(peer)
 				follow(d.browserPrefs, "settings")
 				follow(d.oniHelper.outbound, "browser")
 				continue

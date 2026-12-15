@@ -417,8 +417,9 @@
     }
     call(api.storage.local, "get", "ryokuPalette").then((d) => {
       const c = (d && d.ryokuPalette && d.ryokuPalette.colors) || {};
-      const bg = /^#[0-9a-f]{6}$/i.test(c.primary_container || "") ? c.primary_container : "#ffd28a";
-      const fg = /^#[0-9a-f]{6}$/i.test(c.on_primary_container || "") ? c.on_primary_container : "#1d1300";
+      // without the desktop's palette, the browser's own selection colours
+      const bg = /^#[0-9a-f]{6}$/i.test(c.primary_container || "") ? c.primary_container : "Highlight";
+      const fg = /^#[0-9a-f]{6}$/i.test(c.on_primary_container || "") ? c.on_primary_container : "HighlightText";
       const rule = "background-color:" + bg + ";color:" + fg + ";";
       try {
         hlSheet.replaceSync("::highlight(" + HL_NAME + "){" + rule + "}mark[data-ryoku-oni]{" + rule + "}");

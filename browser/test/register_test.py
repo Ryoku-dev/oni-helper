@@ -1,9 +1,12 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+import zipfile
 
 SCRIPT = Path(__file__).resolve().parents[1] / "register.py"
 
@@ -40,6 +43,17 @@ class Registration(unittest.TestCase):
         self.assertEqual(self.manifest.read_bytes(), old)
         self.assertEqual(list(self.root.iterdir()), [self.manifest])
 
+    def test_move_legacy_executable_without_replacing_edited_launchers(self):
+        self.run_script("install", self.binary)
+        moved = self.binary.with_name("new binary")
+        self.binary.rename(moved)
+        self.run_script("install", moved)
+        launcher = self.root / "oni-helper-browser-host"
+        custom = launcher.read_bytes() + b"# custom\n"
+        launcher.write_bytes(custom)
+        self.run_script("remove", ok=False)
+        self.assertEqual(launcher.read_bytes(), custom)
+
     def test_remove_new(self):
         self.run_script("install", self.binary)
         self.run_script("remove")
@@ -65,6 +79,136 @@ class Registration(unittest.TestCase):
         self.assertEqual(json.loads(manifest.read_text())["allowed_extensions"], ["ryoku-theme@ryoku.arch"])
         self.run_script("remove", "--browser", "firefox")
         self.assertFalse(manifest.exists())
+
+
+class HubTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="oni helper ")
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.config = self.home / "config"
+        self.bin = self.home / ".local/bin"
+        self.bin.mkdir(parents=True)
+        self.env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.config), PATH=str(self.bin))
+        self.binary = self.bin / "oni-helper"
+        self.binary.write_text("#!/bin/sh\nexit 0\n")
+        self.binary.chmod(0o755)
+        self.base = self.home / ".local/share/oni-helper/browser"
+        self.dist = self.base / "dist"
+        for family in ("firefox", "chromium"):
+            folder = self.dist / family
+            shutil.copytree(SCRIPT.parent / "src", folder / "src")
+            shutil.copyfile(SCRIPT.parent / f"manifest.{family}.json", folder / "manifest.json")
+        shutil.copyfile(SCRIPT, self.base / "register.py")
+        self.external = self.config / "chromium/External Extensions/anelliohcjmclnbdmacmnnbjoogpifaa.json"
+
+    def hub(self, *args, ok=True, signed=None):
+        command = [sys.executable, "-I", "register.py", "hub"]
+        if signed is not None:
+            command = [sys.executable, "-B", "-c",
+                       f"import register, sys; register.known_crx = lambda: {signed}; register.hub(sys.argv[1:])"]
+        result = subprocess.run([*command, *args], cwd=self.base, env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode == 0, ok, result)
+        if not ok:
+            self.assertTrue(result.stderr.strip())
+            self.assertNotIn("Traceback", result.stderr)
+        doc = json.loads(result.stdout)
+        return {b["id"]: b for b in doc["browsers"]}
+
+    def test_detect_profiles_and_open_only_the_selected_browser(self):
+        (self.config / "zen").mkdir(parents=True)
+        browser = self.bin / "brave-browser"
+        browser.write_text('#!/bin/sh\necho "$*" > "$HOME/opened"\n')
+        browser.chmod(0o755)
+        rows = self.hub("list")
+        self.assertEqual(len(rows), 8)
+        self.assertEqual(set(list(rows)[:2]), {"zen", "brave"})
+        self.assertTrue(rows["zen"]["available"])
+        self.assertFalse(rows["chromium"]["available"])
+        self.assertEqual(Path(rows["zen"]["path"]), self.dist / "firefox/manifest.json")
+        self.assertEqual(Path(rows["brave"]["path"]), self.dist / "chromium")
+        self.assertFalse(rows["brave"]["automatic"])
+        self.hub("open", "zen", ok=False)
+        self.hub("open", "../brave-browser", ok=False)
+        self.assertFalse((self.home / "opened").exists())
+        self.hub("open", "brave")
+        self.assertEqual((self.home / "opened").read_text().strip(), "brave://extensions/")
+
+    def test_native_host_is_separate_from_the_extension(self):
+        profile = self.config / "microsoft-edge/Profile 1/Extensions" / self.external.stem / "1.1.0_0"
+        profile.mkdir(parents=True)
+        shutil.copyfile(self.dist / "chromium/manifest.json", profile / "manifest.json")
+        rows = self.hub("install", "microsoft-edge")
+        self.assertTrue(rows["microsoft-edge"]["registered"])
+        self.assertFalse(rows["microsoft-edge"]["installed"])
+        self.assertFalse(rows["chromium"]["registered"])
+        shutil.copytree(self.dist / "chromium/src", profile / "src")
+        self.assertTrue(self.hub("list")["microsoft-edge"]["installed"])
+        self.binary.chmod(0o600)
+        self.assertFalse(self.hub("list")["microsoft-edge"]["registered"])
+        self.binary.chmod(0o755)
+        launcher = self.config / "microsoft-edge/NativeMessagingHosts/oni-helper-browser-host"
+        changed = launcher.read_text() + "# custom"
+        launcher.write_text(changed)
+        self.assertFalse(self.hub("list")["microsoft-edge"]["registered"])
+        self.hub("remove", "microsoft-edge", ok=False)
+        self.hub("install", "microsoft-edge", ok=False)
+        self.assertEqual(launcher.read_text(), changed)
+
+    def test_firefox_family_shares_a_host_but_has_separate_extension_state(self):
+        xpi = self.home / ".zen/person/extensions/ryoku-theme@ryoku.arch.xpi"
+        xpi.parent.mkdir(parents=True)
+        with zipfile.ZipFile(xpi, "w") as archive:
+            for path in (self.dist / "firefox").rglob("*"):
+                archive.write(path, path.relative_to(self.dist / "firefox"))
+        rows = self.hub("install", "zen")
+        self.assertTrue(rows["zen"]["installed"])
+        self.assertFalse(rows["firefox"]["installed"])
+        self.assertTrue(rows["librewolf"]["registered"])
+        self.assertFalse(self.hub("remove", "firefox")["zen"]["registered"])
+        self.assertTrue(xpi.is_file())
+
+    def test_do_not_offer_a_broken_extension_path(self):
+        (self.dist / "firefox/src/popup.html").unlink()
+        self.assertEqual(self.hub("list", ok=False), {})
+        self.assertEqual(self.hub("install", "firefox", ok=False), {})
+        self.assertFalse((self.home / ".mozilla/native-messaging-hosts").exists())
+
+    def test_conflict_rolls_back_a_pending_install(self):
+        root = self.config / "chromium/NativeMessagingHosts"
+        root.mkdir(parents=True)
+        launcher = root / "oni-helper-browser-host"
+        launcher.write_text("other launcher")
+        self.hub("install", "chromium", signed=True, ok=False)
+        self.assertEqual(launcher.read_text(), "other launcher")
+        self.assertFalse(self.external.exists())
+
+    def test_automatic_only_for_verified_package_and_preserve_existing_external_record(self):
+        rows = self.hub("install", "chromium", signed=False)
+        self.assertFalse(rows["chromium"]["automatic"])
+        self.assertFalse(rows["chromium"]["installed"])
+        self.assertFalse(self.external.exists())
+        rows = self.hub("install", "chromium", signed=True)
+        self.assertTrue(rows["chromium"]["automatic"])
+        self.assertTrue(rows["chromium"]["installed"])
+        self.assertTrue(rows["chromium"]["pending"])
+        data = self.external.read_bytes()
+        self.hub("install", "chromium", signed=True)
+        profile = self.config / "chromium/Default/Extensions" / self.external.stem / "1.1.0_0"
+        shutil.copytree(self.dist / "chromium", profile)
+        rows = self.hub("list", signed=True)
+        self.assertFalse(rows["chromium"]["pending"])
+        self.assertTrue(rows["chromium"]["installed"])
+        self.hub("remove", "chromium", signed=False)
+        self.assertFalse(self.external.exists())
+        self.external.write_bytes(data)
+        self.hub("install", "chromium", signed=True)
+        self.hub("remove", "chromium", signed=True)
+        self.assertEqual(self.external.read_bytes(), data)
+        self.external.write_text("other owner")
+        rows = self.hub("install", "chromium", signed=True)
+        self.assertFalse(rows["chromium"]["automatic"])
+        self.assertEqual(self.external.read_text(), "other owner")
 
 
 if __name__ == "__main__":

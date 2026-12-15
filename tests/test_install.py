@@ -1,7 +1,9 @@
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -24,7 +26,9 @@ class InstallerTest(unittest.TestCase):
         self.binary = self.home / ".local/bin/oni-helper"
         self.service = self.home / ".config/systemd/user/oni-helper.service"
         self.ui = self.home / ".local/share/oni-helper/ui/shell.qml"
-        self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.home}:{os.environ['PATH']}")
+        self.browser = self.ui.parents[1] / "browser"
+        self.env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"),
+                        PATH=f"{self.home}:{os.environ['PATH']}")
         self.stub("systemctl", 'echo "systemctl $*" >> "$HOME/calls"')
         self.stub("ryoku", """
 echo "ryoku $*" >> "$HOME/calls"
@@ -75,6 +79,44 @@ fi""")
         self.assertIn(f"ryoku owner {self.user}", log)
         self.assertNotIn("systemctl", log)
         self.assertNotIn("reload", log)
+
+    def test_bundles_both_extensions_and_restores_host_on_uninstall(self):
+        self.invoke("--no-start")
+        script = self.browser / "register.py"
+        self.assertEqual(script.read_bytes(), (ROOT / "browser/register.py").read_bytes())
+        for engine in ("chromium", "firefox"):
+            folder = self.browser / "dist" / engine
+            self.assertEqual((folder / "manifest.json").read_bytes(),
+                             (ROOT / f"browser/manifest.{engine}.json").read_bytes())
+            for path in (ROOT / "browser/src").iterdir():
+                self.assertEqual((folder / "src" / path.name).read_bytes(), path.read_bytes())
+        host = self.home / ".config/BraveSoftware/Brave-Browser/NativeMessagingHosts/ryoku_theme.json"
+        host.parent.mkdir(parents=True)
+        host.write_text("original")
+        result = subprocess.check_output([sys.executable, "-I", script, "hub", "install", "brave"], env=self.env)
+        self.assertTrue(next(b for b in json.loads(result)["browsers"] if b["id"] == "brave")["registered"])
+        self.invoke("--no-start")
+        other = self.browser / "dist/chromium/extra"
+        other.write_text("keep")
+        self.invoke("--no-start", remove=True)
+        self.assertFalse(script.exists())
+        self.assertFalse((self.browser / "dist/chromium/src/helper.js").exists())
+        self.assertEqual(host.read_text(), "original")
+        self.assertEqual(other.read_text(), "keep")
+
+    def test_extension_cannot_write_through_a_symlink_or_over_local_edits(self):
+        folder = self.browser / "dist/chromium"
+        folder.mkdir(parents=True)
+        (folder / "src").symlink_to(self.home)
+        self.invoke("--no-start", fail=True)
+        self.assertFalse((self.home / "helper.js").exists())
+        (folder / "src").unlink()
+        self.invoke("--no-start")
+        script = folder / "src/helper.js"
+        script.write_text("local edits")
+        self.invoke("--no-start", remove=True, fail=True)
+        self.assertTrue(self.binary.is_file())
+        self.assertEqual(script.read_text(), "local edits")
 
     def test_upgrade_releases_alt_and_installs_launcher(self):
         self.invoke("--no-start", "--shortcuts")

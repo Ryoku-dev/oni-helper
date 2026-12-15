@@ -50,6 +50,38 @@ until [[ -s "$HOME/port" ]]; do wait_step; done
 ONI_HELPER_MODEL=fixture ONI_HELPER_BASE_URL="http://127.0.0.1:$(cat "$HOME/port")/v1" oni-helper serve &
 helper=$!
 until oni-helper status 2>/dev/null | grep -q '"surface":"none"'; do wait_step; done
+# Exercise the packaged CLI, registered launcher and live status without a browser.
+python3 - <<'BROWSER'
+import json, struct, subprocess, time
+from pathlib import Path
+
+def browser(*args):
+    return json.loads(subprocess.check_output(["oni-helper", "browser", *args]))
+
+def row(snapshot):
+    return next(b for b in snapshot["browsers"] if b["id"] == "chromium")
+
+def wait_for_connection(expected):
+    for _ in range(40):
+        if bool(browser("status")["connected"].get("chromium")) == expected:
+            return
+        time.sleep(0.05)
+    raise AssertionError("wrong browser connection status")
+
+assert not row(browser("list"))["registered"]
+assert row(browser("install", "chromium"))["registered"]
+folder = Path.home() / ".config/chromium/NativeMessagingHosts"
+host = json.loads((folder / "ryoku_theme.json").read_text())["path"]
+with subprocess.Popen([host, "chrome-extension://fixture/"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as proc:
+    frame = b'{"type":"hello","features":["palette","helper"]}'
+    proc.stdin.write(struct.pack("=I", len(frame)) + frame)
+    proc.stdin.flush()
+    wait_for_connection(True)
+    proc.stdin.close()
+    assert proc.wait(timeout=2) == 0
+wait_for_connection(False)
+assert not row(browser("remove", "chromium"))["registered"]
+BROWSER
 sleep 0.6
 DISPLAY="$XVFB" xdotool search --onlyvisible --name niri windowfocus
 DISPLAY="$XVFB" xdotool key --delay 70 Alt_R Alt_R Alt_R
@@ -79,4 +111,4 @@ SH
 test -f "$tmp/passed" || { tail -60 "$tmp/output" >&2; exit 1; }
 "${sandbox[@]}" ./uninstall.sh --no-start
 cmp "$tmp/.config/niri/user.kdl" "$tmp/original"
-echo "Shortcut, composer, local model request and uninstall passed."
+echo "Browser host, shortcut, composer, local model request and uninstall passed."

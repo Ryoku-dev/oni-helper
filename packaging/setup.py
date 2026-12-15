@@ -18,6 +18,7 @@ LAUNCHER = HOME / ".local/share/applications/dev.ryoku.OniHelper.desktop"
 ICON = HOME / ".local/share/icons/hicolor/scalable/apps/dev.ryoku.OniHelper.svg"
 UNIT = HOME / ".config/systemd/user/oni-helper.service"
 SHARE = HOME / ".local/share/oni-helper"
+BROWSER = SHARE / "browser"
 RECEIPT = SHARE / ".install.json"
 NIRI = HOME / ".config/niri"
 USER = NIRI / "user.kdl"
@@ -99,7 +100,7 @@ def digest(data):
 
 
 def apply(install, add_shortcuts, no_start):
-    for directory in (SHARE, SHARE / "ui"):
+    for directory in (SHARE, SHARE / "ui", BROWSER):
         if directory.is_symlink():
             raise SystemExit(f"Refusing to install through a symbolic link at {directory}")
     check_file(RECEIPT)
@@ -124,18 +125,32 @@ def apply(install, add_shortcuts, no_start):
                 continue
             if path.suffix in (".qml", ".js") or path.name == "qmldir":
                 files[SHARE / path.relative_to(ROOT)] = path.read_bytes()
+        source = ROOT / "browser"
+        files[BROWSER / "register.py"] = (source / "register.py").read_bytes()
+        for family in ("chromium", "firefox"):
+            folder = BROWSER / "dist" / family
+            files[folder / "manifest.json"] = (source / f"manifest.{family}.json").read_bytes()
+            for path in (source / "src").iterdir():
+                if path.suffix in (".js", ".html"):
+                    files[folder / "src" / path.name] = path.read_bytes()
     for path in owned.keys() | files.keys():
         if path not in (BINARY, UNIT, LAUNCHER, ICON):
-            ui = SHARE / "ui"
-            if ".." in path.parts or not path.is_relative_to(ui) or not path.resolve().is_relative_to(ui.resolve()):
+            if ".." in path.parts or not (path.is_relative_to(SHARE / "ui") or path.is_relative_to(BROWSER)):
                 raise SystemExit(f"Invalid install record for {path}")
+            for parent in path.parents:
+                if parent == SHARE:
+                    break
+                if parent.is_symlink():
+                    raise SystemExit(f"Refusing to install through a symbolic link at {parent}")
         check_file(path)
         if path.exists() and digest(path.read_bytes()) != owned.get(path):
             raise SystemExit(f"Refusing to overwrite an unrecognized or edited file at {path}")
     if user_change and USER.read_bytes() != user_change[0]:
         raise SystemExit(f"{USER} changed during installation. Try again.")
-    if not install and not no_start:
-        run("systemctl", "--user", "disable", "--now", UNIT.name)
+    if not install:
+        run(sys.executable, ROOT / "browser/register.py", "cleanup")
+        if not no_start:
+            run("systemctl", "--user", "disable", "--now", UNIT.name)
     for path, data in files.items():
         write(path, data, 0o755 if path == BINARY else 0o644)
     for path in owned.keys() - files.keys():

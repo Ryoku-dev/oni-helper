@@ -28,11 +28,13 @@ Find **Oni Helper** in the app launcher or run `oni-helper summon`. Use `oni-hel
 
 ## Connect the browser
 
-For an existing Ryoku 1.1.0 Chromium extension, run the following command and reload the extension in `chrome://extensions` if Chromium is already running.
+Open **Ryoku Hub → Apps → Oni Helper**. Turn on **Enable Oni Helper** and **Show on browser selections**. **Open Ryoni** takes you to the same model settings as the app. Choose your browser before installing. Choosing a browser or using **Copy path** leaves the browser unchanged.
 
-```sh
-./browser/register.py install "$HOME/.local/bin/oni-helper"
-```
+- **Install** requests the verified, signed Ryoku extension in Chromium when the desktop provides it. Restart Chromium and approve the extension.
+- **Connect** links an existing compatible installation. Reload the extension or restart the browser.
+- **Set up** connects the browser, copies the path after confirmation and opens the extension manager. In a Chromium browser, enable Developer mode and choose **Load unpacked**. In Firefox, Zen or LibreWolf, choose **Load Temporary Add-on** and select the copied manifest. Temporary add-ons last until restart.
+
+Use **Copy path** to repeat the manual step. If your browser does not open the manager, enter the address shown beside **Open**. Return to Hub to check for **Connected**. The palette-only extension has the same ID and cannot supply selection actions on its own.
 
 The extension reports selections from supported pages so the menu can open automatically. The desktop owns the keyboard shortcuts. The [browser guide](browser/README.md) covers unpacked builds, other browsers, the native messaging host and site exclusions.
 
@@ -44,14 +46,7 @@ Selecting text does not send it to a model. Running an action or submitting a qu
 
 ## Update or remove
 
-Run the installer again after updating the checkout. It checks the previous installation before replacing managed files. Remove the browser registration first to restore the earlier native host.
-
-```sh
-./browser/register.py remove
-./uninstall.sh
-```
-
-Uninstall removes the managed bindings, launcher, service, binary and UI. It leaves settings, saved actions, excerpts and the browser extension in place.
+Run the installer again after updating the checkout. It checks the previous installation before replacing managed files. Use **Disconnect** in Hub to restore a browser's previous registration, then restart the browser. To uninstall the helper, run `./uninstall.sh`. It restores managed browser registrations and removes the service, launcher, shortcuts, UI and bundled extension files. Settings, saved actions and excerpts stay on disk. Remove any remaining extension entry in the browser.
 
 ## Tests
 

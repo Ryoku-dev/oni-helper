@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,7 +34,19 @@ func browserHost() error {
 
 func browserName(args []string) string {
 	exe, _ := os.Readlink(fmt.Sprintf("/proc/%d/exe", os.Getppid()))
+	return browserID(exe, args)
+}
+
+func browserID(exe string, args []string) string {
 	switch {
+	case strings.Contains(exe, "/vivaldi"):
+		return "vivaldi"
+	case strings.Contains(exe, "/microsoft/msedge"), strings.Contains(exe, "/msedge"):
+		return "microsoft-edge"
+	case strings.Contains(exe, "/librewolf"):
+		return "librewolf"
+	case strings.Contains(exe, "/chromium"):
+		return "chromium"
 	case strings.Contains(exe, "/brave"):
 		return "brave"
 	case strings.Contains(exe, "/google/chrome"):
@@ -103,7 +116,7 @@ func (h *browserBridge) run(in io.Reader, out io.Writer) error {
 			"args": map[string]any{"host": h.id, "browser": h.name, "msg": msg},
 		})
 	}
-	enabled := false
+	enabled, capable := false, false
 	defer func() {
 		if conn != nil {
 			if enabled {
@@ -165,7 +178,7 @@ func (h *browserBridge) run(in io.Reader, out io.Writer) error {
 				if settings.Sites == nil {
 					settings.Sites = []string{}
 				}
-				if settings.Enabled && !enabled {
+				if settings.Enabled && !enabled && capable {
 					if err := call(json.RawMessage(`{"type":"hello"}`)); err != nil {
 						conn.Close()
 						continue
@@ -187,27 +200,34 @@ func (h *browserBridge) run(in io.Reader, out io.Writer) error {
 			if !ok {
 				return nil
 			}
-			if enabled {
-				if msg := browserEvent(frame); msg != nil {
-					if err := call(msg); err != nil {
-						conn.Close()
-					}
+			msg := browserEvent(frame, &capable)
+			if enabled && msg != nil {
+				if err := call(msg); err != nil {
+					conn.Close()
 				}
 			}
 		}
 	}
 }
 
-func browserEvent(raw json.RawMessage) json.RawMessage {
+func browserEvent(raw json.RawMessage, capable *bool) json.RawMessage {
 	var head struct {
-		Type   string `json:"type"`
-		Origin string `json:"origin"`
-		Off    bool   `json:"off"`
+		Type     string   `json:"type"`
+		Features []string `json:"features"`
+		Origin   string   `json:"origin"`
+		Off      bool     `json:"off"`
 	}
 	if err := json.Unmarshal(raw, &head); err != nil {
 		return nil
 	}
 	switch head.Type {
+	case "hello":
+		// The theme-only build shares the same extension ID.
+		if slices.Contains(head.Features, "helper") {
+			*capable = true
+			return json.RawMessage(`{"type":"hello"}`)
+		}
+		return nil
 	case "selection", "clear", "page", "done":
 		return raw
 	case "site":

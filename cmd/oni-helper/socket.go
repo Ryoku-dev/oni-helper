@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"time"
 
@@ -89,9 +88,28 @@ func helperPeer(conn *net.UnixConn) int {
 
 func (d *daemon) dispatch(peer int, r request) (any, error) {
 	switch r.Method {
+	case "browser.status":
+		prefs, err := d.settings.preferences(nil)
+		if err != nil {
+			return nil, err
+		}
+		connected := map[string]bool{}
+		h := d.oniHelper
+		h.mu.Lock()
+		for _, name := range h.connected {
+			connected[name] = true
+		}
+		h.mu.Unlock()
+		return map[string]any{"preferences": prefs, "connected": connected}, nil
 	case "preferences":
 		return d.settings.preferences(nil)
-	case "configure":
+	case "configure", "enable", "disable", "browser.enable", "browser.disable":
+		switch r.Method {
+		case "enable", "disable":
+			r.Args, _ = json.Marshal(map[string]bool{"enabled": r.Method == "enable"})
+		case "browser.enable", "browser.disable":
+			r.Args, _ = json.Marshal(map[string]bool{"browser": r.Method == "browser.enable"})
+		}
 		if len(r.Args) == 0 {
 			return nil, errors.New("Expected an Oni Helper settings object")
 		}
@@ -101,9 +119,10 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 				d.oniHelper.refreshMenu(epoch)
 			}
 		}
+		if r.Method != "configure" {
+			return nil, err
+		}
 		return prefs, err
-	case "enable", "disable":
-		return nil, d.settings.patch("oni.helper.on", json.RawMessage(strconv.FormatBool(r.Method == "enable")))
 	case "status":
 		h := d.oniHelper
 		h.mu.Lock()

@@ -74,10 +74,14 @@ func TestBrowserBridge(t *testing.T) {
 		}
 	}
 	call("subscribe.browser", "")
+	send(`{"type":"hello","features":["palette"]}`)
 	event(`{"settings":{"enabled":true,"disabledSites":["example.org"]}}`)
-	call("oni.helper.browser", "hello")
 	if m := receive(); m["type"] != "settings" || m["enabled"] != true || m["disabledSites"].([]any)[0] != "example.org" {
 		t.Fatalf("%+v", m)
+	}
+	send(`{"type":"hello","features":["palette","helper"],"text":"never forward"}`)
+	if m := call("oni.helper.browser", "hello"); len(m) != 1 {
+		t.Fatalf("unexpected handshake fields: %+v", m)
 	}
 	send(`{"type":"shutdown"}`)
 	send(`{"type":"selection","tab":12,"frame":2,"text":"Hello"}`)
@@ -140,5 +144,18 @@ func TestBrowserPalette(t *testing.T) {
 	colors := got["colors"].(map[string]string)
 	if got["mode"] != "light" || colors["on_primary"] != "#123456" || colors["color3"] != "#abcdef" || colors["other"] != "" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestBrowserIDs(t *testing.T) {
+	for exe, want := range map[string]string{
+		"/usr/lib/chromium/chromium": "chromium", "/opt/google/chrome/chrome": "google-chrome",
+		"/opt/brave.com/brave/brave": "brave", "/opt/microsoft/msedge/msedge": "microsoft-edge",
+		"/opt/vivaldi/vivaldi-bin": "vivaldi", "/usr/lib/firefox/firefox": "firefox",
+		"/opt/zen-browser/zen": "zen", "/usr/lib/librewolf/librewolf": "librewolf",
+	} {
+		if got := browserID(exe, []string{"manifest", "extension"}); got != want {
+			t.Errorf("%s: %s, want %s", exe, got, want)
+		}
 	}
 }

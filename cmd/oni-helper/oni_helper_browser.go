@@ -72,7 +72,14 @@ func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 	}
 	m := call.Msg
 	switch m.Type {
-	case "hello", "page":
+	case "hello":
+		h.mu.Lock()
+		if h.connected == nil {
+			h.connected = make(map[int]string)
+		}
+		h.connected[peer] = call.Browser
+		h.mu.Unlock()
+	case "page":
 		return map[string]bool{"ok": true}, nil
 	case "selection":
 		return nil, h.browserSelection(epoch, call.Host, peer, m)
@@ -237,6 +244,7 @@ func (h *oniHelper) browserClear(host string, tab int64) {
 // A browser can terminate its native host without a final message.
 func (h *oniHelper) browserDisconnected(peer int) {
 	h.mu.Lock()
+	delete(h.connected, peer)
 	defer h.mu.Unlock()
 	if h.browser != nil && h.browser.hostPID == peer {
 		h.clearBrowserLocked()

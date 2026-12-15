@@ -7,30 +7,48 @@ extension ID.
 
 ## Connect a browser
 
-Install the desktop helper first. If you already have Ryoku 1.1.0 in Chromium,
-keep the installed extension. From this directory, register the native host
-for the current user and reload the extension in `chrome://extensions`.
+The desktop installer includes both unpacked builds. In **Ryoku Hub →
+Apps → Oni Helper**, turn on the helper and browser selections, then choose
+the browser. **Copy path** copies the Chromium directory or the Firefox
+manifest without changing the browser. The same controls are available
+from the installed command.
 
 ```sh
-./register.py install "$(command -v oni-helper)"
+oni-helper browser list
+oni-helper browser install chromium
+oni-helper browser open chromium
+oni-helper browser status
+oni-helper browser remove chromium
 ```
 
-If the extension is missing, run `./build.sh`, then select **Developer mode**
-and **Load unpacked** in `chrome://extensions`. Choose `dist/chromium`. For
-Firefox development, load `dist/firefox/manifest.json` from `about:debugging`.
+Replace `chromium` with `google-chrome`, `brave`, `vivaldi`,
+`microsoft-edge`, `firefox`, `zen` or `librewolf`. Use `oni-helper browser
+enable` or `oni-helper browser disable` to control selection actions.
 
-The default registration is for Chromium. Append `--browser google-chrome`,
-`--browser brave`, `--browser vivaldi`, `--browser microsoft-edge` or
-`--browser firefox` to target a different browser. The script requires
-Python 3. It only touches the selected browser's user native messaging
-directory. It keeps an existing `ryoku_theme.json` as
-`.ryoku_theme.before-oni-helper` the first time you register. Repeating
-the command updates the launcher while preserving the original.
+- **Chromium** can request installation from the desktop's verified
+  helper-enabled CRX through the user's External Extensions directory.
+  Restart Chromium and approve the extension. Existing records stay intact.
+  If the signed build is missing, use the unpacked extension.
+- **Chromium-based browsers** can load the extension from
+  `~/.local/share/oni-helper/browser/dist/chromium`. In the extension manager,
+  enable Developer mode, then choose **Load unpacked**.
+- **Firefox, Zen and LibreWolf** share a native messaging host. In each
+  browser, visit `about:debugging#/runtime/this-firefox`, choose **Load
+  Temporary Add-on** and select
+  `~/.local/share/oni-helper/browser/dist/firefox/manifest.json`. Repeat
+  after each restart. The installer leaves signature enforcement in place.
 
-Run `./register.py remove` with the same browser option to restore the
-previous registration. Reload the extension after switching hosts.
-If the registration changed independently, the script stops and identifies
-the directory so you can inspect it before replacing anything.
+The list reports native host registration, extension files and pending
+approval separately. An unpacked extension can be active without an entry
+in the browser's extension directory. Check `browser status` for a live
+connection. The theme-only build shares the same ID, so only the helper
+handshake counts. Reload the extension after changing hosts.
+
+For source development, `./build.sh` creates local `dist` directories.
+`./register.py install "$(command -v oni-helper)" --browser brave` registers
+just the native host. An existing `ryoku_theme.json` is backed up to
+`.ryoku_theme.before-oni-helper`. Use `./register.py remove --browser brave`
+to restore it. If the registration changed independently, inspect it first.
 
 ## Palette
 

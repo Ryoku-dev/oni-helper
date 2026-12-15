@@ -17,7 +17,7 @@ import (
 	"ryoku/oni/internal/engine"
 )
 
-const usage = "Usage: oni-helper serve | toggle | open | summon | dismiss | settings | preferences | configure | status | enable | disable"
+const usage = "Usage: oni-helper serve | toggle | open | summon | dismiss | settings | preferences | configure | status | enable | disable | browser status|enable|disable|list|install <id>|remove <id>|open <id>"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -34,6 +34,13 @@ func run(args []string) error {
 	if args[0] == "browser-host" {
 		return browserHost()
 	}
+	if args[0] == "browser" {
+		if len(args) == 2 && (args[1] == "status" || args[1] == "enable" || args[1] == "disable") {
+			args = []string{"browser." + args[1]}
+		} else {
+			return browserSetup(args[1:])
+		}
+	}
 	if len(args) != 1 {
 		return errors.New(usage)
 	}
@@ -45,7 +52,7 @@ func run(args []string) error {
 		return openSettings()
 	case "open", "toggle", "summon", "dismiss":
 		action = "oni.helper." + action
-	case "ui", "preferences", "configure", "status", "enable", "disable":
+	case "ui", "preferences", "configure", "status", "enable", "disable", "browser.status", "browser.enable", "browser.disable":
 	default:
 		return errors.New(usage)
 	}
@@ -82,6 +89,27 @@ func run(args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(response.Value)
 	}
 	return nil
+}
+
+// Setup is local to this account. It also works while the service is stopped.
+func browserSetup(args []string) error {
+	if !(len(args) == 1 && args[0] == "list" ||
+		len(args) == 2 && (args[0] == "install" || args[0] == "open" || args[0] == "remove") && args[1] != "") {
+		return errors.New(usage)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	script := filepath.Join(home, ".local/share/oni-helper/browser/register.py")
+	if _, err := os.Stat(script); err != nil {
+		return errors.New("reinstall Oni Helper to add the browser extension files")
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		return err
+	}
+	return syscall.Exec(python, append([]string{python, "-I", script, "hub"}, args...), os.Environ())
 }
 
 func openSettings() error {

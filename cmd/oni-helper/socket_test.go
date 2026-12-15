@@ -263,3 +263,37 @@ func TestBrowserPreferenceClearsSelectionAndIgnoresLateMessages(t *testing.T) {
 		t.Fatal("late browser event reached the helper")
 	}
 }
+
+func TestBrowserStatusAndSwitches(t *testing.T) {
+	newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true)
+	check := func(connected, enabled, browser bool) {
+		t.Helper()
+		state, err := d.dispatch(1, request{Method: "browser.status"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := state.(map[string]any)
+		prefs := result["preferences"].(preferences)
+		if result["connected"].(map[string]bool)["firefox"] != connected || prefs.Enabled != enabled || prefs.Browser != browser {
+			t.Fatalf("unexpected Hub state: %+v", result)
+		}
+	}
+	check(false, true, true)
+	for _, peer := range []int{77, 78} {
+		_, err := oniHelperBrowser(t, d, peer, fmt.Sprintf(`{"host":"firefox-%d","browser":"firefox","msg":{"type":"hello"}}`, peer))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.browserDisconnected(77)
+	check(true, true, true)
+	h.browserDisconnected(78)
+	check(false, true, true)
+	for _, method := range []string{"browser.disable", "disable", "enable", "browser.enable"} {
+		if _, err := d.dispatch(1, request{Method: method}); err != nil {
+			t.Fatal(err)
+		}
+		check(false, method != "disable", method == "browser.enable")
+	}
+}

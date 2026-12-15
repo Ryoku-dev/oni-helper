@@ -9,7 +9,6 @@ Bubble {
     id: root
     property bool done: false
     signal reopen()
-    cutSize: Look.cutPill
     height: Math.round(36 * root.s)
     width: row.implicitWidth + Math.round(24 * root.s)
     Accessible.role: Accessible.Button

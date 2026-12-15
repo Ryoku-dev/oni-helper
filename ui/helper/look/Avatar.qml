@@ -9,14 +9,16 @@ Shape {
     property color tint: Lithic.lapis
     property real box: 20
     property bool oni: false
-    cutSize: root.oni ? Math.round(root.box * LithicTokens.size.brandCutRatio) : Look.lithic ? Look.cutToken : 20
+    // Oni's tile is cut like its brand mark; a model's initial sits on an avatar
+    part: root.oni ? "" : "badge"
+    cut: root.oni ? Math.round(root.box * LithicTokens.size.brandCutRatio) : partCut(part, partTo)
     width: Math.round(root.box * root.s); height: width
     fill: root.oni ? Look.brandFill : Lithic.alpha(root.tint, Look.dark ? 0.24 : 0.16)
     Text {
         visible: !root.oni
         anchors.centerIn: parent
         text: root.letter
-        color: Look.dark ? Lithic.mix(root.tint, "#ffffff", 0.25) : Lithic.mix(root.tint, "#000000", 0.2)
+        color: Lithic.mix(root.tint, Lithic.fg, 0.25)
         font.family: Look.sans
         font.pixelSize: Math.round(root.box * 0.52 * root.s)
         font.weight: Font.DemiBold

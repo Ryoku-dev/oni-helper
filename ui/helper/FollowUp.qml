@@ -21,11 +21,11 @@ Shape {
     signal send(string text)
     signal stop()
     signal cancelEdit()
-    cutSize: Look.cutField
+    part: "field"
     height: Math.round(46 * root.s)
     fill: Look.well
-    strokeColor: (root.focused || root.editing) && Look.wellLined ? Look.accent : Look.wellStroke
-    strokeWidth: Look.wellLined ? 1 : 0
+    strokeColor: root.focused || root.editing ? Look.wellFocus : Look.wellStroke
+    strokeWidth: Look.edge(strokeColor)
     function submit() {
         if (root.hasText) root.send(field.text.trim());
         else if (root.stops) root.stop();
@@ -103,7 +103,6 @@ Shape {
             tier: root.hasText ? "accent" : root.stops ? "tonal" : "quiet"
             chosen: root.stops
             enabled: root.hasText || root.stops
-            cutSize: Look.cutRound
             lit: root.ring && root.cursor === "@send"
             focusShown: root.ring && root.cursor === "@send"
             onClicked: root.submit()

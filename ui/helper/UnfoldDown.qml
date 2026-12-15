@@ -16,7 +16,7 @@ Item {
     property real r: 1                      // reveal 0..1
     property real bend: 1
     property string edge: "bottom"
-    property real cut: Look.cutBubble
+    property string part: "menu"
     default property alias content: holder.data
     readonly property bool vertical: root.edge === "bottom" || root.edge === "top"
     readonly property real crest: LithicTokens.size.dropdownCrest * root.s
@@ -26,7 +26,7 @@ Item {
     // the face is narrower than the menu until it lands (spatial.dropdown's side inset)
     readonly property real side: 0.19 * root.span * (1 - root.r) * (1 - root.r)
     readonly property bool moving: root.r < 1
-    readonly property real corner: Look.lithic ? root.cut * root.s : Look.corner(root.cut * root.s, root.width, root.height)
+    readonly property real corner: Look.corner(root.part, root.width, root.height, root.s)
     // the shown face in local coordinates
     readonly property rect faceRect: {
         const n = Math.max(1, Math.min(root.shownLength, root.length * Math.max(root.r, 0.001)));
@@ -46,24 +46,24 @@ Item {
             offset.y: modelData.y * root.s * root.r
             blur: modelData.blur * root.s
             spread: modelData.spread * root.s
-            radius: Look.lithic ? root.corner * 0.6 : Look.corner(root.cut * root.s, root.faceRect.width, Math.max(1, root.faceRect.height))
+            radius: Look.rounded ? Look.corner(root.part, root.faceRect.width, Math.max(1, root.faceRect.height), root.s) : root.corner * 0.6
             color: Qt.rgba(Lithic.scrim.r, Lithic.scrim.g, Lithic.scrim.b, modelData.a * root.r * root.r)
         }
     }
     // the edge: the face drawn in the stroke's ink, the plane 1 px inside it
     SpatialShape {
         anchors.fill: parent
-        visible: Look.bubbleStrokeWidth > 0
-        fill: Look.bubbleStroke
+        visible: Look.edge(Look.menuStroke) > 0
+        fill: Look.menuStroke
         path: Spatial.dropdown(root.width, root.height, root.r, root.bend, root.corner, root.crest, root.edge)
     }
     SpatialShape {
-        readonly property real w: Look.bubbleStrokeWidth
+        readonly property real w: Look.edge(Look.menuStroke)
         x: w
         y: w
         width: root.width - 2 * w
         height: root.height - 2 * w
-        fill: Look.bubble
+        fill: Look.menu
         path: Spatial.dropdown(width, height, root.r, root.bend, Math.max(0, root.corner - w), root.crest, root.edge)
     }
     Item {

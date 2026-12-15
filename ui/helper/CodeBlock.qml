@@ -18,12 +18,12 @@ Shape {
     property bool focusShown: false
     signal copy(string text)
 
-    cutSize: Look.cutRow
+    part: "card"
     implicitHeight: head.height + mono.implicitHeight + Math.round(20 * root.s)
     height: implicitHeight
     fill: Look.codeWell
     strokeColor: Look.codeWellStroke
-    strokeWidth: Qt.colorEqual(Look.codeWellStroke, "transparent") ? 0 : 1
+    strokeWidth: Look.edge(strokeColor)
 
     function press() {
         root.copy(root.code);
@@ -40,7 +40,7 @@ Shape {
         id: head
         width: parent.width
         height: Math.round(32 * root.s)
-        cutSize: root.cutSize
+        part: root.part
         cutBottomLeft: 0
         cutBottomRight: 0
         fill: Look.codeHead
@@ -67,7 +67,7 @@ Shape {
             anchors.verticalCenter: parent.verticalCenter
             height: Math.round(26 * root.s)
             width: copyRow.implicitWidth + Math.round(16 * root.s)
-            cutSize: Look.cutRow
+            part: "button"
             readonly property bool hovered: copyArea.containsMouse || root.focusShown
             fill: copyArea.pressed ? Look.press : copyButton.hovered ? Look.hover : "transparent"
             Behavior on fill { ColorAnimation { duration: Look.dur(copyButton.hovered ? Look.hoverInMs : Look.hoverOutMs) } }
@@ -103,7 +103,7 @@ Shape {
                 anchors.fill: parent
                 anchors.margins: -outset
                 keyboardFocusVisible: root.focusShown
-                cut: Look.cutRow
+                part: "button"
             }
         }
     }

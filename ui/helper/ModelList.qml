@@ -100,10 +100,10 @@ Bubble {
         y: Math.round(8 * root.s)
         width: root.width - Math.round(16 * root.s)
         height: Math.round(34 * root.s)
-        cutSize: Look.cutField
+        part: "field"
         fill: Look.well
-        strokeColor: root.query !== "" && Look.wellLined ? Lithic.sel : Look.wellStroke
-        strokeWidth: Look.wellLined ? 1 : 0
+        strokeColor: root.query !== "" ? Look.wellFocus : Look.wellStroke
+        strokeWidth: Look.edge(strokeColor)
         Accessible.role: Accessible.EditableText
         Accessible.name: I18n.tr("Search models")
         Symbol { id: glass; x: Math.round(10 * root.s); anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 17; ink: Lithic.fg3 }
@@ -224,7 +224,7 @@ Bubble {
                                 r.cur && r.modelData.local ? I18n.tr("on this computer") : ""].filter(t => t !== "" && t !== String(r.modelData.name)).join(" · ")
                             width: col.width
                             height: Math.max(Math.round(40 * root.s), texts.implicitHeight + Math.round(14 * root.s))
-                            cutSize: Look.cutRow
+                            part: "menuItem"
                             fill: r.cur ? Look.cursorRow : "transparent"
                             Accessible.role: Accessible.MenuItem
                             Accessible.name: r.modelData.name + (r.sub ? ", " + r.sub : "") + (r.modelData.vision ? ", " + I18n.tr("reads pictures") : "") + (r.modelData.tools ? ", " + I18n.tr("uses tools") : "")
@@ -286,13 +286,13 @@ Bubble {
                                         required property var modelData
                                         width: Math.round(22 * root.s)
                                         height: width
-                                        cutSize: Look.cutToken
+                                        part: "key"
                                         fill: Lithic.alpha(badge.modelData.tint, Look.dark ? 0.18 : 0.13)
                                         Symbol {
                                             anchors.centerIn: parent
                                             name: badge.modelData.glyph
                                             size: 14
-                                            ink: Look.dark ? Lithic.mix(badge.modelData.tint, "#ffffff", 0.2) : Lithic.mix(badge.modelData.tint, "#000000", 0.15)
+                                            ink: Lithic.mix(badge.modelData.tint, Lithic.fg, 0.2)
                                         }
                                     }
                                 }
@@ -312,7 +312,7 @@ Bubble {
                                 anchors.fill: parent
                                 anchors.margins: -outset
                                 keyboardFocusVisible: root.ring && r.cur
-                                cut: Look.cutRow
+                                part: "menuItem"
                             }
                         }
                     }

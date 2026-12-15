@@ -26,7 +26,7 @@ Shape {
     signal pinToggled()
 
     height: Math.round(34 * root.s)
-    cutSize: Look.cutRow
+    part: "menuItem"
     readonly property bool on: root.lit || root.expanded
     fill: root.on ? Look.cursorRow : "transparent"
     readonly property color ink: root.on ? Look.cursorInk : Lithic.fg

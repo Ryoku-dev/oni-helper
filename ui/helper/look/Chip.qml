@@ -3,7 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Lithic
 
-// A labelled button. tier: quiet | line (the design's secondary) | tonal | accent
+// A labelled button. tier: quiet (the text button) | line (the outlined one) |
+// tonal | accent (the one filled action)
 Shape {
     id: root
     readonly property real s: Lithic.scaleOf(root)
@@ -21,22 +22,25 @@ Shape {
     readonly property bool pressed: area.pressed
     readonly property real inset: Math.round((root.text.length > 0 ? 12 : 8) * root.s)
     readonly property color ink: root.tier === "accent" ? Look.onAccent
-        : root.tier === "tonal" || (root.chosen && Look.material) ? Look.tonalInk : Lithic.fg
+        : root.tier === "tonal" ? Look.tonalInk
+        : root.tier === "line" ? Lithic.paint("buttonLineInk") : Lithic.paint("buttonQuietInk")
     readonly property color rest: root.tier === "accent" ? Look.accent
         : root.tier === "tonal" ? Look.tonal
-        : root.tier === "line" ? (Look.material ? Lithic.alpha(Lithic.fg, Look.dark ? 0.08 : 0.06) : Look.adwaita ? Lithic.alpha(Lithic.fg, Look.dark ? 0.1 : 0.08) : "transparent")
+        : root.tier === "line" ? Lithic.paint("buttonLine")
         : root.chosen ? Look.cursorRow : "transparent"
-    readonly property bool lined: root.tier === "line" && (Look.lithic || Look.fluent)
     signal clicked()
 
-    cutSize: Look.cutRow + (root.pressed && Look.lithic ? Lithic.pressCutGrow : 0)
+    part: "button"
+    partTo: "buttonPress"
+    morph: root.pressed ? 1 : 0
+    Behavior on morph { NumberAnimation { duration: Look.dur(Look.pressMs) } }
     implicitHeight: Math.round(root.h * root.s)
     implicitWidth: Math.ceil(row.implicitWidth + root.inset * 2)
     width: implicitWidth; height: implicitHeight
     fill: Qt.colorEqual(root.rest, "transparent") ? (root.pressed ? Look.press : root.hovered ? Look.hover : "transparent")
         : root.hovered ? Lithic.hoverFill(root.rest) : root.rest
-    strokeColor: root.lined ? (Look.lithic ? Lithic.vein : Look.capStroke) : "transparent"
-    strokeWidth: root.lined ? 1 : 0
+    strokeColor: root.tier === "line" ? Lithic.paint("buttonLineStroke") : "transparent"
+    strokeWidth: Look.edge(root.strokeColor)
     opacity: enabled ? 1 : Lithic.disabledOpacity
     Behavior on fill { ColorAnimation { duration: Look.dur(root.hovered ? Look.hoverInMs : Look.hoverOutMs) } }
 
@@ -47,7 +51,7 @@ Shape {
     Row {
         id: row
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: root.pressed && Look.lithic ? Lithic.pressSink * root.s : 0
+        anchors.verticalCenterOffset: root.pressed ? Lithic.pressSink * root.s : 0
         spacing: Math.round(6 * root.s)
         Symbol {
             anchors.verticalCenter: parent.verticalCenter
@@ -84,6 +88,6 @@ Shape {
         anchors.fill: parent
         anchors.margins: -outset
         keyboardFocusVisible: root.focusShown
-        cut: root.cutSize
+        part: root.part
     }
 }

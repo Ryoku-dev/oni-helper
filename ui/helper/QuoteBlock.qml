@@ -13,12 +13,12 @@ Shape {
     property bool expanded: false
     property bool focusShown: false
     signal toggled()
-    cutSize: Look.cutRow
+    part: "card"
     readonly property real closedH: Math.round(34 * root.s)
     height: root.expanded ? Math.min(Math.round(132 * root.s), body.implicitHeight + Math.round(18 * root.s)) : root.closedH
     fill: area.containsMouse ? Lithic.hoverFill(Look.inset) : Look.inset
     strokeColor: Look.insetStroke
-    strokeWidth: Qt.colorEqual(Look.insetStroke, "transparent") ? 0 : 1
+    strokeWidth: Look.edge(strokeColor)
     clip: true
     Behavior on height {
         enabled: !Look.still
@@ -65,6 +65,6 @@ Shape {
         anchors.fill: parent
         anchors.margins: -outset
         keyboardFocusVisible: root.focusShown
-        cut: root.cutSize
+        part: root.part
     }
 }

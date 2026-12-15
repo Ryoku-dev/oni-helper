@@ -171,13 +171,14 @@ Bubble {
         }
     }
     // the rail shows when the menu is capped to the room it has
-    Rectangle {
+    Shape {
         visible: flick.interactive
         x: root.width - Math.round(4 * root.s)
         y: flick.y + flick.visibleArea.yPosition * flick.height
         width: Math.round(2 * root.s)
         height: flick.visibleArea.heightRatio * flick.height
-        color: Lithic.alpha(Lithic.fg, 0.25)
+        part: "thumb"
+        fill: Lithic.paint("thumb")
     }
     Item {
         visible: root.foot

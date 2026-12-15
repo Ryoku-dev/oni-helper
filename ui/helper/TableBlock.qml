@@ -34,7 +34,7 @@ Shape {
         return a === "center" ? Text.AlignHCenter : a === "right" ? Text.AlignRight : Text.AlignLeft;
     }
 
-    cutSize: Look.cutRow
+    part: "card"
     implicitHeight: col.implicitHeight + 2
     height: implicitHeight
     fill: Look.tableFill
@@ -69,7 +69,7 @@ Shape {
         Shape {
             width: parent.width
             height: headRow.height
-            cutSize: root.cutSize
+            part: root.part
             cutBottomLeft: 0
             cutBottomRight: 0
             fill: Look.tableHead

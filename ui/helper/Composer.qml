@@ -9,6 +9,7 @@ import "look"
 // model settings and send button. The selection can be inspected in place.
 Bubble {
     id: root
+    part: "dialog"
     property string setup: ""
     property string harness: ""
     property string quote: ""
@@ -249,7 +250,6 @@ Bubble {
                 label: I18n.tr("Send")
                 tier: root.hasText ? "accent" : "tonal"
                 enabled: root.hasText
-                cutSize: Look.cutRound
                 lit: root.ring && root.cursor === "@send"
                 focusShown: lit
                 onClicked: root.submit()

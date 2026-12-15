@@ -44,7 +44,6 @@ Item {
     HoverHandler { id: hover }
     Bubble {
         id: pill
-        cutSize: Look.cutPill
         height: Math.round(44 * root.s)
         width: row.width + Math.round(10 * root.s)
         Row {
@@ -78,7 +77,7 @@ Item {
                             width: 2.5 * root.s
                             height: bar.modelData * root.s
                             color: Lithic.sel
-                            radius: Look.lithic ? 0 : 1
+                            radius: Look.rounded ? Look.corner("progress", width, height, root.s) : 0
                             SequentialAnimation on height {
                                 running: root.phase === "reading" && !Look.still
                                 loops: Animation.Infinite
@@ -96,7 +95,6 @@ Item {
                 glyphSize: 20
                 box: 34
                 chosen: true
-                cutSize: Look.cutRound
                 label: root.playing ? I18n.tr("Pause") : I18n.tr("Read again")
                 lit: root.ring && root.cursor === "play"
                 focusShown: root.ring && root.cursor === "play"
@@ -121,13 +119,13 @@ Item {
                     y: Math.round(23 * root.s)
                     width: parent.width
                     height: Math.round(4 * root.s)
-                    cutSize: 1.5
-                    fill: Lithic.alpha(Lithic.fg, 0.12)
+                    part: "progress"
+                    fill: Lithic.paint("progressRest")
                     Shape {
                         width: parent.width * (root.phase === "done" ? 1 : root.sentence > 0 ? 1 - 1 / (1 + root.sentence * 0.35) : 0)
                         height: parent.height
-                        cutSize: 1.5
-                        fill: root.phase === "error" ? Lithic.jasper : Lithic.sel
+                        part: "progress"
+                        fill: root.phase === "error" ? Lithic.jasper : Lithic.paint("progress")
                         Behavior on width { NumberAnimation { duration: Look.dur(Look.sizeMs); easing.type: Easing.OutCubic } }
                     }
                 }
@@ -166,10 +164,10 @@ Item {
         anchors.verticalCenter: pill.verticalCenter
         width: Math.round(20 * root.s)
         height: Math.round(30 * root.s)
-        cutSize: Look.cutToken
-        fill: Look.bubble
-        strokeColor: Look.bubbleStroke
-        strokeWidth: Look.bubbleStrokeWidth
+        part: "thumb"
+        fill: Look.menu
+        strokeColor: Lithic.paint("menuStroke")
+        strokeWidth: Look.edge(strokeColor)
         Symbol { anchors.centerIn: parent; name: "drag_indicator"; size: 16; ink: Lithic.fg3 }
         MouseArea {
             id: gripArea

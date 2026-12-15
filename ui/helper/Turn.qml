@@ -59,10 +59,8 @@ Column {
             anchors.right: parent.right
             width: Math.min(root.width * 0.86, askText.implicitWidth + Math.round(28 * root.s))
             height: askText.implicitHeight + Math.round(18 * root.s)
-            cutSize: Look.cutUser
+            part: "card"
             fill: Look.userFill
-            strokeColor: Look.userStroke
-            strokeWidth: Qt.colorEqual(Look.userStroke, "transparent") ? 0 : 1
             Text {
                 id: askText
                 textFormat: Text.PlainText
@@ -97,7 +95,7 @@ Column {
         visible: root.failed
         width: root.width
         height: errorCol.implicitHeight + Math.round(24 * root.s)
-        cutSize: Look.cutRow
+        part: "card"
         fill: Lithic.alpha(Lithic.jasper, 0.08)
         strokeColor: Lithic.alpha(Lithic.jasper, 0.45)
         strokeWidth: 1

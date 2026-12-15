@@ -11,12 +11,13 @@ Shape {
     readonly property var marks: ({ "Enter": "keyboard_return", "Up": "arrow_upward", "Down": "arrow_downward",
         "Left": "arrow_back", "Right": "arrow_forward", "Tab": "keyboard_tab", "Shift": "shift" })
     readonly property string mark: root.marks[root.key] || ""
-    cutSize: Look.cutToken
+    part: "key"
     height: Math.round(18 * root.s)
     width: Math.max(height, Math.ceil((root.mark.length ? g.implicitWidth : t.implicitWidth) + 8 * root.s))
-    fill: root.onAccent ? Lithic.alpha(Look.onAccent, 0.12) : Look.cap
+    // on a filled plane a cap is a share of its own ink
+    fill: root.onAccent ? Lithic.alpha(root.ink, 0.12) : Look.cap
     strokeColor: root.onAccent ? "transparent" : Look.capStroke
-    strokeWidth: Qt.colorEqual(strokeColor, "transparent") ? 0 : 1
+    strokeWidth: Look.edge(strokeColor)
     Symbol { id: g; anchors.centerIn: parent; visible: root.mark.length > 0; name: root.mark; size: 12; ink: root.ink }
     Text {
         id: t

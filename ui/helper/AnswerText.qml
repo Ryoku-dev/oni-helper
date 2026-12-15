@@ -83,10 +83,10 @@ Column {
                 Shape {
                     width: block.width
                     height: quoteText.implicitHeight + Math.round(20 * root.s)
-                    cutSize: Look.cutRow
+                    part: "card"
                     fill: Look.inset
                     strokeColor: Look.insetStroke
-                    strokeWidth: Qt.colorEqual(Look.insetStroke, "transparent") ? 0 : 1
+                    strokeWidth: Look.edge(strokeColor)
                     Symbol { x: Math.round(10 * root.s); y: Math.round(10 * root.s); name: "format_quote"; size: 16; ink: Lithic.fg3 }
                     Prose {
                         id: quoteText
@@ -134,7 +134,7 @@ Column {
                                     visible: item.modelData.check === null && item.modelData.mark === ""
                                     width: Math.round((item.modelData.depth > 0 ? 4 : 5) * root.s)
                                     height: width
-                                    cutSize: Look.lithic ? 0 : 20
+                                    part: "badge"
                                     fill: item.modelData.depth > 0 ? Lithic.fg3 : Look.bulletInk
                                 }
                                 Symbol {

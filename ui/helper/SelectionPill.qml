@@ -27,7 +27,6 @@ Bubble {
     signal close()
     signal hide()
 
-    cutSize: Look.cutPill
     height: Math.round(44 * root.s)
     width: row.width + root.pad * 2
 
@@ -128,7 +127,6 @@ Bubble {
             label: I18n.tr("Ask Oni")
             lit: root.ring && root.cursor === "mark"
             focusShown: root.ring && root.cursor === "mark"
-            cutSize: Look.cutRound
             onClicked: root.mark()
             onHoveredChanged: root.hovering("mark", hovered)
             OniMark { anchors.centerIn: parent; size: Math.round(21 * root.s); ink: Look.brandInk }
@@ -151,8 +149,8 @@ Bubble {
                     glyphCenter: root.labelled ? Math.round(16 * root.s) : -1
                     lit: root.ring && root.cursor === pinRow.modelData.id
                     focusShown: root.ring && root.cursor === pinRow.modelData.id
-                    cutTopRight: pinRow.modelData.list ? 0 : cut
-                    cutBottomRight: pinRow.modelData.list ? 0 : cut
+                    cutTopRight: pinRow.modelData.list ? Lithic.style.corner.splitInner : cut
+                    cutBottomRight: cutTopRight
                     onClicked: root.pin(pinRow.modelData.id)
                     onHoveredChanged: root.hovering(pinRow.modelData.id, hovered)
                     Text2 {
@@ -171,8 +169,9 @@ Bubble {
                     visible: !!pinRow.modelData.list
                     width: Math.round(14 * root.s)
                     height: Math.round(32 * root.s)
-                    cutTopLeft: 0
-                    cutBottomLeft: 0
+                    part: "iconButton"
+                    cutTopLeft: Lithic.style.corner.splitInner
+                    cutBottomLeft: cutTopLeft
                     readonly property bool lit: chevArea.containsMouse || (root.ring && root.cursor === pinRow.modelData.id + ":list")
                         || root.open === pinRow.modelData.id + ":list"
                     fill: lister.lit ? Look.hover : "transparent"
@@ -189,7 +188,7 @@ Bubble {
                         anchors.fill: parent
                         anchors.margins: -outset
                         keyboardFocusVisible: root.ring && root.cursor === pinRow.modelData.id + ":list"
-                        cut: 0
+                        part: lister.part
                     }
                 }
             }

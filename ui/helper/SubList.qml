@@ -82,10 +82,10 @@ Bubble {
                 visible: root.kind === "language"
                 width: parent.width
                 height: Math.round(34 * root.s)
-                cutSize: Look.cutRow
+                part: "field"
                 fill: Look.well
                 strokeColor: Look.wellStroke
-                strokeWidth: Look.wellLined ? 1 : 0
+                strokeWidth: Look.edge(strokeColor)
                 Symbol { x: Math.round(9 * root.s); anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 17; ink: Lithic.fg3 }
                 TextInput {
                     id: filter
@@ -154,7 +154,7 @@ Bubble {
             readonly property bool cur: r.modelData.id === root.cursor
             width: col.width
             height: Math.round(32 * root.s)
-            cutSize: Look.cutRow
+            part: "menuItem"
             fill: r.cur ? Look.cursorRow : "transparent"
             Component.onCompleted: rows.made[r.modelData.id] = r
             Accessible.role: Accessible.MenuItem

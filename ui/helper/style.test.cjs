@@ -1,0 +1,51 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+// Every corner and colour of Oni's surfaces comes from the style files
+// (docs/lithic/styles.md): a shape names a part, a colour a paint or role.
+// A number, a style's name or a colour value in a surface breaks the others.
+const files = ['.', 'look'].flatMap(d => fs.readdirSync(path.join(__dirname, d))
+    .filter(f => f.endsWith('.qml')).map(f => path.join(d, f)));
+const lines = f => fs.readFileSync(path.join(__dirname, f), 'utf8').split('\n')
+    .map((text, i) => ({ text, at: `${f}:${i + 1}` }));
+const style = /\b[Ll]ook\.(lithic|material|adwaita|fluent)\b/;
+
+// the corner table's parts, as "What an app names" lists them
+const parts = new Set(['button', 'buttonPress', 'iconButton', 'iconButtonPress', 'fab', 'fabPress',
+    'splitInner', 'splitInnerPress', 'key', 'field', 'fieldPress', 'search', 'chip', 'chipOn',
+    'chipPress', 'segmentTrack', 'segment', 'segmentOn', 'segmentPress', 'switchTrack', 'switchKnob',
+    'slider', 'tab', 'tabMark', 'swatch', 'row', 'rowInner', 'rowHover', 'card', 'tile', 'pane',
+    'nav', 'railItem', 'menu', 'menuItem', 'menuItemEdge', 'dialog', 'drawer', 'snackbar',
+    'tooltip', 'badge', 'progress', 'thumb']);
+
+test('a corner is a part of the style, never a number or a style name', () => {
+    for (const f of files) {
+        for (const { text, at } of lines(f)) {
+            const m = text.match(/\b(radius|cut|cutSize|cut(?:Top|Bottom)(?:Left|Right)|part|partTo|fromPart|toPart)\s*:\s*(.+)$/);
+            if (!m || text.includes('property var')) continue;
+            const value = m[2].trim();
+            assert.ok(!style.test(value), `${at} picks a corner by style`);
+            assert.ok(!/^\d+(\.\d+)?$/.test(value) || Number(value) === 0, `${at} writes a corner by hand`);
+            assert.ok(!/(width|height) \/ 2/.test(value), `${at} makes a pill from a size`);
+            for (const [, name] of value.matchAll(/(?<![=!]==\s*)"([a-zA-Z]+)"/g))
+                assert.ok(parts.has(name), `${at} names no part: ${name}`);
+        }
+    }
+});
+
+test('Look keeps no corner of its own', () => {
+    for (const { text, at } of lines('look/Look.qml'))
+        assert.ok(!/property real cut\w*:/.test(text), `${at} holds a corner`);
+});
+
+test('a colour is a role, never a value or a style name', () => {
+    for (const f of files) {
+        for (const { text, at } of lines(f)) {
+            assert.ok(!/"#[0-9a-fA-F]{3,8}"/.test(text), `${at} writes a colour by hand`);
+            if (/\b(fill|color|strokeColor|stroke|ink|property color \w+)\s*:/.test(text))
+                assert.ok(!style.test(text), `${at} picks a colour by style`);
+        }
+    }
+});

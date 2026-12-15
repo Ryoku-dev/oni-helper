@@ -4,10 +4,10 @@ import QtQuick
 import Quickshell
 import Lithic
 
-// Oni Helper in the desktop's design (theme.design), followed live. The design
-// decides corners, how a floating plane is set off from the page under it, the
-// type's manner and the motion; every colour is a Lithic role, so the palette
-// stays the reader's own (Ryoku's or the wallpaper's, light or dark).
+// Oni Helper in the desktop's design (theme.design), followed live. The style
+// file gives every corner and colour by part; this keeps how a floating plane
+// is set off from the page under it, the type's manner and the motion. The
+// palette stays the reader's own (Ryoku's or the wallpaper's, light or dark).
 //   lithic    a stone4 slip ruled by a vein hairline, cut corners, tracked mono
 //             micro labels, short chisel moves, no overshoot
 //   material  a tonal container with no outline, pills, the primary on a tonal
@@ -28,22 +28,19 @@ Singleton {
     readonly property bool fluent: look.design === "fluent"
     readonly property bool dark: Lithic.dark
     readonly property bool still: Lithic.reduceMotion
-    readonly property var planes: Lithic.planes(look.design)
 
-    // Cool ink from the current palette. Keep the strongest contrast for
-    // the one action that sends data, not the icon or the entire panel.
-    readonly property color accent: Lithic.mix(Lithic.lapis, Lithic.fg, look.dark ? 0.37 : 0.5)
-    readonly property color onAccent: look.bubble
-    // ── planes: every helper surface floats over somebody else's page
-    readonly property color bubble: look.material ? Lithic.mix(Lithic.stone4, Lithic.lapis, look.dark ? 0.06 : 0.05)
-        : look.adwaita ? (look.dark ? Lithic.mix(Lithic.stone4, Lithic.fg, 0.06) : Lithic.stone4)
-        : look.fluent ? Lithic.mix(look.planes.card, Lithic.lapis, look.dark ? 0.04 : 0.03)
-        : Lithic.mix(Lithic.stone4, Lithic.lapis, look.dark ? 0.065 : 0.035)
-    readonly property color bubbleStroke: look.lithic ? Lithic.alpha(Lithic.fg, look.dark ? 0.19 : 0.14)
-        : look.fluent ? Lithic.alpha(Lithic.fg, look.dark ? 0.14 : 0.13)
-        : look.adwaita ? Lithic.alpha(Lithic.fg, look.dark ? 0.1 : 0.09)
-        : "transparent"
-    readonly property real bubbleStrokeWidth: look.material ? 0 : 1
+    // ── colour: each is a paint the style file names, so the style picks the
+    // role and the palette stays the reader's own. The one action that sends
+    // data wears the style's action colour
+    readonly property color accent: Lithic.gold
+    readonly property color onAccent: Lithic.onGold
+    // ── planes: every helper surface floats over somebody else's page. The
+    // pill, menus and lists are menus; the composer, answer and dictionary dialogs
+    readonly property color menu: Lithic.paint("menu")
+    readonly property color menuStroke: Lithic.paint("menuStroke")
+    readonly property color bubble: Lithic.paint("dialog")
+    // a hairline only where the style gives the edge a colour
+    function edge(stroke) { return Qt.color(stroke).a > 0 ? 1 : 0 }
     // each design's own lift, two layers at most
     readonly property var shadows: look.material ? [{ y: 3, blur: 12, spread: 1, a: look.dark ? 0.55 : 0.16 }, { y: 1, blur: 3, spread: 0, a: look.dark ? 0.5 : 0.2 }]
         : look.adwaita ? [{ y: 4, blur: 20, spread: 1, a: look.dark ? 0.6 : 0.13 }, { y: 1, blur: 3, spread: 1, a: look.dark ? 0.4 : 0.08 }]
@@ -53,95 +50,65 @@ Singleton {
     readonly property real bleed: 30
 
     // a field (input) inside a bubble
-    readonly property color well: look.material ? Lithic.alpha(Lithic.fg, look.dark ? 0.07 : 0.05)
-        : look.adwaita ? Lithic.alpha(Lithic.fg, look.dark ? 0.08 : 0.06)
-        : look.fluent ? Lithic.alpha(look.dark ? Lithic.fg : "#ffffff", look.dark ? 0.05 : 0.7)
-        : Lithic.alpha(Lithic.fg, look.dark ? 0.055 : 0.045)
-    readonly property color wellStroke: look.lithic ? Lithic.alpha(Lithic.fg, 0.1)
-        : look.fluent ? Lithic.alpha(Lithic.fg, look.dark ? 0.12 : 0.14)
-        : "transparent"
-    readonly property bool wellLined: look.lithic || look.fluent
+    readonly property color well: Lithic.paint("field")
+    readonly property color wellStroke: Lithic.paint("fieldStroke")
+    readonly property color wellFocus: Lithic.paint("fieldFocus")
 
-    // a card set into a bubble: the quote or a sense
-    readonly property color inset: look.material ? Lithic.alpha(Lithic.fg, look.dark ? 0.055 : 0.045)
-        : look.adwaita ? Lithic.alpha(Lithic.fg, look.dark ? 0.06 : 0.045)
-        : look.fluent ? Lithic.alpha(Lithic.fg, look.dark ? 0.04 : 0.03)
-        : Lithic.alpha(Lithic.fg, 0.05)
-    readonly property color insetStroke: look.lithic ? "transparent"
-        : look.fluent ? Lithic.alpha(Lithic.fg, 0.1)
-        : "transparent"
+    // a card set into a dialog: the quote, a sense, code, the deck. Two planes
+    // that touch never share a role: where the style's card is the dialog's own
+    // tone and has no line, it takes the field's tone instead
+    readonly property color inset: Qt.colorEqual(Lithic.paint("card"), look.bubble) && Qt.color(Lithic.paint("cardStroke")).a === 0
+        ? Lithic.paint("field") : Lithic.paint("card")
+    readonly property color insetStroke: Lithic.paint("cardStroke")
 
-    // rows and buttons
-    readonly property color hover: Lithic.alpha(Lithic.fg, look.dark ? 0.07 : 0.055)
-    readonly property color press: Lithic.alpha(Lithic.fg, look.dark ? 0.12 : 0.1)
+    // rows and buttons: the style's own state layers of the ink
+    readonly property color hover: Lithic.stateFill("transparent", Lithic.fg, true, false)
+    readonly property color press: Lithic.stateFill("transparent", Lithic.fg, false, true)
     // the row under the pointer or keyboard cursor
-    readonly property color cursorRow: look.material ? Lithic.container : Lithic.alpha(Lithic.fg, look.dark ? 0.08 : 0.06)
-    readonly property color cursorInk: look.material ? Lithic.containerInk : Lithic.fg
+    readonly property color cursorRow: look.hover
+    readonly property color cursorInk: Lithic.paint("rowInk")
     // the one tonal action (the Oni mark, a chosen chip)
-    readonly property color tonal: Lithic.alpha(look.accent, look.dark ? 0.16 : 0.12)
-    readonly property color tonalInk: look.accent
+    readonly property color tonal: Lithic.paint("buttonTonal")
+    readonly property color tonalInk: Lithic.paint("buttonTonalInk")
     // a pinned glyph, a chosen check
-    readonly property color pinInk: look.accent
-    readonly property color markInk: look.accent
-    readonly property color rule: look.lithic ? Lithic.vein
-        : look.fluent ? Lithic.alpha(Lithic.fg, 0.1)
-        : Lithic.alpha(Lithic.fg, 0.09)
-    readonly property color cap: look.lithic ? "transparent" : Lithic.alpha(Lithic.fg, look.dark ? 0.09 : 0.07)
-    readonly property color capStroke: look.lithic ? Lithic.vein : look.fluent ? Lithic.alpha(Lithic.fg, 0.16) : "transparent"
+    readonly property color pinInk: Lithic.goldInk
+    readonly property color markInk: Lithic.goldInk
+    readonly property color rule: Lithic.vein
+    readonly property color cap: Lithic.paint("key")
+    readonly property color capStroke: Lithic.paint("keyStroke")
     readonly property color danger: Lithic.jasper
 
-    // ── the answer's layers, each a step off the plane it sits on: the deck
-    // at the window's foot a step up (dark) or down (light), code a step down,
-    // the person's own words on the design's tonal container
-    readonly property color deck: look.lithic ? look.bubble
-        : look.dark ? Lithic.mix(look.bubble, Lithic.fg, look.material ? 0.06 : 0.05)
-        : Lithic.mix(look.bubble, Lithic.ground, look.material ? 0.55 : 0.5)
-    readonly property color deckStroke: look.lithic ? "transparent"
-        : look.fluent ? Lithic.alpha(Lithic.fg, look.dark ? 0.1 : 0.09)
-        : look.adwaita && !look.dark ? Lithic.alpha(Lithic.fg, 0.06)
-        : "transparent"
+    // ── the answer's layers: the deck at the window's foot and code are cards
+    // set into it, the person's own words on the design's tonal container
+    readonly property color deck: look.inset
+    readonly property color deckStroke: look.insetStroke
     // the deck's own lift where the design lifts things (dark only: in the
     // light a lower tone already sets it apart)
     readonly property var deckShadow: look.dark && !look.lithic ? { y: 2, blur: 10, a: 0.35 } : null
-    readonly property color userFill: look.material ? Lithic.container
-        : look.adwaita ? Lithic.alpha(Lithic.sel, look.dark ? 0.2 : 0.14)
-        : look.fluent ? Lithic.alpha(Lithic.sel, look.dark ? 0.14 : 0.1)
-        : Lithic.mix(look.bubble, Lithic.fg, look.dark ? 0.06 : 0.04)
-    readonly property color userStroke: look.lithic ? "transparent"
-        : look.fluent ? Lithic.alpha(Lithic.sel, 0.3)
-        : "transparent"
-    readonly property color userInk: look.material ? Lithic.containerInk : Lithic.fg
-    readonly property color codeWell: look.lithic ? Lithic.mix(look.bubble, Lithic.ground, 0.7)
-        : Lithic.mix(look.bubble, Lithic.ground, look.dark ? 0.55 : 0.6)
-    readonly property color codeWellStroke: look.lithic ? Lithic.vein
-        : look.fluent ? Lithic.alpha(Lithic.fg, 0.1)
-        : "transparent"
-    readonly property color codeHead: look.lithic ? Lithic.alpha(Lithic.vein, 0.35) : Lithic.alpha(Lithic.fg, look.dark ? 0.045 : 0.04)
+    readonly property color userFill: look.tonal
+    readonly property color userInk: look.tonalInk
+    readonly property color codeWell: look.inset
+    readonly property color codeWellStroke: look.insetStroke
+    readonly property color codeHead: look.hover
     readonly property color codeInk: Lithic.fg
     // never fully opaque: inside a layer an opaque span would draw black
-    readonly property color inlineCode: Lithic.alpha(Lithic.mix(look.bubble, Lithic.fg, look.dark ? 0.1 : 0.07), 0.99)
-    readonly property color tableHead: Lithic.alpha(Lithic.fg, look.dark ? 0.05 : 0.04)
-    readonly property color tableStroke: look.lithic ? Lithic.vein : Lithic.alpha(Lithic.fg, 0.12)
+    readonly property color inlineCode: Lithic.alpha(Lithic.mix(look.bubble, Lithic.fg, Lithic.style.alpha.hoverInk), 0.99)
+    readonly property color tableHead: look.hover
+    readonly property color tableStroke: Lithic.vein
     readonly property color tableFill: "transparent"
     // the accent used as ink: links, bullets, code's calls
-    readonly property color linkInk: look.accent
+    readonly property color linkInk: Lithic.goldInk
     readonly property color bulletInk: Lithic.alpha(look.linkInk, 0.9)
     readonly property color doneInk: Lithic.jade
     readonly property var syntax: ({ kw: String(Lithic.lapis), str: String(Lithic.jade), num: String(Lithic.amber), com: String(Lithic.fg3), fn: String(look.linkInk) })
     readonly property color brandFill: look.tonal
     readonly property color brandInk: look.tonalInk
 
-    // ── shapes: cuts, which each design turns into its own corner
-    readonly property real cutToken: LithicTokens.cut.token      // 3: keycaps, inline code
-    readonly property real cutRow: LithicTokens.cut.small        // 8: rows, buttons, chips
-    readonly property real cutRound: look.lithic ? LithicTokens.cut.small : 20   // the mark, the model chip, send, play
-    readonly property real cutPill: look.lithic ? LithicTokens.cut.large : 28   // the selection pill, the read-aloud pill
-    readonly property real cutBubble: look.lithic ? LithicTokens.cut.large : LithicTokens.cut.notch  // menus, composer, window
-    readonly property real cutDeck: look.material ? 22 : look.adwaita ? LithicTokens.cut.mid : LithicTokens.cut.small   // the deck in the window's foot
-    readonly property real cutUser: look.material ? 18 : look.adwaita ? LithicTokens.cut.mid : LithicTokens.cut.small   // the person's question
-    readonly property real cutField: look.material ? 28 : look.adwaita ? LithicTokens.cut.mid : LithicTokens.cut.small
-    readonly property real cutTip: look.lithic ? LithicTokens.cut.tooltip : 8
-    function corner(cut, w, h) { return Lithic.cornerRadius(cut, w, h, look.design) }
+    // ── shape: every shape names a part of the style files (docs/lithic/styles.md),
+    // which gives Lithic its cut and the others their radius
+    readonly property bool rounded: Lithic.style.shape === "round"
+    // a part's corner in px at a drawn size: the cut, or a radius never past a pill
+    function corner(part, w, h, s) { return Lithic.partCorner(part, w / s, h / s) * s }
 
     // ── type
     readonly property string sans: Lithic.font.sans

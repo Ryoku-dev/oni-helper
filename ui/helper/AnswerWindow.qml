@@ -14,6 +14,7 @@ import "look"
 // size, never the place); pin keeps it open on clicks elsewhere.
 Bubble {
     id: root
+    part: "dialog"
     property string title: ""
     property string quote: ""
     property string source: ""
@@ -344,14 +345,14 @@ Bubble {
         }
     }
     // scroll cue: a thin thumb and a fade where the thread goes on
-    Rectangle {
+    Shape {
         visible: body.contentHeight > body.height + 1
         x: root.width - root.pad + Math.round(4 * root.s)
         y: body.y + body.visibleArea.yPosition * body.height
         width: Math.round(3 * root.s)
         height: body.visibleArea.heightRatio * body.height
-        color: Lithic.alpha(Lithic.fg, 0.25)
-        radius: Look.lithic ? 0 : width / 2
+        part: "thumb"
+        fill: Lithic.paint("thumb")
     }
     Rectangle {
         visible: body.contentY > 1
@@ -381,7 +382,7 @@ Bubble {
         anchors.fill: deck
         offset.y: (Look.deckShadow ? Look.deckShadow.y : 0) * root.s
         blur: (Look.deckShadow ? Look.deckShadow.blur : 0) * root.s
-        radius: Look.corner(Look.cutDeck * root.s, deck.width, deck.height)
+        radius: Look.corner(deck.part, deck.width, deck.height, root.s)
         color: Qt.rgba(Lithic.scrim.r, Lithic.scrim.g, Lithic.scrim.b, Look.deckShadow ? Look.deckShadow.a : 0)
     }
     Shape {
@@ -390,10 +391,10 @@ Bubble {
         width: parent.width - 2 * root.deckGap
         height: deckCol.implicitHeight + Math.round(20 * root.s)
         y: parent.height - height - root.deckGap
-        cutSize: Look.cutDeck
+        part: "card"
         fill: Look.deck
         strokeColor: Look.deckStroke
-        strokeWidth: Qt.colorEqual(Look.deckStroke, "transparent") ? 0 : 1
+        strokeWidth: Look.edge(strokeColor)
         Column {
             id: deckCol
             x: Math.round(10 * root.s)

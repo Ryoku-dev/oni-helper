@@ -11,6 +11,7 @@ import "dictionary.js" as Dictionary
 // the translation, Ctrl+R opens the full explanation, Esc closes.
 Bubble {
     id: root
+    part: "dialog"
     property string word: ""
     property string source: ""            // what the word is in, when known
     property string target: "English"
@@ -115,11 +116,9 @@ Bubble {
         Shape {
             width: parent.width
             height: Math.max(Math.round(52 * root.s), tr.y + tr.implicitHeight + Math.round(8 * root.s))
-            cutSize: Look.cutRow
-            fill: Look.material ? Lithic.container : Look.inset
-            strokeColor: Look.insetStroke
-            strokeWidth: Qt.colorEqual(Look.insetStroke, "transparent") ? 0 : 1
-            Micro { x: Math.round(12 * root.s); y: Math.round(8 * root.s); text: root.target; color: Look.material ? Lithic.alpha(Lithic.containerInk, 0.7) : Lithic.fg3 }
+            part: "card"
+            fill: Look.tonal
+            Micro { x: Math.round(12 * root.s); y: Math.round(8 * root.s); text: root.target; color: Lithic.alpha(Look.tonalInk, 0.7) }
             Working {
                 x: Math.round(12 * root.s)
                 y: Math.round(26 * root.s)
@@ -137,7 +136,7 @@ Bubble {
                 w: Font.DemiBold
                 wrapMode: Text.Wrap
                 maximumLineCount: 3
-                color: Look.material ? Lithic.containerInk : Lithic.fg
+                color: Look.tonalInk
             }
             IconButton {
                 anchors.right: parent.right

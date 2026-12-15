@@ -30,7 +30,10 @@ Shape {
     default property alias extra: root.data
     signal clicked()
 
-    cutSize: Look.cutRow + (root.pressed && Look.lithic ? Lithic.pressCutGrow : 0)
+    part: "iconButton"
+    partTo: "iconButtonPress"
+    morph: root.pressed ? 1 : 0
+    Behavior on morph { NumberAnimation { duration: Look.dur(Look.pressMs) } }
     height: Math.round(root.box * root.s); width: height
     fill: root.tier === "accent" ? (root.hovered ? Lithic.hoverFill(Look.accent) : Look.accent)
         : root.tier === "tonal" ? (root.hovered ? Lithic.hoverFill(Look.tonal) : Look.tonal)
@@ -47,7 +50,7 @@ Shape {
         id: mark
         x: (root.glyphCenter < 0 ? root.width / 2 : root.glyphCenter) - width / 2
         anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: root.pressed && Look.lithic ? Lithic.pressSink * root.s : 0
+        anchors.verticalCenterOffset: root.pressed ? Lithic.pressSink * root.s : 0
         visible: root.glyph.length > 0
         name: root.glyph
         size: root.glyphSize
@@ -71,6 +74,6 @@ Shape {
         anchors.fill: parent
         anchors.margins: -outset
         keyboardFocusVisible: root.focusShown
-        cut: root.cutSize
+        part: root.part
     }
 }

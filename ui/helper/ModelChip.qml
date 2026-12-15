@@ -35,13 +35,14 @@ Shape {
     }
     readonly property bool shortened: root.shortName !== root.name
 
-    cutSize: Look.cutRound
+    // a chip, chosen while its list is open
+    part: root.open ? "chipOn" : "chip"
     height: Math.round(root.h * root.s)
     width: row.implicitWidth + Math.round((root.compact ? 12 : 18) * root.s)
-    readonly property color rest: Look.lithic ? "transparent" : Look.well
-    fill: root.open ? Look.cursorRow : root.hovered ? (Look.lithic ? Look.hover : Lithic.hoverFill(Look.well)) : root.rest
-    strokeColor: Look.lithic ? Lithic.vein : "transparent"
-    strokeWidth: Look.lithic ? 1 : 0
+    readonly property color ink: Lithic.paint(root.open ? "chipOnInk" : "chipInk")
+    fill: Lithic.stateFill(Lithic.paint(root.open ? "chipOn" : "chip"), root.ink, root.hovered, false)
+    strokeColor: root.open ? "transparent" : Lithic.paint("chipStroke")
+    strokeWidth: Look.edge(strokeColor)
     Behavior on fill { ColorAnimation { duration: Look.dur(root.hovered ? Look.hoverInMs : Look.hoverOutMs) } }
 
     Accessible.role: Accessible.Button
@@ -61,7 +62,7 @@ Shape {
             elide: Text.ElideNone
             px: 13
             w: Font.Medium
-            color: root.open ? Look.cursorInk : Lithic.fg
+            color: root.ink
         }
         Symbol { anchors.verticalCenter: parent.verticalCenter; name: "tune"; size: 16; ink: Lithic.fg3 }
     }
@@ -85,6 +86,6 @@ Shape {
         anchors.fill: parent
         anchors.margins: -outset
         keyboardFocusVisible: root.focusShown
-        cut: root.cutSize
+        part: root.part
     }
 }

@@ -11,7 +11,8 @@ Shape {
     // the mark's share of the tile: a small tile gives it more, so its
     // windows stay open
     readonly property real share: root.box <= 20 ? 0.8 : root.box <= 24 ? 0.74 : 0.7
-    cutSize: Math.round(root.box * LithicTokens.size.brandCutRatio)
+    part: ""
+    cut: Math.round(root.box * LithicTokens.size.brandCutRatio)
     width: Math.round(root.box * root.s)
     height: width
     fill: Look.brandFill

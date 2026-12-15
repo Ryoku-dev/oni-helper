@@ -17,20 +17,23 @@ Item {
     readonly property real s: Lithic.scaleOf(root)
     property rect from
     property rect to
-    property real fromCut: Look.cutPill
-    property real toCut: Look.cutBubble
+    // the parts at both ends: their corners and paints are the style's
+    property string fromPart: "menu"
+    property string toPart: "dialog"
     property real m: 1                       // eased progress: 0 on the opener, 1 as the surface
-    property color fromFill: Look.bubble
+    property color fromFill: Lithic.paint(root.fromPart)
+    readonly property color toFill: Lithic.paint(root.toPart)
+    readonly property color toStroke: Lithic.paint(root.toPart + "Stroke")
     default property alias content: holder.data
-    readonly property bool rounded: !Look.lithic
+    readonly property bool rounded: Look.rounded
     readonly property bool moving: root.m < 1
     readonly property var face: Spatial.morph(
-        { left: root.from.x, top: root.from.y, right: root.from.x + root.from.width, bottom: root.from.y + root.from.height, cut: root.fromCut * root.s },
-        { left: root.to.x, top: root.to.y, right: root.to.x + root.to.width, bottom: root.to.y + root.to.height, cut: root.toCut * root.s },
+        { left: root.from.x, top: root.from.y, right: root.from.x + root.from.width, bottom: root.from.y + root.from.height, cut: Look.corner(root.fromPart, root.from.width, root.from.height, root.s) },
+        { left: root.to.x, top: root.to.y, right: root.to.x + root.to.width, bottom: root.to.y + root.to.height, cut: Look.corner(root.toPart, root.to.width, root.to.height, root.s) },
         Math.max(0, root.m), Look.bow * root.s)
     readonly property var box: ({ left: root.face.left, top: root.face.top, right: root.face.right, bottom: root.face.bottom })
     readonly property rect bounds: Qt.rect(root.box.left, root.box.top, root.box.right - root.box.left, root.box.bottom - root.box.top)
-    readonly property real corner: root.rounded ? Lithic.cornerRadius(root.face.cut, root.box.right - root.box.left, root.box.bottom - root.box.top, Look.design) : root.face.cut
+    readonly property real corner: Math.min(root.face.cut, (root.box.right - root.box.left) / 2, (root.box.bottom - root.box.top) / 2)
     readonly property var inner: Spatial.inset(root.box, root.corner, 1, root.rounded)
     // reveal stages for content that asks for them (headline .53, body .63, actions .74)
     function shown(start) { return Spatial.revealed(root.m, start) }
@@ -52,10 +55,10 @@ Item {
     }
     SpatialShape {
         anchors.fill: parent
-        fill: Lithic.mix(root.fromFill, Look.bubble, Math.min(1, Math.max(0, root.m)))
-        strokeColor: Qt.colorEqual(Look.bubbleStroke, "transparent") ? "transparent" : Lithic.alpha(Look.bubbleStroke, Math.max(0.35, Math.min(1, root.m)))
+        fill: Lithic.mix(root.fromFill, root.toFill, Math.min(1, Math.max(0, root.m)))
+        strokeColor: Look.edge(root.toStroke) === 0 ? "transparent" : Lithic.alpha(root.toStroke, Math.max(0.35, Math.min(1, root.m)))
         path: Spatial.outline(root.box, root.corner, root.face.bow, root.face.soften, root.rounded)
-        innerPath: Look.bubbleStrokeWidth > 0 ? Spatial.outline(root.inner.box, root.inner.cuts, root.face.bow, root.face.soften, root.rounded) : ""
+        innerPath: Look.edge(root.toStroke) > 0 ? Spatial.outline(root.inner.box, root.inner.cuts, root.face.bow, root.face.soften, root.rounded) : ""
     }
     Item {
         x: root.box.left

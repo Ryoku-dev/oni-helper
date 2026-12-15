@@ -1,11 +1,10 @@
 import QtQuick
 import Lithic
 
-// A plane of the helper: a cut in Lithic, the design's corner in the others.
-// The cut scales with the nearest lithicScale (CutRect's own rule).
+// A plane of the helper: the style part it names gives its corner, a cut in
+// Lithic and the style's radius in the others (CutRect scales it).
 CutRect {
-    property real cutSize: Look.cutRow
-    cut: cutSize
+    part: "menuItem"
     fill: "transparent"
     strokeColor: "transparent"
     strokeWidth: 0

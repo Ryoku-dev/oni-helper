@@ -46,7 +46,7 @@ Bubble {
                 readonly property bool cur: r.modelData.key === root.cursor
                 width: col.width
                 height: Math.round(50 * root.s)
-                cutSize: Look.cutRow
+                part: "menuItem"
                 fill: r.cur ? Look.cursorRow : "transparent"
                 Behavior on fill { ColorAnimation { duration: Look.dur(r.cur ? Look.hoverInMs : Look.hoverOutMs) } }
                 Accessible.role: Accessible.MenuItem

@@ -849,8 +849,8 @@ PanelWindow {
             }
             from: win.stageFrom
             to: win.stageTo
-            fromCut: win.fromPill || win.stageNext === "shrunk" || win.view === "window" && win.origin === "shrunk" ? Look.cutPill : Look.cutBubble
-            toCut: win.view === "shrunk" ? Look.cutPill : Look.cutBubble
+            fromPart: win.fromPill || win.stageNext === "shrunk" || win.view === "window" && win.origin === "shrunk" ? "menu" : "dialog"
+            toPart: win.view === "shrunk" ? "menu" : "dialog"
             m: win.stageM
             Loader {
                 id: stageLoader

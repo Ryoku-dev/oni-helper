@@ -40,7 +40,7 @@ Singleton {
         : look.adwaita ? Lithic.alpha(Lithic.fg, look.dark ? 0.1 : 0.09)
         : "transparent"
     readonly property real bubbleStrokeWidth: look.material ? 0 : 1
-    // each design's own lift, two layers at most (from approval/form.js)
+    // each design's own lift, two layers at most
     readonly property var shadows: look.material ? [{ y: 3, blur: 12, spread: 1, a: look.dark ? 0.55 : 0.16 }, { y: 1, blur: 3, spread: 0, a: look.dark ? 0.5 : 0.2 }]
         : look.adwaita ? [{ y: 4, blur: 20, spread: 1, a: look.dark ? 0.6 : 0.13 }, { y: 1, blur: 3, spread: 1, a: look.dark ? 0.4 : 0.08 }]
         : look.fluent ? [{ y: 8, blur: 26, spread: 0, a: look.dark ? 0.62 : 0.18 }, { y: 1, blur: 3, spread: 0, a: look.dark ? 0.3 : 0.08 }]
@@ -58,7 +58,7 @@ Singleton {
         : "transparent"
     readonly property bool wellLined: look.lithic || look.fluent
 
-    // a card set into a bubble: the quote, a sense, an approval
+    // a card set into a bubble: the quote or a sense
     readonly property color inset: look.material ? Lithic.alpha(Lithic.fg, look.dark ? 0.055 : 0.045)
         : look.adwaita ? Lithic.alpha(Lithic.fg, look.dark ? 0.06 : 0.045)
         : look.fluent ? Lithic.alpha(Lithic.fg, look.dark ? 0.04 : 0.03)

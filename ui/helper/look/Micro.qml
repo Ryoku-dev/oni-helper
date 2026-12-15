@@ -4,6 +4,7 @@ import Lithic
 // the small running label over a group: tracked mono capitals in Lithic, plain elsewhere
 Text {
     id: root
+    textFormat: Text.PlainText
     readonly property real s: Lithic.scaleOf(root)
     color: Lithic.fg3
     font.family: Look.monoMicro ? Look.mono : Look.sans

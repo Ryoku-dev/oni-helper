@@ -1,37 +1,59 @@
 # Ryoku browser extension
 
-One extension, two features, for Firefox and the Chromium family:
+The extension sends web selections to the standalone Oni Helper, which draws
+the floating controls. It can also replace selected text on request, highlight
+a passage and apply the Ryoku palette. It works with the existing Ryoku 1.1.0
+extension ID.
 
-- **Palette.** Live-recolors the browser from the Ryoku desktop palette.
-- **Oni Helper.** Senses the selection in web pages for the desktop's Oni
-  Helper, writes an accepted answer back into the field the person chose, and
-  paints highlights. It draws no other UI: the shell draws the helper. It is
-  dormant (no script in any page) unless Oni Helper is on in Ryoni.
+## Connect a browser
 
-Plain JavaScript, no bundler, no npm: it ships and loads as-is.
+Install the desktop helper first. If you already have Ryoku 1.1.0 in Chromium,
+keep the installed extension. From this directory, register the native host
+for the current user and reload the extension in `chrome://extensions`.
+
+```sh
+./register.py install "$(command -v oni-helper)"
+```
+
+If the extension is missing, run `./build.sh`, then select **Developer mode**
+and **Load unpacked** in `chrome://extensions`. Choose `dist/chromium`. For
+Firefox development, load `dist/firefox/manifest.json` from `about:debugging`.
+
+The default registration is for Chromium. Append `--browser google-chrome`,
+`--browser brave`, `--browser vivaldi`, `--browser microsoft-edge` or
+`--browser firefox` to target a different browser. The script requires
+Python 3. It only touches the selected browser's user native messaging
+directory. It keeps an existing `ryoku_theme.json` as
+`.ryoku_theme.before-oni-helper` the first time you register. Repeating
+the command updates the launcher while preserving the original.
+
+Run `./register.py remove` with the same browser option to restore the
+previous registration. Reload the extension after switching hosts.
+If the registration changed independently, the script stops and identifies
+the directory so you can inspect it before replacing anything.
 
 ## Palette
 
-- Connects to the native-messaging host `ryoku_theme` (`ryoku-shell
-  browser-host`) and receives `{ mode, colors }` on connect and on every
-  palette change.
-- Firefox: applies the palette to browser chrome live via `browser.theme.update`.
-  Chromium has no runtime theme API, so its manifest ships a fixed frame.
-- Every engine: persists the last palette to `storage.local`, exposes each M3
-  role to web pages as a `:root` CSS variable (`--ryoku-primary`, ...), and can
-  optionally recolor page content when the popup toggle is on.
+The `ryoku_theme` native host sends the current Ryoku palette on connection
+and when it changes. Firefox applies the palette to browser controls via
+`browser.theme.update`. The content script exposes palette roles as CSS
+variables and can recolor pages when enabled in the popup.
 
 ## Oni Helper
 
-The host reads `oni.on`, `oni.helper.on` and `oni.helper.disabledSites` from
-`shell.json` and sends `{type:"settings", enabled, disabledSites}`. While
-enabled, the background registers `src/helper-core.js` + `src/helper.js` for
-every page except the off sites (and injects them into open tabs); while off,
-nothing is registered and scripts already in pages detach. Private windows are
-never included.
+The native host runs `oni-helper browser-host`. It subscribes to the
+standalone daemon over a local socket and relays the helper switch and
+excluded sites to the extension. If the connection drops, the host disables
+selection forwarding until it reconnects. The palette remains available.
 
-Content script to desktop (the background rebuilds each message, binds it to
-the sender's tab and frame, drops off sites and rate-limits it):
+When the helper is enabled, the background script registers
+`src/helper-core.js` and `src/helper.js` for supported pages outside
+the exclusion list. It ignores selections in private windows. Turning
+the helper off unregisters these scripts and detaches them from open tabs.
+
+The native protocol uses a four-byte native-endian length followed by UTF-8
+JSON. The background script validates each page message against the sender,
+tab, frame and site. It rate-limits selections before forwarding them.
 
 | type | fields |
 |---|---|
@@ -59,68 +81,23 @@ contains an input value. Highlights use the CSS Custom Highlight API (no page
 DOM change) where the browser has it, and are kept per page in
 `storage.local` as text-quote anchors.
 
-The pure rules live in `src/helper-core.js` and are tested with
-`node test/helper-core.test.mjs`.
-
-## Native host
-
-Host name `ryoku_theme`, standard framing (4-byte length + UTF-8 JSON). The
-host is `ryoku-shell browser-host` (`ryoku/shell/ipc/browserhost*.go`); while
-Oni Helper is on it is a bus client of the shell daemon (call
-`oni.helper.browser`, event topic `oni_helper_browser`). Its manifests are
-written by `ryoku doctor` (reconcileBrowserTheme) and by `ryoku-host
-oni-helper install`.
-
-## Installing
-
-Turning Oni Helper on runs `ryoku-host oni-helper install` (the shell daemon
-does it on the flip; `ryoku doctor` repairs):
-
-- Chromium: `~/.config/chromium/External Extensions/<id>.json` naming the
-  packaged `ryoku-theme.crx`. No root, no prompt.
-- Google Chrome: `/usr/share/google-chrome/extensions/<id>.json` (root).
-- Firefox, LibreWolf: an `ExtensionSettings` entry installing the packaged
-  `ryoku-theme.xpi` as a normal, removable add-on, merged into the browser's
-  `policies.json` (root). Zen gets the same entry from the theme policy.
-- Brave, Vivaldi, Edge, or any build without the signed file: Ryoni shows the
-  developer-mode path, `/usr/share/ryoku/browser/dist/chromium` for "Load
-  unpacked" or `/usr/share/ryoku/browser/dist/firefox/manifest.json` for
-  `about:debugging`.
-
-Turning it off runs `ryoku-host oni-helper remove`, which takes back exactly
-what was added (the record is `/var/lib/ryoku/oni-helper-browser.json`).
-
-## Building and signing
+## Tests
 
 ```sh
-./build.sh   # dist/chromium and dist/firefox, each with a plain manifest.json
+node --test test/*.mjs
+python3 test/register_test.py
+(cd crx3 && go test ./...)
+(cd .. && go test ./cmd/oni-helper -run TestBrowser)
 ```
 
-`sign.sh` makes the signed files the package installs; each needs its own key,
-which never leaves the signing machine and is never committed:
+## Signing
 
-```sh
-export RYOKU_CRX_KEY=~/.local/share/ryoku-release-keys/ryoku-browser-crx.pem
-export WEB_EXT_API_KEY='user:12345:67' WEB_EXT_API_SECRET='...'   # AMO unlisted key
-sh sign.sh   # ryoku-theme.crx and/or ryoku-theme.xpi (git-ignored)
-```
+Run `./sign.sh` with `RYOKU_CRX_KEY` set to the path of the Chromium signing
+key to produce `ryoku-theme.crx`. Firefox release builds require an AMO-signed
+add-on. Set `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` in your signing
+environment for `ryoku-theme.xpi`. Keep signing credentials outside the
+repository. Unpacked development builds need no signing credentials.
 
-The Chromium id is derived from the CRX key; `manifest.chromium.json` pins its
-public half in `key` (id `anelliohcjmclnbdmacmnnbjoogpifaa`), and `sign.sh`
-refuses a key that would sign another id. `crx3/` is the standard-library
-CRX3 packer and checker it uses (`go run ./crx3 -verify ryoku-theme.crx`).
-Firefox release builds refuse unsigned add-ons, so the xpi must come from AMO.
-Every version bump needs a fresh run.
-
-## Files
-
-- `src/background.js`: native-host bridge, theme apply (Firefox), persist,
-  broadcast, Oni Helper relay and script registration.
-- `src/content.js`: `:root` CSS vars always, optional guarded page recolor.
-- `src/helper-core.js`: Oni Helper's pure rules (shared by page script,
-  background and tests).
-- `src/helper.js`: Oni Helper's page script.
-- `src/popup.html` / `src/popup.js`: recolor toggle, Oni Helper state and
-  "turn off on this site".
-- `manifest.chromium.json` (MV3) / `manifest.firefox.json` (MV2).
-- `build.sh`, `sign.sh`, `crx3/`, `test/`.
+The public key in `manifest.chromium.json` pins the Chromium extension ID to
+`anelliohcjmclnbdmacmnnbjoogpifaa`. The signing script checks that the
+supplied key matches this ID before packaging.

@@ -1,29 +1,30 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
-	"os/exec"
+
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
-// Answers, read aloud and the rest of what onid does for the helper all go
-// through the ryoni CLI, one process per request, as `ryoni action` does.
+// One engine per session keeps follow-up threads in memory.
+type helperEngine interface {
+	Call(context.Context, []byte, ...string) ([]byte, error)
+	Stream(context.Context, []byte, func([]byte), ...string) error
+}
 
 const (
 	oniHelperRunLongest   = 5 * time.Minute
 	oniHelperSpeakLongest = 30 * time.Minute
-	oniHelperLineMax      = 1 << 20
-	oniHelperMenuStale    = time.Minute
+
+	oniHelperMenuStale = time.Minute
 )
 
-// oniHelperRunEvent is one line of `ryoni helper run` (wire.HelperEvent).
+// oniHelperRunEvent is one answer event (wire.HelperEvent).
 type oniHelperRunEvent struct {
 	Run          string `json:"run"`
 	Thread       string `json:"thread"`
@@ -38,7 +39,7 @@ type oniHelperRunEvent struct {
 	Code         string `json:"code"`
 }
 
-// oniHelperSpeakEvent is one line of `ryoni helper speak` (wire.HelperSpeakEvent).
+// oniHelperSpeakEvent is one speech event (wire.HelperSpeakEvent).
 type oniHelperSpeakEvent struct {
 	Run     string `json:"run"`
 	Kind    string `json:"kind"`
@@ -92,29 +93,15 @@ type oniHelperRunRequest struct {
 	Image    string   `json:"image"`
 }
 
-// oniHelperCLI runs one ryoni verb and returns its stdout. Only a one-line
-// sentence ryoni gives passes through as the error; anything else becomes
-// failure.
-func oniHelperCLI(ctx context.Context, stdin []byte, failure string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "ryoni", args...)
-	if stdin != nil {
-		cmd.Stdin = bytes.NewReader(stdin)
+func (h *oniHelper) query(ctx context.Context, stdin []byte, failure string, args ...string) ([]byte, error) {
+	out, err := h.d.engine.Call(ctx, stdin, args...)
+	if err != nil {
+		return nil, oniHelperSentence(err.Error(), failure)
 	}
-	var stdout, stderr oniMachineOutput
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return nil, errors.New(failure)
-		}
-		return nil, oniHelperSentence(stderr.String(), failure)
-	}
-	if stdout.overflow {
-		return nil, errors.New(failure)
-	}
-	return stdout.Bytes(), nil
+	return out, nil
 }
 
-// oniHelperSentence takes the first line ryoni wrote as the reason, when it
+// oniHelperSentence takes the first line the engine returned as the reason, when it
 // reads as a sentence for the person.
 func oniHelperSentence(stderr, failure string) error {
 	line, _, _ := strings.Cut(strings.TrimSpace(stderr), "\n")
@@ -334,55 +321,32 @@ func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn in
 	gen := h.runGen
 	ctx, stop := context.WithTimeout(context.Background(), oniHelperRunLongest)
 	h.runStop = stop
-	h.runStart = h.now()
+
 	h.runPage = index
-	h.approvals = nil
+
 	input, _ := json.Marshal(args)
 	h.publishLocked()
 	h.background(func() { h.stream(ctx, stop, gen, input) })
 	return index
 }
 
-// stream relays `ryoni helper run`'s events into the writing page.
 func (h *oniHelper) stream(ctx context.Context, stop context.CancelFunc, gen uint64, input []byte) {
 	defer stop()
-	cmd := exec.CommandContext(ctx, "ryoni", "helper", "run")
-	cmd.Stdin = bytes.NewReader(input)
-	var stderr oniMachineOutput
-	cmd.Stderr = &stderr
-	pipe, err := cmd.StdoutPipe()
 	ended := false
-	if err == nil {
-		err = cmd.Start()
-	}
-	if err == nil {
-		scanner := bufio.NewScanner(pipe)
-		scanner.Buffer(make([]byte, 0, 64<<10), oniHelperLineMax)
-		for scanner.Scan() {
-			var event oniHelperRunEvent
-			if json.Unmarshal(scanner.Bytes(), &event) != nil {
-				continue
-			}
-			if h.applyEvent(gen, event) {
-				ended = true
-			}
+	err := h.d.engine.Stream(ctx, input, func(line []byte) {
+		var event oniHelperRunEvent
+		if !ended && json.Unmarshal(line, &event) == nil {
+			ended = h.applyEvent(gen, event)
 		}
-		_, _ = io.Copy(io.Discard, pipe)
-		err = cmd.Wait()
-	}
+	}, "helper", "run")
 	if ended {
 		return
 	}
-	exit := 0
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		exit = exitErr.ExitCode()
-	}
 	switch {
-	case ctx.Err() != nil || exit == 3:
+	case ctx.Err() != nil || errors.Is(err, context.Canceled):
 		h.endPage(gen, "cancelled", "", "cancelled")
 	case err != nil:
-		h.endPage(gen, "error", oniHelperSentence(stderr.String(), "Oni could not answer").Error(), "")
+		h.endPage(gen, "error", oniHelperSentence(err.Error(), "Oni could not answer").Error(), "")
 	default:
 		h.endPage(gen, "error", "Oni could not answer", "")
 	}
@@ -415,7 +379,7 @@ func (h *oniHelper) applyEvent(gen uint64, event oniHelperRunEvent) bool {
 	if event.ProviderName != "" {
 		page.ProviderName = oniHelperPreview(event.ProviderName, 80)
 	}
-	ended, claimChanged, errored := false, false, false
+	ended, errored := false, false
 	switch event.Kind {
 	case "start":
 	case "delta":
@@ -442,40 +406,21 @@ func (h *oniHelper) applyEvent(gen uint64, event oniHelperRunEvent) bool {
 			}
 		}
 		ended = true
-	case "approval":
-		if oniHelperApprovalID(event.Text) {
-			if h.approvals == nil {
-				h.approvals = map[string]bool{}
-			}
-			h.approvals[event.Text] = true
-			claimChanged = true
-		}
 	default:
 		h.mu.Unlock()
 		return false
 	}
 	if ended {
 		h.runStop = nil
-		if h.claimed != "" {
-			h.claimed = ""
-			h.frame.Approval = nil
-			claimChanged = true
-		}
+
 	}
 	epoch := h.epoch
 	h.publishLocked()
 	h.mu.Unlock()
-	if claimChanged {
-		h.refreshApprovals()
-	}
 	if errored {
 		h.background(func() { h.refreshStatus(epoch, gen) })
 	}
 	return ended
-}
-
-func oniHelperApprovalID(id string) bool {
-	return len(id) == 32 && strings.Trim(id, "0123456789abcdef") == ""
 }
 
 // endPage closes a run that ended without an event saying how.
@@ -492,22 +437,14 @@ func (h *oniHelper) endPage(gen uint64, state, message, code string) {
 	}
 	page.State, page.Error, page.Code = state, message, code
 	h.runStop = nil
-	claimed := h.claimed != ""
-	h.claimed = ""
-	h.frame.Approval = nil
 	epoch := h.epoch
 	h.publishLocked()
 	h.mu.Unlock()
-	if claimed {
-		h.refreshApprovals()
-	}
 	if state == "error" {
 		h.background(func() { h.refreshStatus(epoch, gen) })
 	}
 }
 
-// cancel stops the writing page; killing ryoni closes its connection and
-// onid cancels the run.
 func (h *oniHelper) cancel() {
 	h.mu.Lock()
 	stop := h.runStop
@@ -524,7 +461,7 @@ func (h *oniHelper) cancel() {
 func (h *oniHelper) refreshStatus(epoch, gen uint64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := oniHelperCLI(ctx, nil, "", "helper", "status")
+	out, err := h.query(ctx, nil, "", "helper", "status")
 	var status oniHelperStatus
 	if err != nil || json.Unmarshal(out, &status) != nil {
 		return
@@ -564,9 +501,9 @@ func (h *oniHelper) reloadMenu(epoch uint64) {
 		Actions json.RawMessage `json:"actions"`
 	}
 	var status oniHelperStatus
-	actionsOut, actionsErr := oniHelperCLI(ctx, nil, "", "helper", "actions")
-	modelsOut, modelsErr := oniHelperCLI(ctx, nil, "", "helper", "models")
-	statusOut, statusErr := oniHelperCLI(ctx, nil, "", "helper", "status")
+	actionsOut, actionsErr := h.query(ctx, nil, "", "helper", "actions")
+	modelsOut, modelsErr := h.query(ctx, nil, "", "helper", "models")
+	statusOut, statusErr := h.query(ctx, nil, "", "helper", "status")
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !h.current(epoch) {
@@ -584,39 +521,7 @@ func (h *oniHelper) reloadMenu(epoch uint64) {
 	h.publishLocked()
 }
 
-// handOver continues the thread in a Ryoni chat, which ryoni opens.
-func (h *oniHelper) handOver() (any, error) {
-	if _, err := h.access(); err != nil {
-		return nil, err
-	}
-	h.mu.Lock()
-	run := ""
-	for i := len(h.frame.Pages) - 1; i >= 0; i-- {
-		if h.frame.Pages[i].Run != "" {
-			run = h.frame.Pages[i].Run
-			break
-		}
-	}
-	h.mu.Unlock()
-	if run == "" {
-		return nil, errOniHelperNoAnswer
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	out, err := oniHelperCLI(ctx, nil, "Oni could not open a chat in Ryoni", "helper", "continue", run)
-	if err != nil {
-		return nil, err
-	}
-	var result struct {
-		Chat string `json:"chat"`
-	}
-	if json.Unmarshal(out, &result) != nil || result.Chat == "" {
-		return nil, errors.New("Oni could not open a chat in Ryoni")
-	}
-	return result, nil
-}
-
-// keep keeps the selection (or text) as an excerpt in Ryoni.
+// keep keeps the selection (or text) as a local excerpt.
 func (h *oniHelper) keep(text string) error {
 	epoch, err := h.access()
 	if err != nil {
@@ -634,10 +539,10 @@ func (h *oniHelper) keep(text string) error {
 	input, _ := json.Marshal(map[string]any{"text": text, "source": map[string]string{"app": sel.App, "url": sel.URL, "title": sel.Title}})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, err := oniHelperCLI(ctx, input, "Oni could not keep this excerpt", "helper", "keep"); err != nil {
+	if _, err := h.query(ctx, input, "Oni could not keep this excerpt", "helper", "keep"); err != nil {
 		return err
 	}
-	h.notice(epoch, "Kept in Ryoni")
+	h.notice(epoch, "Excerpt saved")
 	return nil
 }
 
@@ -657,7 +562,7 @@ func (h *oniHelper) saveAction(title, prompt, mode string) (any, error) {
 	input, _ := json.Marshal(map[string]string{"title": title, "prompt": prompt, "mode": mode})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := oniHelperCLI(ctx, input, "Oni could not save this action", "helper", "action", "save")
+	out, err := h.query(ctx, input, "Oni could not save this action", "helper", "action", "save")
 	if err != nil {
 		return nil, err
 	}
@@ -678,7 +583,7 @@ func (h *oniHelper) removeAction(id string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, err := oniHelperCLI(ctx, nil, "Oni could not remove this action", "helper", "action", "remove", id); err != nil {
+	if _, err := h.query(ctx, nil, "Oni could not remove this action", "helper", "action", "remove", id); err != nil {
 		return err
 	}
 	h.reloadMenu(epoch)
@@ -692,7 +597,7 @@ func (h *oniHelper) voices() (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	out, err := oniHelperCLI(ctx, nil, "Oni could not list the voices", "helper", "voices")
+	out, err := h.query(ctx, nil, "Oni could not list the voices", "helper", "voices")
 	if err != nil {
 		return nil, err
 	}
@@ -742,39 +647,21 @@ func (h *oniHelper) speak(text, voice string, speed float64) error {
 
 func (h *oniHelper) readAloud(ctx context.Context, stop context.CancelFunc, gen uint64, input []byte) {
 	defer stop()
-	cmd := exec.CommandContext(ctx, "ryoni", "helper", "speak", "--json")
-	cmd.Stdin = bytes.NewReader(input)
-	var stderr oniMachineOutput
-	cmd.Stderr = &stderr
-	pipe, err := cmd.StdoutPipe()
 	ended := false
-	if err == nil {
-		err = cmd.Start()
-	}
-	if err == nil {
-		scanner := bufio.NewScanner(pipe)
-		scanner.Buffer(make([]byte, 0, 4<<10), 64<<10)
-		for scanner.Scan() {
-			var event oniHelperSpeakEvent
-			if json.Unmarshal(scanner.Bytes(), &event) != nil {
-				continue
-			}
-			if h.applySpeak(gen, event) {
-				ended = true
-			}
+	err := h.d.engine.Stream(ctx, input, func(line []byte) {
+		var event oniHelperSpeakEvent
+		if !ended && json.Unmarshal(line, &event) == nil {
+			ended = h.applySpeak(gen, event)
 		}
-		_, _ = io.Copy(io.Discard, pipe)
-		err = cmd.Wait()
-	}
+	}, "helper", "speak", "--json")
 	if ended {
 		return
 	}
-	var exitErr *exec.ExitError
 	switch {
-	case ctx.Err() != nil || errors.As(err, &exitErr) && exitErr.ExitCode() == 3:
+	case ctx.Err() != nil || errors.Is(err, context.Canceled):
 		h.applySpeak(gen, oniHelperSpeakEvent{Kind: "done", Stopped: true})
 	case err != nil:
-		h.applySpeak(gen, oniHelperSpeakEvent{Kind: "error", Error: oniHelperSentence(stderr.String(), "Oni could not read this aloud").Error()})
+		h.applySpeak(gen, oniHelperSpeakEvent{Kind: "error", Error: oniHelperSentence(err.Error(), "Oni could not read this aloud").Error()})
 	default:
 		h.applySpeak(gen, oniHelperSpeakEvent{Kind: "done"})
 	}
@@ -827,49 +714,4 @@ func (h *oniHelper) speakStopNow() {
 		stop()
 		h.applySpeak(gen, oniHelperSpeakEvent{Kind: "done", Stopped: true})
 	}
-}
-
-// syncApprovals takes, while a page writes, the approval its run named or
-// the oldest one raised since it began, so the helper shows it in its own
-// window; it returns the ids the separate pop-up must skip. It runs under
-// the approval board's lock and never calls back into it.
-func (h *oniHelper) syncApprovals(pending []oniMachineApproval) []string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if !h.on {
-		return nil
-	}
-	writing := h.runStop != nil && h.runPage < len(h.frame.Pages) && h.frame.Pages[h.runPage].State == "writing"
-	pick := -1
-	if writing {
-		for i, approval := range pending {
-			if h.approvals[approval.ID] {
-				pick = i
-				break
-			}
-		}
-		if pick < 0 {
-			for i, approval := range pending {
-				if !approval.Arrived.Before(h.runStart) {
-					pick = i
-					break
-				}
-			}
-		}
-	}
-	if pick < 0 {
-		if h.claimed != "" {
-			h.claimed = ""
-			h.frame.Approval = nil
-			h.publishLocked()
-		}
-		return nil
-	}
-	chosen := pending[pick]
-	if h.claimed != chosen.ID {
-		h.claimed = chosen.ID
-		h.frame.Approval = chosen.Raw
-		h.publishLocked()
-	}
-	return []string{chosen.ID}
 }

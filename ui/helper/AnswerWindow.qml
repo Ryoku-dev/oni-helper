@@ -23,9 +23,6 @@ Bubble {
     property string phase: "writing"      // the last turn: writing | done | error | cancelled
     property bool write: false            // Replace and Insert can write back
     property bool pinned: false
-    property var approval: null
-    property string approvalError: ""
-    property bool listening: false
     property bool ring: false
     property string cursor: ""
     property bool editing: false
@@ -48,11 +45,7 @@ Bubble {
     signal insert()
     signal copyText(string text)
     signal speak()
-    signal continueRyoni()
     signal followup(string text, bool edit)
-    signal mic()
-    signal fixIt()
-    signal answered(string id, string verdict)
     signal link(string url)
     signal dragBy(real dx, real dy)
     signal dragDone()
@@ -82,13 +75,11 @@ Bubble {
             if (root.write) out.push("insert");
             out.push("speak");
         }
-        out.push("continue", "@follow", "@mic");
+        out.push("@follow");
         if (followUp.hasText || followUp.stops) out.push("@send");
         return out;
     }
-    // an approval holds Tab and Enter while it shows, so only its ring draws
-    readonly property bool ringShown: root.ring && !root.approval
-    function lit(key) { return root.ringShown && root.cursor === key; }
+    function lit(key) { return root.ring && root.cursor === key; }
     function setCursor(key) {
         root.cursor = key;
         if (key === "@follow") followUp.input.forceActiveFocus();
@@ -142,8 +133,6 @@ Bubble {
         case "primary": root.primary(); break;
         case "insert": root.insert(); break;
         case "speak": root.speak(); break;
-        case "continue": root.continueRyoni(); break;
-        case "@mic": root.mic(); break;
         case "@send": followUp.submit(); break;
         case "@follow": followUp.input.forceActiveFocus(); break;
         }
@@ -154,7 +143,6 @@ Bubble {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
         const alt = (event.modifiers & Qt.AltModifier) !== 0;
-        if (root.approval && approvalInset.key(event)) return true;
         if (k === Qt.Key_Escape) {
             if (root.editing) root.stopEdit();
             else if (root.writing) root.stop();
@@ -163,8 +151,11 @@ Bubble {
         }
         if (k === Qt.Key_Tab) { root.step(1); return true; }
         if (k === Qt.Key_Backtab) { root.step(-1); return true; }
-        if (ctrl && shift && (k === Qt.Key_Return || k === Qt.Key_Enter)) { root.continueRyoni(); return true; }
-        if (ctrl && (k === Qt.Key_Return || k === Qt.Key_Enter)) { if (root.write && !root.writing) root.insert(); return true; }
+        if (ctrl && (k === Qt.Key_Return || k === Qt.Key_Enter)) {
+            // The retired Ctrl+Shift+Enter handoff must never insert into a field.
+            if (!shift && !alt && root.write && !root.writing) root.insert();
+            return true;
+        }
         if (ctrl && shift && k === Qt.Key_P) { root.pinToggle(); return true; }
         if (ctrl && k === Qt.Key_R) { if (!root.writing) root.regenerate(); return true; }
         if (ctrl && k === Qt.Key_E) { if (!root.writing && String(root.lastTurn.prompt || "") !== "") root.startEdit(String(root.lastTurn.prompt)); return true; }
@@ -314,9 +305,7 @@ Bubble {
                     width: bodyCol.width
                     turn: index < root.turns.length ? root.turns[index] : ({})
                     question: root.turns.length > 1
-                    waiting: root.approval !== null
-                    escHint: !root.approval
-                    ring: root.ringShown
+                    ring: root.ring
                     cursor: root.cursor
                     onCopyAnswer: text => root.copyText(text)
                     onCopyCode: text => root.copyText(text)
@@ -326,16 +315,7 @@ Bubble {
                     onEdit: prompt => root.startEdit(prompt)
                     onGo: page => root.go(page)
                     onLink: url => root.link(url)
-                    onFixIt: root.fixIt()
                 }
-            }
-            ApprovalInset {
-                id: approvalInset
-                visible: root.approval !== null
-                width: parent.width
-                approval: root.approval
-                error: root.approvalError
-                onAnswered: (id, verdict) => root.answered(id, verdict)
             }
         }
     }
@@ -433,25 +413,13 @@ Bubble {
                         onClicked: root.speak()
                     }
                 }
-                Chip {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: I18n.tr("Continue in Ryoni")
-                    trailing: "open_in_new"
-                    tier: "quiet"
-                    px: 12
-                    lit: root.lit("continue")
-                    focusShown: root.lit("continue")
-                    onClicked: root.continueRyoni()
-                }
             }
             FollowUp {
                 id: followUp
                 width: parent.width
-                listening: root.listening
                 writing: root.writing
                 editing: root.editing
-                ring: root.ringShown
+                ring: root.ring
                 cursor: root.cursor
                 onSend: text => {
                     const edit = root.editing;
@@ -459,7 +427,6 @@ Bubble {
                     root.followup(text, edit);
                 }
                 onStop: root.stop()
-                onMic: root.mic()
                 onCancelEdit: root.stopEdit()
             }
         }

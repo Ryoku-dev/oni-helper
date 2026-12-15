@@ -1,0 +1,166 @@
+"""Install the standalone helper for the current Ryoku user."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+HOME = Path.home()
+BINARY = HOME / ".local/bin/oni-helper"
+UNIT = HOME / ".config/systemd/user/oni-helper.service"
+SHARE = HOME / ".local/share/oni-helper"
+RECEIPT = SHARE / ".install.json"
+NIRI = HOME / ".config/niri"
+USER = NIRI / "user.kdl"
+BEGIN = "// BEGIN Oni Helper shortcuts"
+END = "// END Oni Helper shortcuts"
+
+
+def run(*args):
+    subprocess.run(args, check=True)
+
+
+def owner(path):
+    result = subprocess.check_output(["ryoku", "owner", str(path), "--json"])
+    verdict, = json.loads(result)
+    if verdict["class"] not in ("user", "seed") or verdict.get("edit") != str(path):
+        raise SystemExit(f"Ryoku does not authorize edits to {path}")
+
+
+def check_file(path):
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise SystemExit(f"Refusing to change {path}")
+
+
+def write(path, data, mode):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        tmp.write(data)
+    try:
+        os.chmod(tmp.name, mode)
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+def shortcuts(install):
+    owner(USER)
+    check_file(USER)
+    original = USER.read_bytes()
+    text = original.decode()
+    binary = json.dumps(str(BINARY), ensure_ascii=False)
+    block = f"""
+{BEGIN}
+binds {{
+    Alt+Alt_R repeat=false {{ spawn {binary} "tap"; }}
+    Mod+Shift+O {{ spawn {binary} "open"; }}
+}}
+{END}
+"""
+    if BEGIN in text or END in text:
+        if text.count(BEGIN) != 1 or text.count(END) != 1 or block not in text:
+            raise SystemExit(f"The Oni Helper shortcuts in {USER} have been edited. Resolve them before continuing.")
+        text = text.replace(block, "")
+    if install:
+        # A later include can silently replace a binding from rebinds.kdl.
+        chord = re.compile(r'(?:^|[;{])\s*"?(?:Alt\+Alt_R|(?:(?:Super|Mod)\+Shift|Shift\+(?:Super|Mod))\+O)"?(?=[\s{])', re.I | re.M)
+        for path in NIRI.glob("*.kdl"):
+            contents = text if path == USER else path.read_text()
+            if chord.search(re.sub(r"//[^\n]*", "", contents)):
+                raise SystemExit(f"Oni Helper shortcut already in use in {path}")
+        text += block
+    config = (NIRI / "config.kdl").read_text()
+    if not re.search(r'^\s*include\s+"(?:\./)?user\.kdl"', config, re.M):
+        raise SystemExit("Expected the Ryoku Niri configuration to include user.kdl")
+    # Validate the complete config before changing a file watched by Niri.
+    with tempfile.TemporaryDirectory(dir=NIRI) as tmp:
+        stage = Path(tmp)
+        for path in NIRI.glob("*.kdl"):
+            if path != USER:
+                (stage / path.name).write_bytes(path.read_bytes())
+        (stage / USER.name).write_text(text)
+        run("niri", "validate", "-c", stage / "config.kdl")
+    return original, text.encode()
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def apply(install, add_shortcuts, no_start):
+    for directory in (SHARE, SHARE / "ui"):
+        if directory.is_symlink():
+            raise SystemExit(f"Refusing to install through a symbolic link at {directory}")
+    check_file(RECEIPT)
+    if not install and not RECEIPT.exists():
+        return
+    old = json.loads(RECEIPT.read_text()) if RECEIPT.exists() else {}
+    owned = {HOME / name: value for name, value in old.get("files", {}).items()}
+    owner(UNIT)
+    user_change = None
+    if add_shortcuts or (not install and old.get("shortcuts")):
+        user_change = shortcuts(install)
+    files = {}
+    if install:
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "oni-helper"
+            subprocess.run(["go", "build", "-trimpath", "-o", binary, "./cmd/oni-helper"], cwd=ROOT, check=True)
+            files[BINARY] = binary.read_bytes()
+        files[UNIT] = (ROOT / "packaging" / UNIT.name).read_bytes()
+        for path in (ROOT / "ui").rglob("*"):
+            if path.suffix in (".qml", ".js") or path.name == "qmldir":
+                files[SHARE / path.relative_to(ROOT)] = path.read_bytes()
+    for path in owned.keys() | files.keys():
+        if path not in (BINARY, UNIT):
+            ui = SHARE / "ui"
+            if ".." in path.parts or not path.is_relative_to(ui) or not path.resolve().is_relative_to(ui.resolve()):
+                raise SystemExit(f"Invalid install record for {path}")
+        check_file(path)
+        if path.exists() and digest(path.read_bytes()) != owned.get(path):
+            raise SystemExit(f"Refusing to overwrite an unrecognized or edited file at {path}")
+    if user_change and USER.read_bytes() != user_change[0]:
+        raise SystemExit(f"{USER} changed during installation. Try again.")
+    if not install and not no_start:
+        run("systemctl", "--user", "disable", "--now", UNIT.name)
+    for path, data in files.items():
+        write(path, data, 0o755 if path == BINARY else 0o644)
+    for path in owned.keys() - files.keys():
+        path.unlink(missing_ok=True)
+    if install:
+        record = {"files": {str(path.relative_to(HOME)): digest(data) for path, data in files.items()},
+                  "shortcuts": add_shortcuts or old.get("shortcuts", False)}
+        write(RECEIPT, json.dumps(record, indent=2).encode(), 0o600)
+    if user_change and user_change[0] != user_change[1]:
+        # Niri watches its included files. Ryoku exposes no reload action for it.
+        write(USER, user_change[1], stat.S_IMODE(USER.stat().st_mode))
+    if not install:
+        RECEIPT.unlink()
+    if not no_start:
+        run("systemctl", "--user", "daemon-reload")
+        if install:
+            run("systemctl", "--user", "enable", UNIT.name)
+            run("systemctl", "--user", "restart", UNIT.name)
+    print("Installed Oni Helper" if install else "Removed Oni Helper. Settings and saved items were kept.")
+
+
+if __name__ == "__main__":
+    action = sys.argv[1] if len(sys.argv) > 1 else ""
+    install = action == "install"
+    if action not in ("install", "uninstall"):
+        raise SystemExit("Run ./install.sh or ./uninstall.sh")
+    parser = argparse.ArgumentParser(prog=f"./{action}.sh", description=f"{action.capitalize()} Oni Helper for the current Ryoku user.")
+    parser.add_argument("--no-start", action="store_true", help="change files without calling systemctl")
+    if install:
+        parser.add_argument("--shortcuts", action="store_true", help="install Niri shortcuts for Right Alt and Super+Shift+O")
+    options = parser.parse_args(sys.argv[2:])
+    try:
+        apply(install, install and options.shortcuts, options.no_start)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(str(exc))

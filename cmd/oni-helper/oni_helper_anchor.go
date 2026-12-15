@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"os/exec"
 	"time"
 
-	wm "ryoku-wm"
+	wm "ryoku/oni/internal/wm"
 )
 
 // Where the helper appears: the selection's rectangle when something can
@@ -47,15 +48,12 @@ func oniSelectionExtents(ctx context.Context, node oniAccessible) *oniTextExtent
 // oniHelperLocatePointer asks the wm seam where the pointer is, where the
 // compositor can tell; the scale is the output's.
 func (d *daemon) oniHelperLocatePointer() (oniHelperAnchor, float64, bool) {
-	if d.wmc == nil {
+	if !d.hasPointer {
 		return oniHelperAnchor{}, 0, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
 	defer cancel()
-	if !d.wmc.CanContext(ctx, wm.CapPointerPosition) {
-		return oniHelperAnchor{}, 0, false
-	}
-	out, err := d.wmc.ActOutputContext(ctx, wm.ActionPointerLocate)
+	out, err := exec.CommandContext(ctx, "ryoku", "wm", "act", "pointer.locate").Output()
 	if err != nil {
 		return oniHelperAnchor{}, 0, false
 	}
@@ -81,11 +79,16 @@ func (d *daemon) oniHelperOutputScale(name string) float64 {
 	return 1
 }
 
-// oniHelperFocusedWindow is the focused window from the state the wm watcher
-// keeps warm; nothing is asked of the compositor.
+// Query on demand so an idle helper does not need a window watcher.
 func (d *daemon) oniHelperFocusedWindow() oniHelperWindow {
+	ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
+	defer cancel()
+	state, err := wm.State(ctx)
+	if err != nil {
+		return oniHelperWindow{}
+	}
 	d.wmMu.Lock()
-	state := wm.Snapshot{FocusedOutput: d.activeMon, Outputs: d.wmOutputs, Windows: d.wmWindows}
+	d.wmOutputs = state.Outputs
 	d.wmMu.Unlock()
 	pid := oniFocusedPID(state)
 	for _, w := range state.Windows {

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	wm "ryoku-wm"
+	wm "ryoku/oni/internal/wm"
 )
 
 type oniFakeAccessible struct {

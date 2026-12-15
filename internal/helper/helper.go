@@ -1,11 +1,6 @@
-// Package helper is onid's side of Oni Helper: the menu of actions, the
-// streamed answers through the Gate, their short follow-up threads, the
-// hand-over into a Ryoni chat and the kept excerpts. The shell daemon
-// gathers the selection and draws the window; this package only answers.
-//
-// The selected text and the page it came from are untrusted: every prompt
-// fences them as data, and what is written to disk is scrubbed of Kura
-// secrets and redacted first.
+// Package helper handles the action menu, streaming answers, follow-up
+// threads and saved excerpts. Selections and their page metadata are fenced
+// as data. Saved items pass through the caller's scrubber and redaction.
 package helper
 
 import (
@@ -37,7 +32,7 @@ type Chats interface {
 	Prompt(args wire.ChatPromptArgs) (wire.ChatPromptResult, error)
 }
 
-// Options are the helper's ties to the rest of onid.
+// Options are the helper's integration points.
 type Options struct {
 	Gate  Gate
 	Chats Chats
@@ -60,7 +55,7 @@ type Options struct {
 	Flush time.Duration
 }
 
-// Service is Oni Helper in onid.
+// Service is one Oni Helper session.
 type Service struct {
 	o      Options
 	ctx    context.Context
@@ -118,7 +113,7 @@ func (s *Service) excerptsPath() string { return filepath.Join(s.o.Dir, "excerpt
 
 // off is the refusal of every op that needs the switch on.
 func off() error {
-	return wire.NewError(wire.CodeUnavailable, "Oni Helper is off. Turn it on in Ryoni.")
+	return wire.NewError(wire.CodeUnavailable, "Oni Helper is off.")
 }
 
 func newID() string {

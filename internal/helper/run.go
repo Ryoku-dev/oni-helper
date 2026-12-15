@@ -24,7 +24,7 @@ const (
 )
 
 // thread is one helper conversation: the first action on a selection and
-// its follow-ups. It lives in memory only and goes with onid.
+// its follow-ups. It lives in memory for this session.
 type thread struct {
 	id      string
 	action  wire.HelperAction
@@ -229,7 +229,7 @@ func (t *thread) next(args wire.HelperRunArgs, images []llm.Image) error {
 		t.messages = t.messages[:len(t.messages)-1]
 	}
 	if len(t.messages) >= 1+2*threadTurns {
-		return wire.NewError(wire.CodeTooLarge, "This thread is long. Continue it in Ryoni.")
+		return wire.NewError(wire.CodeTooLarge, "This thread is long. Start a new question.")
 	}
 	// a follow-up after a failed answer replaces the unanswered question
 	if t.messages[len(t.messages)-1].Role == llm.RoleUser && len(t.messages) > 2 {

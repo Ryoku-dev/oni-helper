@@ -278,7 +278,7 @@ func (s *Speaker) Speak(a wire.HelperSpeakArgs, watch func(wire.HelperSpeakEvent
 	}
 	engine := s.engines[voice.Engine]
 	if voice.Engine == wire.HelperEnginePiper && !s.engineReady(wire.HelperEnginePiper) {
-		return "", nil, wire.NewError(wire.CodeUnavailable, "Piper is not installed, so Oni cannot read with a Piper voice. Install the piper-tts-bin package, or pick a cloud voice.")
+		return "", nil, wire.NewError(wire.CodeUnavailable, "Piper is not installed, so Oni cannot read with a Piper voice. Install piper-tts and a voice.")
 	}
 	if !s.player.Ready() {
 		return "", nil, wire.NewError(wire.CodeUnavailable, "Oni found no program to play sound with: it needs pw-play from PipeWire, paplay or aplay.")

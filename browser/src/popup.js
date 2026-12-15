@@ -39,12 +39,12 @@ Promise.all([
     return;
   }
   if (!s.enabled) {
-    state.textContent = "Oni Helper is off. Turn it on in Ryoni.";
+    state.textContent = "Oni Helper is off. Start the desktop helper to use it.";
     return;
   }
   const off = host && (s.disabledSites || []).some((d) => host === d || host.endsWith("." + d));
   if (!host) state.textContent = "Oni Helper does not run on this page.";
-  else if (off) state.textContent = "Oni Helper is off on " + host + ". Turn it back on in Ryoni.";
+  else if (off) state.textContent = "Oni Helper is off on " + host + ".";
   else {
     state.textContent = "Oni Helper is on.";
     offButton.textContent = "Turn off Oni Helper on " + host;

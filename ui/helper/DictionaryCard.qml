@@ -79,6 +79,7 @@ Bubble {
                 }
                 Text {
                     id: ph
+                    textFormat: Text.PlainText
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.verticalCenterOffset: Math.round(2 * root.s)
                     text: root.entry.phonetic

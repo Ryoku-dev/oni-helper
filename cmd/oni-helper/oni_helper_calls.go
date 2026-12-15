@@ -109,7 +109,6 @@ func (h *oniHelper) registerCalls(d *daemon) {
 		}
 		return none(h.setPage(a.Index))
 	})
-	call("continue", "helper-run", func(json.RawMessage) (any, error) { return h.handOver() })
 	call("keep", "helper-run", func(raw json.RawMessage) (any, error) {
 		var a struct {
 			Text string `json:"text"`
@@ -219,16 +218,6 @@ func (h *oniHelper) registerCalls(d *daemon) {
 		}
 		return none(h.disable(a.Scope))
 	})
-	call("fix", "helper-quick", func(raw json.RawMessage) (any, error) {
-		var a struct {
-			Action string `json:"action"`
-		}
-		if err := decode(raw, &a); err != nil {
-			return nil, err
-		}
-		return none(h.fix(a.Action))
-	})
-	call("settings", "helper-quick", func(json.RawMessage) (any, error) { return none(h.openPage("helper")) })
 	call("refresh", "helper-run", func(json.RawMessage) (any, error) {
 		epoch, err := h.access()
 		if err == nil {

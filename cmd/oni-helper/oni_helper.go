@@ -17,8 +17,8 @@ import (
 // oni.on && oni.helper.on; while it is off nothing here runs or waits.
 
 var (
-	errOniHelperOff       = errors.New("Turn on Oni Helper in Ryoni")
-	errOniHelperAppOff    = errors.New("Oni Helper is off in this app. Turn it on again in Ryoni, Oni Helper")
+	errOniHelperOff       = errors.New("Run oni-helper enable to turn on Oni Helper")
+	errOniHelperAppOff    = errors.New("Oni Helper is off in this app. Check your Oni Helper settings")
 	errOniHelperNoAnswer  = errors.New("There is no answer to use yet")
 	errOniHelperNoText    = errors.New("Select some text or type a question")
 	errOniHelperNoRegion  = errors.New("Could not place the picture")
@@ -131,16 +131,16 @@ type oniHelperFrame struct {
 	Thread    string             `json:"thread"`
 	Page      int                `json:"page"`
 	Pages     []oniHelperPage    `json:"pages"`
-	Approval  json.RawMessage    `json:"approval"`
-	Actions   json.RawMessage    `json:"actions"`
-	Models    json.RawMessage    `json:"models"`
-	Model     string             `json:"model"`
-	Pins      oniHelperPins      `json:"pins"`
-	Languages []string           `json:"languages"`
-	Status    oniHelperStatus    `json:"status"`
-	Speak     oniHelperSpeak     `json:"speak"`
-	Undo      bool               `json:"undo"`
-	Notice    string             `json:"notice"`
+
+	Actions   json.RawMessage `json:"actions"`
+	Models    json.RawMessage `json:"models"`
+	Model     string          `json:"model"`
+	Pins      oniHelperPins   `json:"pins"`
+	Languages []string        `json:"languages"`
+	Status    oniHelperStatus `json:"status"`
+	Speak     oniHelperSpeak  `json:"speak"`
+	Undo      bool            `json:"undo"`
+	Notice    string          `json:"notice"`
 	// NoticeSeq bumps with every notice, so the same text shows again.
 	NoticeSeq uint64 `json:"noticeSeq"`
 }
@@ -221,13 +221,12 @@ type oniHelper struct {
 	copied    string
 	pending   *oniHelperBrowserSelection // waits for the pointer before it can be placed
 
-	runGen    uint64
-	runStop   context.CancelFunc
-	runStart  time.Time
-	runPage   int
-	approvals map[string]bool // ids an approval event named for the running page
-	claimed   string
-	first     oniHelperRunArgs // the thread's first run, which an edited first question runs again
+	runGen  uint64
+	runStop context.CancelFunc
+
+	runPage int
+
+	first oniHelperRunArgs // the thread's first run, which an edited first question runs again
 
 	speakGen  uint64
 	speakStop context.CancelFunc
@@ -238,19 +237,18 @@ type oniHelper struct {
 	refresh time.Time
 
 	// seams, replaced in tests
-	now           func() time.Time
-	locate        func() (oniHelperAnchor, float64, bool)
-	scaleOf       func(output string) float64
-	focused       func() oniHelperWindow
-	readContext   func() (oniContext, error)
-	readText      func(primary bool) (string, error)
-	replace       func(*oniReplaceTarget, string) error
-	copyText      func(string) error
-	peerAllowed   func(pid int) bool
-	hostOwns      func(hostPID, windowPID int) bool
-	openRyoni     func(args ...string) error
+	now         func() time.Time
+	locate      func() (oniHelperAnchor, float64, bool)
+	scaleOf     func(output string) float64
+	focused     func() oniHelperWindow
+	readContext func() (oniContext, error)
+	readText    func(primary bool) (string, error)
+	replace     func(*oniReplaceTarget, string) error
+	copyText    func(string) error
+	peerAllowed func(pid int) bool
+	hostOwns    func(hostPID, windowPID int) bool
+
 	captureScreen func(output string) (string, error)
-	approvalsRef  func() // republishes the approval board after a claim changes
 }
 
 // oniHelperWindow is the focused window as the wm seam reports it.
@@ -272,23 +270,10 @@ func (d *daemon) startOniHelper() {
 	h.mu.Lock()
 	h.d = d
 	h.defaultsLocked()
-	h.topic = d.registerDeltaTopic("oni_helper")
-	h.outbound = d.registerEventTopic("oni_helper_browser")
+	h.topic = newTopic(false)
+	h.outbound = newTopic(true)
 	h.publishLocked()
 	h.mu.Unlock()
-	if d.oni != nil {
-		d.oni.mu.Lock()
-		board := d.oni.board
-		d.oni.mu.Unlock()
-		if board != nil {
-			board.mu.Lock()
-			board.helper = h
-			board.mu.Unlock()
-			h.mu.Lock()
-			h.approvalsRef = board.refresh
-			h.mu.Unlock()
-		}
-	}
 	h.registerCalls(d)
 }
 
@@ -332,9 +317,6 @@ func (h *oniHelper) defaultsLocked() {
 	if h.hostOwns == nil {
 		h.hostOwns = oniHelperHostOwns
 	}
-	if h.openRyoni == nil {
-		h.openRyoni = oniHelperOpenRyoni
-	}
 	if h.captureScreen == nil {
 		h.captureScreen = oniCaptureScreen
 	}
@@ -360,7 +342,7 @@ func (h *oniHelper) publishLocked() {
 	h.topic.publish(body)
 }
 
-// configure follows the settings frame. It runs under the settings store's
+// configure follows the app settings. It runs under the settings store's
 // lock, so it must never call back into the store.
 func (h *oniHelper) configure(oniOn bool, raw json.RawMessage) {
 	var s oniHelperSettings
@@ -400,7 +382,7 @@ func (h *oniHelper) configure(oniOn bool, raw json.RawMessage) {
 			stopSpeak()
 		}
 		if was {
-			h.refreshApprovals()
+
 		}
 		return
 	}
@@ -462,8 +444,7 @@ func (h *oniHelper) clearLocked() {
 	h.copied = ""
 	h.pending = nil
 	h.undo = nil
-	h.approvals = nil
-	h.claimed = ""
+
 	h.first = oniHelperRunArgs{}
 	h.frame.Surface = "none"
 	h.frame.Keyboard = false
@@ -472,7 +453,7 @@ func (h *oniHelper) clearLocked() {
 	h.frame.Thread = ""
 	h.frame.Page = 0
 	h.frame.Pages = nil
-	h.frame.Approval = nil
+
 	h.frame.Undo = false
 	h.frame.Notice = ""
 	h.frame.Speak = oniHelperSpeak{State: "idle", Speed: h.frame.Speak.Speed, Voice: h.frame.Speak.Voice}
@@ -491,15 +472,6 @@ func (h *oniHelper) access() (uint64, error) {
 
 func (h *oniHelper) current(epoch uint64) bool {
 	return h.on && h.epoch == epoch
-}
-
-func (h *oniHelper) refreshApprovals() {
-	h.mu.Lock()
-	ref := h.approvalsRef
-	h.mu.Unlock()
-	if ref != nil {
-		ref()
-	}
 }
 
 // tap counts one right Alt tap. The third one, each at most oniHelperTapGap
@@ -620,7 +592,7 @@ func (h *oniHelper) present(epoch uint64, sel oniHelperSelection, target *oniRep
 	if stopSpeak != nil {
 		stopSpeak()
 	}
-	h.refreshApprovals()
+
 	h.background(func() { h.refreshMenu(epoch) })
 	return nil
 }
@@ -720,7 +692,7 @@ func (h *oniHelper) dismiss() {
 	if stopSpeak != nil {
 		stopSpeak()
 	}
-	h.refreshApprovals()
+
 }
 
 // browserSourceLocked is the browser selection the shown surface works on.

@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -14,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"ryoku/oni/internal/gate"
-	"ryoku/oni/internal/gate/catalog"
 	"ryoku/oni/internal/settings"
 	"ryoku/oni/wire"
 )
@@ -88,29 +86,15 @@ func (u *upstream) count() int {
 	return len(u.bodies)
 }
 
-// openGate opens a real Gate whose only provider is the scripted one, or
-// none when u is nil.
+// openGate connects only to the test server.
 func openGate(t *testing.T, u *upstream) *gate.Gate {
 	t.Helper()
-	root := t.TempDir()
-	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
-	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
-	cfg := map[string]any{"localServers": []any{}}
+	var options gate.Options
 	if u != nil {
-		cfg["custom"] = []catalog.Provider{{ID: "script", Name: "Script", Tier: catalog.TierFree, Protocol: "chat", BaseURL: u.srv.URL, Auth: catalog.AuthNone, AllowPrivate: true,
-			Models: []catalog.Model{{ID: "m1", Name: "M1", Context: 100000}}}}
+		options = gate.Options{Model: "m1", BaseURL: u.srv.URL}
 	}
-	path := filepath.Join(root, "gate", "gate.json")
-	if err := settings.WriteFile(path, cfg); err != nil {
-		t.Fatal(err)
-	}
-	g, err := gate.Open(gate.Options{ConfigPath: path, LedgerPath: filepath.Join(root, "gate", "ledger.db"), SavedDir: filepath.Join(root, "gate", "saved")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { g.Close() })
-	g.SetSwitch(true, 0)
+	g := gate.Open(options)
+	t.Cleanup(g.Close)
 	return g
 }
 
@@ -162,7 +146,7 @@ type fixture struct {
 
 func newService(t *testing.T, g Gate, chats Chats) fixture {
 	t.Helper()
-	set := &settings.Helper{On: true, ModelQuick: "script/m1", ModelAsk: "script/m1", Languages: []string{}}
+	set := &settings.Helper{On: true, ModelQuick: "m1", ModelAsk: "m1", Languages: []string{}}
 	var mu sync.Mutex
 	ev := newEvents()
 	s := New(Options{
@@ -246,7 +230,7 @@ func TestRunStreamsThroughTheGate(t *testing.T) {
 	}
 	got := f.ev.until(t, res.Run)
 	<-done
-	if got[0].Kind != wire.HelperEventStart || got[0].Thread != res.Thread || got[0].Model != "script/m1" {
+	if got[0].Kind != wire.HelperEventStart || got[0].Thread != res.Thread || got[0].Model != "m1" {
 		t.Fatalf("first event %+v", got[0])
 	}
 	var text strings.Builder
@@ -260,7 +244,7 @@ func TestRunStreamsThroughTheGate(t *testing.T) {
 	if end.Kind != wire.HelperEventDone || end.Text != "Bonjour le monde" || text.String() != end.Text {
 		t.Fatalf("deltas %q, end %+v", text.String(), end)
 	}
-	if end.Provider != "script" || end.Model != "m1" || end.Tokens != 8 {
+	if end.Provider != "127.0.0.1" || end.Model != "m1" || end.Tokens != 8 {
 		t.Fatalf("done does not say who answered: %+v", end)
 	}
 	wmu.Lock()
@@ -278,7 +262,7 @@ func TestRunStreamsThroughTheGate(t *testing.T) {
 	}
 }
 
-func TestAutoAsksTheGateForTheActionsRoute(t *testing.T) {
+func TestAutoUsesTheConfiguredModel(t *testing.T) {
 	u := newUpstream(t, "ok")
 	g := openGate(t, u)
 	f := newService(t, g, nil)
@@ -291,8 +275,8 @@ func TestAutoAsksTheGateForTheActionsRoute(t *testing.T) {
 	if got[0].Model != "Auto" || got[len(got)-1].Kind != wire.HelperEventDone {
 		t.Fatalf("Auto run: %+v", got)
 	}
-	if gate.AutoModel(wire.HelperClassLight) != "oni/fast" || gate.AutoModel(wire.HelperClassStrong) != "oni/smart" || gate.AutoModel(wire.HelperClassStandard) != "oni/auto" {
-		t.Fatal("the classes do not map to the routes")
+	if got[len(got)-1].Model != "m1" {
+		t.Fatal("Auto did not use the configured model")
 	}
 }
 
@@ -746,8 +730,8 @@ func TestEditReplacesTheLastQuestion(t *testing.T) {
 	if len(body.Messages) != 4 || strings.Join(said, "|") != "How come?" {
 		t.Fatalf("the edit did not replace the question: %+v", body.Messages)
 	}
-	// with the Gate off the edit is refused and the thread is unchanged
-	g.SetSwitch(false, 0)
+	// with the helper off the edit is refused and the thread is unchanged
+	f.change(func(h *settings.Helper) { h.On = false })
 	if _, _, err := f.s.Run(wire.HelperRunArgs{Thread: thread, Prompt: "Other", Edit: true}, nil); wire.CodeOf(err) != wire.CodeUnavailable {
 		t.Fatalf("a refused edit: %v", err)
 	}

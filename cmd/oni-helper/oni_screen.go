@@ -13,7 +13,7 @@ import (
 	"os/exec"
 	"time"
 
-	wm "ryoku-wm"
+	wm "ryoku/oni/internal/wm"
 )
 
 const oniScreenCaptureLimit = 32 << 20
@@ -68,9 +68,7 @@ func oniCaptureScreen(output string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	client := wm.Open()
-	defer client.Close()
-	state, err := client.StateContext(ctx)
+	state, err := wm.State(ctx)
 	if err != nil {
 		return "", unavailable
 	}

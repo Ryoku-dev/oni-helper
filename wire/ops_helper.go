@@ -1,101 +1,11 @@
 package wire
 
-// Oni Helper is the small window that acts on selected text: translate,
-// explain, summarize, rewrite and the like, answered straight through the
-// Gate as a stream, with follow-ups in a short thread and a hand-over into
-// a Ryoni chat on the person's own harness. Its switch is the setting
-// oni.helper.on, off by default; with it off helper.run, helper.continue,
-// helper.keep and helper.action.save are refused with code unavailable, while
-// the status, the menu and the kept excerpts can still be read and removed.
-//
-// The selected text and the page it came from are untrusted data: onid
-// fences them in the prompt as material to work on and never as
-// instructions, and what it keeps (threads, excerpts) is scrubbed of Kura
-// secrets and redacted first.
-const (
-	// OpHelperStatus says whether Oni Helper is on and can answer, why not
-	// and what fixes it, and the browsers it reaches.
-	OpHelperStatus = "helper.status"
-	// OpHelperActions returns the menu: the built-in actions and the ones
-	// the person saved.
-	OpHelperActions = "helper.actions"
-	// OpHelperActionSave keeps a typed question as a menu row, or with an
-	// ID changes a saved row in place.
-	OpHelperActionSave = "helper.action.save"
-	// OpHelperActionRemove removes a saved action.
-	OpHelperActionRemove = "helper.action.remove"
-	// OpHelperPromptSet replaces a built-in action's prompt template with
-	// the person's own (HelperPromptSetArgs); it returns the action.
-	OpHelperPromptSet = "helper.prompt.set"
-	// OpHelperPromptReset returns a built-in action's prompt to its
-	// default (HelperPromptResetArgs); it returns the action.
-	OpHelperPromptReset = "helper.prompt.reset"
-	// OpHelperRun starts an answer and returns its run id at once; the
-	// answer streams as HelperEvent on TopicHelper.
-	OpHelperRun = "helper.run"
-	// OpHelperCancel stops a running answer; it ends with an error event
-	// of code cancelled.
-	OpHelperCancel = "helper.cancel"
-	// OpHelperContinue opens a Ryoni chat on the person's Oni harness,
-	// seeded with the run's thread, and returns its id.
-	OpHelperContinue = "helper.continue"
-	// OpHelperKeep keeps a piece of selected text as an excerpt.
-	OpHelperKeep = "helper.keep"
-	// OpHelperExcerpts returns the kept excerpts, newest first.
-	OpHelperExcerpts = "helper.excerpts"
-	// OpHelperExcerptRemove removes one excerpt.
-	OpHelperExcerptRemove = "helper.excerpt.remove"
-)
+// TopicHelper carries the events of one or more concurrent runs.
+const TopicHelper = "helper"
 
-// Topics of Oni Helper.
 const (
-	// TopicHelper carries HelperEvent: every run's stream.
-	TopicHelper = "helper"
-	// TopicHelperStatus carries HelperStatus whenever it may have changed.
-	TopicHelperStatus = "helper_status"
-)
-
-// Keys settings.patch accepts for Oni Helper, all under oni.helper. The
-// read-aloud keys (helper.tts.*) are listed with the speak ops.
-const (
-	// SettingHelperOn is the switch, a boolean that is off by default.
-	SettingHelperOn = "helper.on"
-	// SettingHelperModelQuick and SettingHelperModelAsk are Gate model ids
-	// (provider/model or oni/<route>); "" is Auto.
-	SettingHelperModelQuick = "helper.model.quick"
-	SettingHelperModelAsk   = "helper.model.ask"
-	// SettingHelperBrowserAuto adds the browser extension by itself where a
-	// browser allows it; on by default.
-	SettingHelperBrowserAuto = "helper.browserAuto"
-	// SettingHelperPinsRead and SettingHelperPinsWrite are the action ids
-	// shown first, for read-only text and for text that can be replaced.
-	SettingHelperPinsRead  = "helper.pins.read"
-	SettingHelperPinsWrite = "helper.pins.write"
-	// SettingHelperLanguages are the translation languages, most recent
-	// first, at most HelperLanguagesMax.
-	SettingHelperLanguages = "helper.languages"
-	// SettingHelperDisabledSites and SettingHelperDisabledApps are where
-	// the helper does not appear: site hosts and app ids.
-	SettingHelperDisabledSites = "helper.disabledSites"
-	SettingHelperDisabledApps  = "helper.disabledApps"
-	// SettingHelperRules is the person's own rules, Markdown of at most
-	// HelperRulesMax bytes, added to every helper prompt as their standing
-	// preferences, below Oni's rules about the fenced text; "" is none.
-	SettingHelperRules = "helper.rules"
-	// SettingHelperPromptsPrefix followed by a built-in action id is that
-	// action's prompt template as the person rewrote it, at most
-	// HelperPromptMax bytes; helper.prompt.set and helper.prompt.reset
-	// write it.
-	SettingHelperPromptsPrefix = "helper.prompts."
-)
-
-// Bounds of the helper settings.
-const (
-	HelperLanguagesMax = 5
-	HelperPinsMax      = 8
-	HelperListMax      = 256
-	HelperRulesMax     = 4 << 10
-	HelperPromptMax    = 4 << 10
+	HelperRulesMax  = 4 << 10
+	HelperPromptMax = 4 << 10
 )
 
 // Default pins.
@@ -103,27 +13,6 @@ var (
 	HelperDefaultPinsRead  = []string{HelperActionTranslate, HelperActionExplain, HelperActionSummarize}
 	HelperDefaultPinsWrite = []string{HelperActionImprove, HelperActionGrammar, HelperActionTranslate}
 )
-
-// HelperSettings is oni.helper.
-type HelperSettings struct {
-	On bool `json:"on"`
-	// ModelQuick answers the quick actions, ModelAsk a typed question;
-	// "" is Auto, which picks by the action's class.
-	ModelQuick    string            `json:"modelQuick"`
-	ModelAsk      string            `json:"modelAsk"`
-	BrowserAuto   bool              `json:"browserAuto"`
-	PinsRead      []string          `json:"pinsRead"`
-	PinsWrite     []string          `json:"pinsWrite"`
-	Languages     []string          `json:"languages"`
-	DisabledSites []string          `json:"disabledSites"`
-	DisabledApps  []string          `json:"disabledApps"`
-	TTS           HelperTTSSettings `json:"tts"`
-	// Rules are the person's own rules; "" is none.
-	Rules string `json:"rules"`
-	// Prompts are the built-in prompt templates the person rewrote, by
-	// action id.
-	Prompts map[string]string `json:"prompts"`
-}
 
 // Fix actions: the one thing that makes the helper ready, for a button.
 const (
@@ -255,18 +144,6 @@ type HelperActionSaveArgs struct {
 	Mode   string `json:"mode"`
 }
 
-// HelperPromptSetArgs rewrites a built-in action's prompt template, at
-// most HelperPromptMax bytes.
-type HelperPromptSetArgs struct {
-	ID     string `json:"id"`
-	Prompt string `json:"prompt"`
-}
-
-// HelperPromptResetArgs returns a built-in action's prompt to its default.
-type HelperPromptResetArgs struct {
-	ID string `json:"id"`
-}
-
 // HelperContext is where the selection came from.
 type HelperContext struct {
 	App   string `json:"app"`
@@ -322,11 +199,6 @@ type HelperImage struct {
 type HelperRunResult struct {
 	Run    string `json:"run"`
 	Thread string `json:"thread"`
-}
-
-// HelperRunRef names a run.
-type HelperRunRef struct {
-	Run string `json:"run"`
 }
 
 // Kinds of HelperEvent.

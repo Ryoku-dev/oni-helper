@@ -29,20 +29,20 @@ func (s *Service) Status(ctx context.Context) wire.HelperStatus {
 // it and the fix's id; all empty when it can.
 func (s *Service) blocked(set settings.Helper, model string) (why, fix, action string) {
 	if !set.On {
-		return "Oni Helper is off.", "Turn it on in Ryoni.", wire.HelperFixHelper
+		return "Oni Helper is off.", "Enable Oni Helper.", wire.HelperFixHelper
 	}
 	gs := s.o.Gate.Status()
 	if !gs.On {
-		return "The Gate is off, and Oni Helper answers through it.", "Turn on the Gate in Ryoni.", wire.HelperFixGate
+		return "The model server is off.", "Start the model server.", wire.HelperFixGate
 	}
 	problem := s.o.Gate.Usable(model)
 	switch {
 	case problem == "":
 		return "", "", ""
 	case model != "":
-		return problem, "Choose another model for Oni Helper in Ryoni.", wire.HelperFixModel
+		return problem, "Choose the configured model.", wire.HelperFixModel
 	case gs.KuraLocked:
 		return "Kura is locked, so the Gate cannot use the providers that need a key.", "Unlock Kura.", wire.HelperFixKuraUnlock
 	}
-	return "The Gate has no model it can use.", "Add a provider to the Gate in Ryoni.", wire.HelperFixProvider
+	return problem, "Check your Oni Helper model settings.", wire.HelperFixProvider
 }

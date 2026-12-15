@@ -5,9 +5,7 @@ import Lithic
 import Ryoku.Ui.Singletons
 import "look"
 
-// What × offers: hide this once, turn the helper off where you are, or
-// everywhere. Each is final on Enter or a click; Settings › Oni Helper lists
-// the off sites and apps, with Undo there.
+// What × offers: hide this once, turn off in this app or site, or turn off everywhere.
 Bubble {
     id: root
     property string site: ""
@@ -21,7 +19,7 @@ Bubble {
             out.push({ key: "site", glyph: "public_off", text: I18n.tr("Off on %1").arg(root.site), note: I18n.tr("This site only") });
         if (root.app !== "")
             out.push({ key: "app", glyph: "web_asset_off", text: I18n.tr("Off in %1").arg(root.app), note: I18n.tr("Every page and window of this app") });
-        out.push({ key: "everywhere", glyph: "block", text: I18n.tr("Off everywhere"), note: I18n.tr("Turn on again in Settings › Oni Helper") });
+        out.push({ key: "everywhere", glyph: "block", text: I18n.tr("Off everywhere"), note: I18n.tr("Turn on with oni-helper enable") });
         return out;
     }
     width: Math.round(300 * root.s)

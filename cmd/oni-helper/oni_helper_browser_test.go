@@ -11,7 +11,7 @@ import (
 
 func oniHelperBrowser(t *testing.T, d *daemon, peer int, args string) (any, error) {
 	t.Helper()
-	return d.peerCallHandler("oni.helper.browser")(peer, json.RawMessage(args))
+	return d.browserCall(peer, json.RawMessage(args))
 }
 
 // oniHelperOutbound collects what the daemon sends to browser tabs.
@@ -60,7 +60,7 @@ func TestOniHelperBrowserCallerChecks(t *testing.T) {
 	if !oniHelperPeerIsShell(os.Getpid()) || oniHelperPeerIsShell(1) {
 		t.Fatal("executable identity check")
 	}
-	if _, err := d.callHandler("oni.helper.browser")(json.RawMessage(`{"host":"firefox-77",` + msg + `}`)); err == nil {
+	if _, err := d.calls["oni.helper.browser"](json.RawMessage(`{"host":"firefox-77",` + msg + `}`)); err == nil {
 		t.Fatal("browser call served without a kernel-checked caller")
 	}
 }
@@ -223,62 +223,5 @@ func TestOniHelperBrowserReadOnlyCannotReplace(t *testing.T) {
 	}
 	if _, err := oniHelperCall(t, d, "replace", `{"text":"x"}`); !errors.Is(err, errOniReplaceUnavailable) {
 		t.Fatalf("replace into page text: %v", err)
-	}
-}
-
-func TestOniHelperShowsItsApprovalOnly(t *testing.T) {
-	fake := newOniHelperFake(t)
-	d, h := newOniHelperTest(t, true)
-	board := d.oni.board
-	h.readContext = func() (oniContext, error) { return oniContext{Text: "text", Source: "selection"}, nil }
-	if err := h.open(); err != nil {
-		t.Fatal(err)
-	}
-	approvalFrame := func() (pending int, helper []string) {
-		board.topic.mu.Lock()
-		body := append([]byte(nil), board.topic.last...)
-		board.topic.mu.Unlock()
-		var frame struct {
-			Pending []json.RawMessage `json:"pending"`
-			Helper  []string          `json:"helper"`
-		}
-		if err := json.Unmarshal(body, &frame); err != nil {
-			t.Fatalf("%s: %v", body, err)
-		}
-		return len(frame.Pending), frame.Helper
-	}
-	add := func(id string) {
-		request := oniApprovalRequest{ID: id, Kind: oniKindTool, Title: "Run a command", Subject: "ls", Options: []string{"once", "deny"},
-			Expires: time.Now().Add(time.Minute).Unix()}
-		raw, _ := json.Marshal(request)
-		board.add(nil, request, raw)
-	}
-	// Raised before the helper's run: the pop-up shows it.
-	add("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-	if _, helper := approvalFrame(); len(helper) != 0 {
-		t.Fatalf("claimed with no run: %v", helper)
-	}
-	fake.mode(t, "approval")
-	time.Sleep(10 * time.Millisecond)
-	if _, err := oniHelperCall(t, d, "run", `{"action":"explain"}`); err != nil {
-		t.Fatal(err)
-	}
-	// The run names its approval; it is on the board already.
-	add("0123456789abcdef0123456789abcdef")
-	f := oniHelperWaitFrame(t, h, "approval in the window", func(f oniHelperFrame) bool { return len(f.Approval) > 0 })
-	if !strings.Contains(string(f.Approval), "0123456789abcdef0123456789abcdef") {
-		t.Fatalf("helper approval %s", f.Approval)
-	}
-	if pending, helper := approvalFrame(); pending != 2 || len(helper) != 1 || helper[0] != "0123456789abcdef0123456789abcdef" {
-		t.Fatalf("board: %d pending, helper %v", pending, helper)
-	}
-	if _, err := oniHelperCall(t, d, "cancel", `{}`); err != nil {
-		t.Fatal(err)
-	}
-	if f := oniHelperTopicFrame(t, h); len(f.Approval) != 0 && string(f.Approval) != "null" {
-		t.Fatalf("approval kept after the run stopped: %s", f.Approval)
-	}
-	if _, helper := approvalFrame(); len(helper) != 0 {
-		t.Fatalf("pop-up still skips after the run stopped: %v", helper)
 	}
 }

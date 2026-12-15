@@ -1,0 +1,12 @@
+[Unit]
+Description=Oni Helper selection assistant
+PartOf=graphical-session.target
+
+[Service]
+EnvironmentFile=-%h/.config/oni-helper/model.env
+ExecStart=%h/.local/bin/oni-helper serve
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=ryoku-session.target

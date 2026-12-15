@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/godbus/dbus/v5"
-	wm "ryoku-wm"
+	wm "ryoku/oni/internal/wm"
 )
 
 var errOniProtectedField = errors.New("Oni cannot read a protected field")
@@ -329,9 +329,7 @@ func oniEnsureAccessibility(get func() (bool, error), set func(bool) error) erro
 func oniFocusedContext() (oniContext, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	client := wm.Open()
-	defer client.Close()
-	state, err := client.StateContext(ctx)
+	state, err := wm.State(ctx)
 	if err != nil {
 		return oniContext{}, errOniContextUnavailable
 	}

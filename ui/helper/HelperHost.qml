@@ -6,7 +6,6 @@ import Quickshell.Wayland
 import Lithic
 import Ryoku.Ui.Singletons
 import "look"
-import "../approval/state"
 import "placement.js" as Placement
 import "languages.js" as Languages
 import "thread.js" as Thread
@@ -76,7 +75,7 @@ PanelWindow {
     property int expectPage: -1              // the page a run just asked for, until the frame shows it
     property string pendingTitle: ""
     property string draftKey: ""
-    property var context: ({ screen: false, region: false, copied: false, picture: false })
+    property var context: ({ screen: false, copied: false })
 
     readonly property var sel: win.helper ? win.helper.selection : ({})
     readonly property string selText: String(win.sel.text || "")
@@ -95,7 +94,7 @@ PanelWindow {
         return null;
     }
     function optionOf(a, o) { return !!(a && a.options && a.options.indexOf(o) >= 0); }
-    // onid names an action's icon by what it does; the glyph is the design's
+    // The engine names an action's icon by what it does; the glyph is the design's
     // (a name the symbol font does not know would draw as its letters)
     readonly property var glyphs: ({
         translate: "translate", explain: "lightbulb", summarize: "summarize", answer: "help",
@@ -141,7 +140,7 @@ PanelWindow {
             else reading.push(row(a));
         }
         writing.push({ key: "@copy", glyph: "content_copy", text: I18n.tr("Copy"), pinnable: false });
-        writing.push({ key: "@keep", glyph: "bookmark_add", text: I18n.tr("Keep in Ryoni"), pinnable: false });
+        writing.push({ key: "@keep", glyph: "bookmark_add", text: I18n.tr("Keep excerpt"), pinnable: false });
         let out = top;
         if (reading.length) out = out.concat([{ key: "-" }], reading);
         out = out.concat([{ key: "-" }], writing);
@@ -154,7 +153,6 @@ PanelWindow {
     readonly property var shown: win.pending ? null : (win.helper ? win.helper.page : null)
     readonly property string phase: win.pending ? "writing" : win.turns.length ? String(win.turns[win.turns.length - 1].state || "writing") : "done"
     readonly property bool writing: win.phase === "writing"
-    readonly property bool approvalUp: win.helper !== null && win.helper.approval !== null
     // what a call just asked for, shown at once until the frame has it:
     // { kind: run | follow | edit | regen, prompt, title }
     property var pendingTurn: null
@@ -472,7 +470,7 @@ PanelWindow {
                 if (win.ring) { pill.cursor = "mark"; win.takeKeys(); stage.forceActiveFocus(); }
             } else if (want === "composer") {
                 win.closeMenu();
-                win.context = { screen: false, region: false, copied: false, picture: h.imagePath !== "" };
+                win.context = { screen: false, copied: false };
                 win.fromGesture = !win.hasSel;
                 win.origin = win.hasSel ? "pill" : "gesture";
                 win.pillUp = false;
@@ -503,10 +501,6 @@ PanelWindow {
         target: win.helper
         function onFrameChanged() { win.sync(); }
         function onSaidSeqChanged() { win.note(win.helper.said, win.helper.saidUndo); }
-        function onHeard(target, text) {
-            if (target === "composer" && win.view === "composer" && stageLoader.item) stageLoader.item.text = text;
-            if (target === "follow" && win.view === "window" && stageLoader.item) stageLoader.item.follow.text = text;
-        }
     }
     Component.onCompleted: {
         win.seenSeq = win.helper.doneSeq;
@@ -522,8 +516,6 @@ PanelWindow {
         if (!args.title && a && a.title) args.title = String(a.title);
         if (win.optionOf(a, "language") && !args.language) args.language = win.language;
         if (win.optionOf(a, "tone") && !args.tone) args.tone = win.helper.tone;
-        const picture = win.helper.imagePath !== "" && win.context.picture ? win.helper.imagePath : "";
-        if (picture !== "") args.image = picture;
         const dict = id === "translate" && Languages.isWord(win.selText) && !args.prompt;
         win.pendingTurn = { kind: "run", prompt: args.prompt || "", title: args.prompt || args.title || id };
         win.expectPage = 1e9;
@@ -533,13 +525,10 @@ PanelWindow {
                 win.settlePending();
             } else {
                 win.expectPage = -1;
-                if (picture !== "") win.helper.discard(picture);
                 win.note(String(error || I18n.tr("Oni could not start the answer.")), false);
                 win.fold(win.pillUp ? "pill" : "");
             }
         });
-        // the daemon reads the picture once and deletes it: the next composer starts clean
-        if (picture !== "") win.helper.imagePath = "";
         if (dict) win.openDict(from);
         else win.openWindow(from, args.prompt ? args.prompt : (a ? a.title : id));
     }
@@ -673,29 +662,18 @@ PanelWindow {
         win.run("ask", win.stageTo, args);
     }
     function toggleContext(key) {
-        if (key === "region") {
-            // a region is cut with the screenshot tool, which hands the picture
-            // back with its place; the helper's surfaces go first so none of
-            // them is in the frozen frame
-            win.closeAll();
-            Quickshell.execDetached(["sh", "-c", "sleep 0.4; exec ryoku-cmd-ryoshot --oni"]);
-            return;
-        }
         const next = Object.assign({}, win.context);
         next[key] = !next[key];
         win.context = next;
     }
     readonly property var contextChips: {
         if (win.hasSel) return [];
-        const out = [{ key: "screen", glyph: "desktop_windows", text: I18n.tr("Screen"), on: win.context.screen },
-                     { key: "region", glyph: "screenshot_region", text: I18n.tr("A region"), on: false }];
+        const out = [{ key: "screen", glyph: "desktop_windows", text: I18n.tr("Screen"), on: win.context.screen }];
         const copied = win.helper ? String(win.helper.frame.copied || "") : "";
         if (copied !== "") {
             const short = copied.replace(/\s+/g, " ").trim();
             out.push({ key: "copied", glyph: "content_paste", text: I18n.tr("Copied: “%1”").arg(short.length > 24 ? short.slice(0, 23) + "…" : short), on: win.context.copied });
         }
-        if (win.helper && win.helper.imagePath !== "")
-            out.push({ key: "picture", glyph: "image", text: I18n.tr("The picture"), on: win.context.picture });
         return out;
     }
 
@@ -747,7 +725,7 @@ PanelWindow {
                 win.closeAll();
             }
         } else if (win.view === "window" || win.view === "dict") {
-            if (win.approvalUp || win.pinned) return;
+            if (win.pinned) return;
             if (win.writing && win.view === "window") win.shrink();
             else win.closeAll();
         }
@@ -804,7 +782,7 @@ PanelWindow {
                 win.closeMenu();
                 win.origin = "pill";
                 win.fromGesture = false;
-                win.context = { screen: false, region: false, copied: false, picture: false };
+                win.context = { screen: false, copied: false };
                 win.unfold("composer", win.pillRect);
                 win.takeKeys();
             }
@@ -983,11 +961,11 @@ PanelWindow {
             sourceGlyph: win.sel.source === "browser" ? "public" : win.sel.source === "clipboard" ? "content_paste" : "text_select_start"
             context: win.contextChips
             hints: win.fromGesture
+            setup: win.helper.status.ready === false ? String(win.helper.status.why || "") : ""
             modelName: win.helper.modelNow.name
             modelOni: !!win.helper.modelNow.oni
             modelLetter: win.helper.modelNow.letter || ""
             chipOpen: win.menu === "model" && win.menuOwner === "composer"
-            listening: win.helper.listening === "composer"
             ring: win.ring
             cursor: win.fromGesture && win.contextChips.length ? win.contextChips[0].key : "@input"
             Component.onCompleted: {
@@ -996,7 +974,6 @@ PanelWindow {
             }
             onSend: text => win.sendQuestion(text)
             onChip: win.openMenu("model", "composer")
-            onMic: win.helper.listen("composer")
             onToggleContext: key => win.toggleContext(key)
             onOpenActions: win.openMenu("actions", "composer")
             onRecall: if (win.helper.lastQuestion) text = win.helper.lastQuestion
@@ -1024,9 +1001,6 @@ PanelWindow {
             phase: win.phase
             write: win.sel.mode === "write" && win.sel.replace === true
             pinned: win.pinned
-            approval: win.helper.approval
-            approvalError: win.helper.approval ? Approvals.errorFor(String(win.helper.approval.id)) : ""
-            listening: win.helper.listening === "follow"
             ring: win.ring
             cursor: win.writing ? "regen" : "primary"
             onClose: win.closeWindow()
@@ -1051,18 +1025,11 @@ PanelWindow {
                 win.reading = true;
                 win.helper.call("speak", {});
             }
-            onContinueRyoni: win.closeAfter("continue")
             onFollowup: (text, edit) => {
                 answer.follow.text = "";
                 win.expect(edit ? "edit" : "follow", text);
                 win.helper.call("followup", edit ? { prompt: text, edit: true } : { prompt: text }, win.settleCall);
             }
-            onMic: win.helper.listen("follow")
-            onFixIt: {
-                const last = win.turns.length ? win.turns[win.turns.length - 1] : null;
-                win.helper.call("fix", { action: String(last && last.fixAction ? last.fixAction : win.helper.status.fixAction || "") });
-            }
-            onAnswered: (id, verdict) => Approvals.answer(id, verdict)
             onLink: url => Qt.openUrlExternally(url)
             onDragBy: (dx, dy) => {
                 win.handled = true;
@@ -1125,7 +1092,6 @@ PanelWindow {
             bare: true
             lifted: false
             done: !win.writing
-            waiting: win.approvalUp
             onReopen: win.regrow()
         }
     }
@@ -1149,10 +1115,6 @@ PanelWindow {
             onCloseList: win.closeSub(false)
             onPin: key => win.pinToggle(key)
             onChip: win.openMenu("model", "pill")
-            onSettings: {
-                win.helper.call("settings");
-                win.closeAll();
-            }
         }
     }
     Component {

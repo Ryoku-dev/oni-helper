@@ -1,0 +1,144 @@
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/json"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBrowserBridge(t *testing.T) {
+	daemon, link := net.Pipe()
+	defer daemon.Close()
+	extension, client := net.Pipe()
+	defer extension.Close()
+	deadline := time.Now().Add(4 * time.Second)
+	_ = extension.SetDeadline(deadline)
+	_ = daemon.SetDeadline(deadline)
+	host := browserBridge{name: "chromium", id: "chromium-42", dial: func() (net.Conn, error) { return link, nil }}
+	done := make(chan error, 1)
+	go func() { done <- host.run(client, client); client.Close() }()
+	decode := json.NewDecoder(daemon)
+	call := func(method, kind string) map[string]any {
+		t.Helper()
+		var c struct {
+			Method string `json:"method"`
+			Args   struct {
+				Host string         `json:"host"`
+				Msg  map[string]any `json:"msg"`
+			} `json:"args"`
+		}
+		if err := decode.Decode(&c); err != nil {
+			t.Fatal(err)
+		}
+		if c.Method != method || (kind != "" && (c.Args.Host != host.id || c.Args.Msg["type"] != kind)) {
+			t.Fatalf("unexpected daemon call %+v", c)
+		}
+		return c.Args.Msg
+	}
+	event := func(msg string) {
+		t.Helper()
+		if _, err := io.WriteString(daemon, msg+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	receive := func() map[string]any {
+		t.Helper()
+		var n uint32
+		if err := binary.Read(extension, binary.NativeEndian, &n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 1<<20 {
+			t.Fatalf("unexpected length %d", n)
+		}
+		raw := make([]byte, n)
+		if _, err := io.ReadFull(extension, raw); err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	send := func(raw string) {
+		t.Helper()
+		if err := browserSend(extension, json.RawMessage(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call("subscribe.browser", "")
+	event(`{"settings":{"enabled":true,"disabledSites":["example.org"]}}`)
+	call("oni.helper.browser", "hello")
+	if m := receive(); m["type"] != "settings" || m["enabled"] != true || m["disabledSites"].([]any)[0] != "example.org" {
+		t.Fatalf("%+v", m)
+	}
+	send(`{"type":"shutdown"}`)
+	send(`{"type":"selection","tab":12,"frame":2,"text":"Hello"}`)
+	if m := call("oni.helper.browser", "selection"); m["text"] != "Hello" || m["tab"] != float64(12) {
+		t.Fatalf("%+v", m)
+	}
+	send(`{"type":"site","origin":"example.net","off":true}`)
+	if m := call("oni.helper.browser", "site"); m["origin"] != "https://example.net" {
+		t.Fatalf("%+v", m)
+	}
+	event(`{"browser":{"host":"chromium-43","tab":1,"msg":{"type":"insert","text":"wrong host"}}}`)
+	event(`{"browser":{"host":"*","tab":5,"msg":{"type":"replace","text":"broadcast denied"}}}`)
+	event(`{"browser":{"host":"chromium-42","tab":12,"msg":{"type":"replace","text":"hello","tab":44}}}`)
+	if m := receive(); m["type"] != "replace" || m["tab"] != float64(12) || m["text"] != "hello" {
+		t.Fatalf("%+v", m)
+	}
+	event(`{"settings":{"enabled":false}}`)
+	if m := receive(); m["enabled"] != false {
+		t.Fatalf("%+v", m)
+	}
+	send(`{"type":"selection","tab":12,"text":"ignored"}`)
+	extension.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("browser bridge stayed open after EOF")
+	}
+	var b [1]byte
+	if n, err := daemon.Read(b[:]); n != 0 || err != io.EOF {
+		t.Fatalf("got a call after disable or hung up incorrectly, %d %v", n, err)
+	}
+}
+
+func TestBrowserBadFrames(t *testing.T) {
+	var b bytes.Buffer
+	if err := browserSend(&b, strings.Repeat("x", 1<<20)); err == nil || b.Len() != 0 {
+		t.Fatal("accepted oversized response")
+	}
+	for _, n := range []uint32{0, 4<<20 + 1, 20} {
+		b.Reset()
+		_ = binary.Write(&b, binary.NativeEndian, n)
+		b.WriteString("{}")
+		frames := make(chan json.RawMessage, 1)
+		readBrowserFrames(&b, frames, nil)
+		if _, ok := <-frames; ok {
+			t.Fatal("accepted malformed input")
+		}
+	}
+}
+
+func TestBrowserPalette(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "colors.json")
+	if err := os.WriteFile(path, []byte(`{"surface":"#ffffff","onPrimary":"#123456","color3":"#abcdef","other":"skip"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := browserPalette(path)
+	colors := got["colors"].(map[string]string)
+	if got["mode"] != "light" || colors["on_primary"] != "#123456" || colors["color3"] != "#abcdef" || colors["other"] != "" {
+		t.Fatalf("%+v", got)
+	}
+}

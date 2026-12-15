@@ -41,7 +41,7 @@ func (p Piper) program() (string, error) {
 	}
 	path, err := look(PiperProgram)
 	if err != nil {
-		return "", errors.New("Piper is not installed, so Oni cannot read with a Piper voice. Install the piper-tts-bin package, or pick a cloud voice.")
+		return "", errors.New("Piper is not installed, so Oni cannot read with a Piper voice. Install piper-tts and a voice.")
 	}
 	return path, nil
 }

@@ -80,9 +80,8 @@ func TestOniReplacementRefusesUnverifiedTarget(t *testing.T) {
 	if err := oniApplyReplacement(context.Background(), nil, "text"); err == nil {
 		t.Fatal("accepted missing target")
 	}
-	d := &daemon{oni: &oniService{enabled: true, run: oniRunBackend}}
-	d.startOni()
-	if _, err := d.callHandler("oni.replace")(json.RawMessage(`{"target":1,"text":"replacement"}`)); err == nil {
+	d, _ := newOniHelperTest(t, true)
+	if _, err := d.calls["oni.helper.replace"](json.RawMessage(`{"target":1,"text":"replacement"}`)); err == nil {
 		t.Fatal("accepted unverified target")
 	}
 }

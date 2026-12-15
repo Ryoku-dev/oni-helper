@@ -16,7 +16,6 @@ Column {
     readonly property real s: Lithic.scaleOf(root)
     property var turn: ({})
     property bool question: true             // the question shows above the answer
-    property bool waiting: false             // an approval holds the run
     property bool ring: false
     property string cursor: ""
     property bool escHint: true
@@ -34,7 +33,6 @@ Column {
     signal edit(string prompt)
     signal go(int page)
     signal link(string url)
-    signal fixIt()
     spacing: Math.round(10 * root.s)
 
     function lit(key) { return root.ring && root.last && root.cursor === key; }
@@ -66,6 +64,7 @@ Column {
             strokeWidth: Qt.colorEqual(Look.userStroke, "transparent") ? 0 : 1
             Text {
                 id: askText
+                textFormat: Text.PlainText
                 x: Math.round(14 * root.s)
                 y: Math.round(9 * root.s)
                 width: Math.min(implicitWidth, root.width * 0.86 - Math.round(28 * root.s))
@@ -87,12 +86,12 @@ Column {
         width: root.width
         visible: String(root.turn.text || "") !== "" || root.writing
         text: String(root.turn.text || "")
-        caret: root.writing && !root.waiting
+        caret: root.writing
         onLink: url => root.link(url)
         onCopyCode: text => root.copyCode(text)
     }
 
-    // what went wrong, and the one thing that fixes it
+    // what went wrong
     Shape {
         visible: root.failed
         width: root.width
@@ -118,14 +117,6 @@ Column {
                     wrapMode: Text.Wrap
                     elide: Text.ElideNone
                 }
-            }
-            Chip {
-                visible: root.last && String(root.turn.fix || "") !== ""
-                text: String(root.turn.fix || "")
-                trailing: "arrow_forward"
-                tier: "line"
-                px: 12
-                onClicked: root.fixIt()
             }
         }
     }
@@ -155,7 +146,7 @@ Column {
             Working {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.writing
-                active: root.writing && String(root.turn.text || "") === "" && !root.waiting
+                active: root.writing && String(root.turn.text || "") === ""
                 size: Math.round(15 * root.s)
             }
             Avatar {
@@ -182,7 +173,6 @@ Column {
                 readonly property string who: byline.modelName === "" ? ""
                     : "<b>" + Answer.escape(byline.modelName) + "</b>" + (byline.providerName !== "" && byline.providerName !== byline.modelName ? " · " + Answer.escape(byline.providerName) : "")
                 text: {
-                    if (root.writing && root.waiting) return byline.who ? I18n.tr("Waiting for you · %1").arg(byline.who) : I18n.tr("Waiting for you");
                     if (root.writing) return byline.who ? I18n.tr("Writing · %1").arg(byline.who) : I18n.tr("Writing…");
                     if (root.turn.state === "cancelled") return byline.who ? I18n.tr("Stopped · %1").arg(byline.who) : I18n.tr("Stopped");
                     return byline.who;

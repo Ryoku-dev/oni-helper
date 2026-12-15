@@ -7,6 +7,7 @@ Text {
     readonly property real s: Lithic.scaleOf(root)
     property real px: 14
     property int w: Font.Normal
+    textFormat: Text.PlainText
     color: Lithic.fg
     font.family: Look.sans
     font.pixelSize: Math.round(root.px * root.s)

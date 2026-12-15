@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/godbus/dbus/v5"
-	wm "ryoku-wm"
+	wm "ryoku/oni/internal/wm"
 )
 
 var errOniReplaceUnavailable = errors.New("Could not safely replace this text. Copy the result instead.")
@@ -151,9 +151,7 @@ func oniApplyReplacement(ctx context.Context, target *oniReplaceTarget, text str
 	if target == nil || target.window == "" || target.pid <= 0 || text == "" || len(text) > 65536 || !utf8.ValidString(text) || strings.ContainsRune(text, '\ufffc') || (!target.multiline && strings.ContainsAny(text, "\r\n\u2028\u2029")) {
 		return errOniReplaceUnavailable
 	}
-	client := wm.Open()
-	defer client.Close()
-	state, err := client.StateContext(ctx)
+	state, err := wm.State(ctx)
 	if err != nil || oniFocusedPID(state) != target.pid {
 		return errOniReplaceUnavailable
 	}

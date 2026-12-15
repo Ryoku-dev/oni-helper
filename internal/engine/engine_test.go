@@ -1,0 +1,178 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"ryoku/oni/wire"
+)
+
+func setup(t *testing.T, url, model string) *Engine {
+	t.Helper()
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("ONI_HELPER_MODEL", model)
+	t.Setenv("ONI_HELPER_BASE_URL", url)
+	t.Setenv("ONI_HELPER_ALLOW_REMOTE", "")
+	t.Setenv("ONI_HELPER_API_KEY", "test-only-value")
+	e := New()
+	t.Cleanup(e.Close)
+	return e
+}
+
+func TestMenusAndSavedItemsNeedNoModel(t *testing.T) {
+	e := setup(t, "", "")
+	ctx := t.Context()
+	var st wire.HelperStatus
+	b, err := e.Call(ctx, nil, "helper", "status")
+	if err != nil || json.Unmarshal(b, &st) != nil || st.Ready || !strings.Contains(st.Why, "ONI_HELPER_MODEL") {
+		t.Fatalf("status=%s error=%v", b, err)
+	}
+	var a wire.HelperAction
+	in := []byte(`{"title":"Review","prompt":"Review the selected words."}`)
+	b, err = e.Call(ctx, in, "helper", "action", "save")
+	if err != nil || json.Unmarshal(b, &a) != nil || a.ID == "" {
+		t.Fatalf("save=%s error=%v", b, err)
+	}
+	b, err = e.Call(ctx, nil, "helper", "actions")
+	if err != nil || !strings.Contains(string(b), a.ID) || !strings.Contains(string(b), "translate") {
+		t.Fatalf("missing saved or built-in action: %v", err)
+	}
+	if _, err = e.Call(ctx, nil, "helper", "action", "remove", a.ID); err != nil {
+		t.Fatal(err)
+	}
+	b, err = e.Call(ctx, nil, "helper", "actions")
+	if err != nil || strings.Contains(string(b), a.ID) {
+		t.Fatalf("removed action still present: %v", err)
+	}
+	_, err = e.Call(ctx, []byte(`{"text":"sample test-only-value"}`), "helper", "keep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err = e.Call(ctx, nil, "helper", "excerpts")
+	if err != nil || strings.Contains(string(b), "test-only-value") || !strings.Contains(string(b), "sample [redacted]") {
+		t.Fatalf("excerpt not scrubbed: %v", err)
+	}
+	for _, file := range []string{"actions.json", "excerpts.json"} {
+		info, err := os.Stat(filepath.Join(os.Getenv("XDG_DATA_HOME"), "oni-helper", file))
+		if err != nil || info.Mode().Perm() != 0600 {
+			t.Fatalf("%s permissions: %v, %v", file, info, err)
+		}
+	}
+	if err = e.Stream(ctx, []byte(`{"action":"ask","prompt":"Can this run?"}`), func([]byte) { t.Error("unexpected event") }, "helper", "run"); err == nil {
+		t.Fatal("accepted an unconfigured model")
+	}
+}
+
+func TestOneModelAndSessionThreads(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := requests.Add(1)
+		var in struct {
+			Model    string
+			Messages []json.RawMessage
+			Tools    json.RawMessage
+			Stream   bool
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
+			return
+		}
+		if r.Method != "POST" || r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer test-only-value" || !in.Stream || in.Model != "my-model" || in.Tools != nil {
+			t.Error("unexpected model request")
+		}
+		if len(in.Messages) != int(n)*2 {
+			t.Errorf("message count = %d on request %d", len(in.Messages), n)
+		}
+		if n == 2 && !strings.Contains(string(in.Messages[2]), "test answer") {
+			t.Error("follow-up lost previous answer")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"content":"test answer"}}]}`)
+	}))
+	defer server.Close()
+	e := setup(t, server.URL+"/v1/", "my-model")
+	ctx := t.Context()
+	for _, verb := range []string{"status", "models"} {
+		b, err := e.Call(ctx, nil, "helper", verb)
+		if err != nil || !strings.Contains(string(b), "my-model") {
+			t.Fatalf("%s: %s %v", verb, b, err)
+		}
+	}
+	if requests.Load() != 0 {
+		t.Fatal("the menu contacted the model server")
+	}
+	var event wire.HelperEvent
+	for _, q := range []string{"First question", "Another one"} {
+		b, _ := json.Marshal(wire.HelperRunArgs{Thread: event.Thread, Prompt: q})
+		err := e.Stream(ctx, b, func(v []byte) {
+			event = wire.HelperEvent{}
+			if err := json.Unmarshal(v, &event); err != nil {
+				t.Error(err)
+			}
+		}, "helper", "run")
+		if err != nil || event.Kind != "done" || event.Thread == "" || event.Text != "test answer" {
+			t.Fatalf("event=%+v error=%v", event, err)
+		}
+	}
+	if requests.Load() != 2 {
+		t.Fatal("wrong request count")
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("XDG_DATA_HOME"), "oni-helper")); !os.IsNotExist(err) {
+		t.Fatal("normal conversations wrote data to disk")
+	}
+}
+
+func TestCancelReleasesStream(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	e := setup(t, server.URL, "test")
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	var last wire.HelperEvent
+	err := e.Stream(ctx, []byte(`{"prompt":"test"}`), func(b []byte) {
+		last = wire.HelperEvent{}
+		if err := json.Unmarshal(b, &last); err != nil {
+			t.Error(err)
+		}
+		if last.Kind == "delta" {
+			cancel()
+		}
+	}, "helper", "run")
+	if !errors.Is(err, context.Canceled) || last.Code != "cancelled" {
+		t.Fatalf("event=%+v error=%v", last, err)
+	}
+}
+
+func TestReadAloudUsesLocalVoicesOnly(t *testing.T) {
+	e := setup(t, "", "")
+	b, err := e.Call(t.Context(), nil, "helper", "voices")
+	var voices wire.HelperVoicesResult
+	if err != nil || json.Unmarshal(b, &voices) != nil {
+		t.Fatalf("voices error: %v", err)
+	}
+	for _, v := range voices.Voices {
+		if v.Engine != "piper" {
+			t.Fatalf("non-local voice %q", v.ID)
+		}
+	}
+	err = e.Stream(t.Context(), []byte(`{"text":"example","voice":"openai:alloy"}`), func([]byte) { t.Error("remote speech started") }, "helper", "speak")
+	if err == nil || !strings.Contains(err.Error(), "Piper") {
+		t.Fatalf("remote speech: %v", err)
+	}
+}

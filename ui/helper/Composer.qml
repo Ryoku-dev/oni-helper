@@ -5,14 +5,15 @@ import Lithic
 import Ryoku.Ui.Singletons
 import "look"
 
-// Ask Oni: what it is about (the quoted selection, or chips for the screen, a
-// region, the copied text), the question, who answers, and send. It unfolds
+// Ask Oni: what it is about (the quoted selection, or chips for the screen
+// or the copied text), the question, who answers, and send. It unfolds
 // from the pill, or opens at the pointer from the Right Alt gesture.
 // Enter sends, Shift+Enter is a new line; with the input empty ↓ or / opens
 // the actions and ↑ recalls the last question; Alt+↓ opens the model list;
 // Backspace on an empty input turns off the last chip that is on.
 Bubble {
     id: root
+    property string setup: ""
     property string quote: ""
     property string sourceGlyph: "public"
     // [{ key, glyph, text, on }]
@@ -22,14 +23,12 @@ Bubble {
     property bool modelOni: true
     property string modelLetter: ""
     property bool chipOpen: false
-    property bool listening: false
     property bool ring: false
-    property string cursor: "@input"      // a chip key, @chip, @input, @mic, @send
+    property string cursor: "@input"      // a chip key, @chip, @input, @send
     property alias text: input.text
     readonly property bool hasText: input.text.trim().length > 0
     signal send(string text)
     signal chip()
-    signal mic()
     signal toggleContext(string key)
     signal openActions()
     signal recall()
@@ -42,7 +41,7 @@ Bubble {
         const out = [];
         if (root.hints)
             for (let i = 0; i < root.context.length; ++i) out.push(root.context[i].key);
-        out.push("@chip", "@input", "@mic", "@send");
+        out.push("@chip", "@input", "@send");
         if (!root.hints)
             for (let j = 0; j < root.context.length; ++j) out.push(root.context[j].key);
         return out;
@@ -66,7 +65,6 @@ Bubble {
     }
     function activate(key) {
         if (key === "@chip") root.chip();
-        else if (key === "@mic") root.mic();
         else if (key === "@send") root.submit();
         else if (key === "@input") input.forceActiveFocus();
         else root.toggleContext(key);
@@ -156,6 +154,7 @@ Bubble {
             }
             TextEdit {
                 id: input
+                textFormat: TextEdit.PlainText
                 x: modelChip.x + modelChip.width + Math.round(12 * root.s)
                 y: Math.round(28 * root.s) - Math.round(lineHeight / 2)
                 readonly property real lineHeight: Math.round(21 * root.s)
@@ -224,15 +223,6 @@ Bubble {
                 y: Math.round(12 * root.s)
                 spacing: Math.round(4 * root.s)
                 IconButton {
-                    glyph: root.listening ? "stop" : "mic"
-                    glyphSize: 18
-                    label: root.listening ? I18n.tr("Stop listening") : I18n.tr("Speak the question")
-                    chosen: root.listening
-                    lit: root.ring && root.cursor === "@mic"
-                    focusShown: root.ring && root.cursor === "@mic"
-                    onClicked: root.mic()
-                }
-                IconButton {
                     glyph: "arrow_upward"
                     glyphSize: 18
                     label: I18n.tr("Send")
@@ -243,6 +233,22 @@ Bubble {
                     focusShown: root.ring && root.cursor === "@send"
                     onClicked: root.submit()
                 }
+            }
+        }
+        Item {
+            visible: root.setup !== ""
+            width: parent.width
+            height: message.implicitHeight + Math.round(16 * root.s)
+            Rule { width: parent.width }
+            Text2 {
+                id: message
+                anchors.centerIn: parent
+                width: parent.width - Math.round(32 * root.s)
+                text: root.setup
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                px: 12
+                color: Lithic.fg2
             }
         }
         Item {

@@ -8,7 +8,6 @@ import "look"
 Bubble {
     id: root
     property bool done: false
-    property bool waiting: false          // an approval waits
     signal reopen()
     cutSize: Look.cutPill
     height: Math.round(36 * root.s)
@@ -23,14 +22,14 @@ Bubble {
         Working {
             anchors.verticalCenter: parent.verticalCenter
             visible: !root.done
-            active: !root.done && !root.waiting
+            active: !root.done
             size: Math.round(14 * root.s)
         }
         OniBadge { anchors.verticalCenter: parent.verticalCenter; visible: root.done; box: 20 }
         Text2 {
             id: lab
             anchors.verticalCenter: parent.verticalCenter
-            text: root.waiting ? I18n.tr("Waiting for you…") : root.done ? I18n.tr("Answer ready") : I18n.tr("Writing…")
+            text: root.done ? I18n.tr("Answer ready") : I18n.tr("Writing…")
             px: 13
             w: Font.Medium
         }

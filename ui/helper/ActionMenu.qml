@@ -6,8 +6,8 @@ import Ryoku.Ui.Singletons
 import "look"
 
 // Every action, unfolded from the pill's ⋮ (or under the composer). Pinned rows
-// sit on the pill too. Its foot names who answers (the model chip) and opens
-// Settings › Oni Helper. ↑/↓ move with wrap, → opens a row's list, ← closes
+// sit on the pill too. Its foot names who answers (the model chip).
+// ↑/↓ move with wrap, → opens a row's list, ← closes
 // it, Enter runs the row, P pins or unpins it.
 Bubble {
     id: root
@@ -28,7 +28,6 @@ Bubble {
     signal closeList()
     signal pin(string key)
     signal chip()
-    signal settings()
 
     readonly property real rowH: Math.round(34 * root.s)
     readonly property real divH: Math.round(9 * root.s)
@@ -48,7 +47,7 @@ Bubble {
         const out = [];
         for (let i = 0; i < root.rows.length; ++i)
             if (root.rows[i].key !== "-") out.push(root.rows[i].key);
-        if (root.foot) out.push("@chip", "@settings");
+        if (root.foot) out.push("@chip");
         return out;
     }
     function rowOf(key) {
@@ -83,7 +82,6 @@ Bubble {
     }
     function activate(key) {
         if (key === "@chip") { root.chip(); return; }
-        if (key === "@settings") { root.settings(); return; }
         if (root.rowOf(key)) root.run(key);
     }
     // resting on a row that holds a list opens it; another row closes it
@@ -198,17 +196,6 @@ Bubble {
             lit: root.ring && root.cursor === "@chip"
             focusShown: root.ring && root.cursor === "@chip"
             onClicked: root.chip()
-        }
-        IconButton {
-            anchors.right: parent.right
-            anchors.rightMargin: Math.round(8 * root.s)
-            anchors.verticalCenter: parent.verticalCenter
-            glyph: "tune"
-            glyphSize: 17
-            label: I18n.tr("Oni Helper settings")
-            lit: root.ring && root.cursor === "@settings"
-            focusShown: root.ring && root.cursor === "@settings"
-            onClicked: root.settings()
         }
     }
 }

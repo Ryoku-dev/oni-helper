@@ -15,7 +15,7 @@ import (
 )
 
 // The browser half of the helper. Each running browser has one native host
-// (`ryoku-shell browser-host`), which calls oni.helper.browser with what the
+// (`oni-helper browser-host`), which calls oni.helper.browser with what the
 // extension saw and forwards to its tab the events on oni_helper_browser
 // that name it. Page content is untrusted data: it is shown and sent to a
 // model as quoted text, never acted on.
@@ -116,7 +116,7 @@ func oniHelperHostID(host string, peer int) bool {
 }
 
 // oniHelperPeerIsShell admits a caller only when it runs this very
-// executable: the browser host is `ryoku-shell browser-host`.
+// executable: the browser host is `oni-helper browser-host`.
 func oniHelperPeerIsShell(pid int) bool {
 	if pid <= 0 {
 		return false
@@ -454,39 +454,4 @@ func oniHelperCopy(text string) error {
 		return errors.New("Could not copy the result")
 	}
 	return nil
-}
-
-// oniHelperRyoniPages are the Ryoni routes that fix what keeps the helper
-// from answering.
-var oniHelperRyoniPages = map[string]string{
-	"oni.on":        "overview",
-	"helper.on":     "helper",
-	"helper.model":  "helper",
-	"gate.on":       "models",
-	"gate.provider": "models",
-	"kura.unlock":   "kura",
-}
-
-func oniHelperOpenRyoni(args ...string) error {
-	cmd := exec.Command("ryoni", append([]string{"app"}, args...)...)
-	if err := cmd.Start(); err != nil {
-		return errors.New("Could not open Ryoni")
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
-}
-
-func (h *oniHelper) openPage(page string) error {
-	h.mu.Lock()
-	open := h.openRyoni
-	h.mu.Unlock()
-	return open(page)
-}
-
-func (h *oniHelper) fix(action string) error {
-	page, ok := oniHelperRyoniPages[action]
-	if !ok {
-		return errors.New("Oni Helper does not know how to fix this")
-	}
-	return h.openPage(page)
 }

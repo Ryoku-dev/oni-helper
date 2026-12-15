@@ -9,10 +9,9 @@ import "look"
 Shape {
     id: root
     readonly property real s: Lithic.scaleOf(root)
-    property bool listening: false
     property bool writing: false
     property bool editing: false
-    property string cursor: ""            // "@mic" | "@send" when a button holds the keyboard
+    property string cursor: ""            // "@send" when Send holds the keyboard
     property bool ring: false
     property alias text: field.text
     property alias input: field
@@ -21,7 +20,6 @@ Shape {
     readonly property bool focused: field.activeFocus
     signal send(string text)
     signal stop()
-    signal mic()
     signal cancelEdit()
     cutSize: Look.cutField
     height: Math.round(42 * root.s)
@@ -98,14 +96,6 @@ Shape {
             box: 32; glyph: "close"; glyphSize: 17
             label: I18n.tr("Stop editing")
             onClicked: root.cancelEdit()
-        }
-        IconButton {
-            box: 32; glyph: root.listening ? "stop" : "mic"; glyphSize: 17
-            label: root.listening ? I18n.tr("Stop listening") : I18n.tr("Speak the follow-up")
-            chosen: root.listening
-            lit: root.ring && root.cursor === "@mic"
-            focusShown: root.ring && root.cursor === "@mic"
-            onClicked: root.mic()
         }
         IconButton {
             box: 32

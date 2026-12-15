@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	wm "ryoku-wm"
+	wm "ryoku/oni/internal/wm"
 )
 
 // oniHelperFake puts a fake ryoni on PATH. `helper run` saves its input and
@@ -103,12 +103,9 @@ func newOniHelperTest(t *testing.T, helperOn bool) (*daemon, *oniHelper) {
 		copyText:    func(string) error { return nil },
 		peerAllowed: func(int) bool { return true },
 		hostOwns:    func(int, int) bool { return true },
-		openRyoni:   func(...string) error { return nil },
 	}
-	d := &daemon{oni: &oniService{run: oniRunBackend}, oniHelper: h}
-	d.settings = newSettingsStore(filepath.Join(t.TempDir(), "shell.json"))
-	d.settings.onChange = d.syncOni
-	d.startOni()
+	d := &daemon{oniHelper: h, engine: scriptEngine{}}
+	d.init(filepath.Join(t.TempDir(), "settings.json"))
 	if err := d.settings.patch("oni", json.RawMessage(`{"on":true,"helper":{"on":`+map[bool]string{true: "true", false: "false"}[helperOn]+`}}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +137,7 @@ func oniHelperWaitFrame(t *testing.T, h *oniHelper, what string, cond func(oniHe
 
 func oniHelperCall(t *testing.T, d *daemon, method, args string) (any, error) {
 	t.Helper()
-	handler := d.callHandler("oni.helper." + method)
+	handler := d.calls["oni.helper."+method]
 	if handler == nil {
 		t.Fatalf("oni.helper.%s is not registered", method)
 	}
@@ -151,13 +148,13 @@ func TestOniHelperOffDoesNothing(t *testing.T) {
 	fake := newOniHelperFake(t)
 	d, h := newOniHelperTest(t, false)
 	for _, method := range []string{"tap", "open", "summon", "pointer", "dismiss", "run", "followup", "regenerate", "cancel", "page",
-		"continue", "keep", "saveAction", "removeAction", "pin", "setLanguage", "speak", "speakStop", "voices", "replace", "insert",
-		"undo", "copy", "disable", "fix", "settings", "refresh"} {
+		"keep", "saveAction", "removeAction", "pin", "setLanguage", "speak", "speakStop", "voices", "replace", "insert",
+		"undo", "copy", "disable", "refresh"} {
 		if _, err := oniHelperCall(t, d, method, `{"action":"explain","prompt":"x","text":"x"}`); !errors.Is(err, errOniHelperOff) {
 			t.Fatalf("%s ran while Oni Helper is off: %v", method, err)
 		}
 	}
-	reply, err := d.peerCallHandler("oni.helper.browser")(77, json.RawMessage(`{"host":"firefox-77","msg":{"type":"selection","text":"x"}}`))
+	reply, err := d.browserCall(77, json.RawMessage(`{"host":"firefox-77","msg":{"type":"selection","text":"x"}}`))
 	if body, _ := json.Marshal(reply); err != nil || string(body) != `{"off":true}` {
 		t.Fatalf("browser while off: %s %v", body, err)
 	}
@@ -352,10 +349,7 @@ func TestOniHelperRunStreamsAnswer(t *testing.T) {
 	if _, err := oniHelperCall(t, d, "page", `{"index":0}`); err != nil || oniHelperTopicFrame(t, h).Page != 0 {
 		t.Fatalf("pager: %v", err)
 	}
-	value, err := oniHelperCall(t, d, "continue", `{}`)
-	if body, _ := json.Marshal(value); err != nil || string(body) != `{"chat":"c9"}` || !strings.Contains(fake.calls(), "helper continue r2") {
-		t.Fatalf("continue: %s %v %q", body, err, fake.calls())
-	}
+
 }
 
 // The window is a thread: a follow-up is the next turn, a regenerate and an
@@ -701,29 +695,6 @@ func TestOniHelperPinsLanguagesAndDisable(t *testing.T) {
 	}
 }
 
-func TestOniHelperFixOpensRyoniPage(t *testing.T) {
-	newOniHelperFake(t)
-	d, h := newOniHelperTest(t, true)
-	var opened []string
-	h.mu.Lock()
-	h.openRyoni = func(args ...string) error { opened = append(opened, strings.Join(args, " ")); return nil }
-	h.mu.Unlock()
-	for _, action := range []string{"gate.on", "helper.model", "kura.unlock"} {
-		if _, err := oniHelperCall(t, d, "fix", `{"action":"`+action+`"}`); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := oniHelperCall(t, d, "fix", `{"action":"rm -rf"}`); err == nil {
-		t.Fatal("unknown fix accepted")
-	}
-	if _, err := oniHelperCall(t, d, "settings", `{}`); err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(opened, "|"); got != "models|helper|kura|helper" {
-		t.Fatalf("opened %s", got)
-	}
-}
-
 func TestOniHelperKeepAndMenu(t *testing.T) {
 	fake := newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)
@@ -750,7 +721,7 @@ func TestOniHelperKeepAndMenu(t *testing.T) {
 	if json.Unmarshal(b, &kept) != nil || kept.Text != "keep me" || kept.Source.App != "org.example.Editor" {
 		t.Fatalf("kept %s", b)
 	}
-	if f := oniHelperTopicFrame(t, h); f.Notice != "Kept in Ryoni" {
+	if f := oniHelperTopicFrame(t, h); f.Notice != "Excerpt saved" {
 		t.Fatalf("notice %q", f.Notice)
 	}
 }

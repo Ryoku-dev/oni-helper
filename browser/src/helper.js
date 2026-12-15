@@ -29,7 +29,7 @@
   let dragging = false;
   let selectAll = false; // Ctrl/Cmd+A made the selection: no pill for it
   let timer = 0;
-  let reported = ""; // text of the last selection sent
+  let reported = false; // whether the desktop still owns this selection
   let sel = null; // {text, range, field, start, end, kind}
   let lastField = null; // the last editable non-secret element focused
   let lastEdit = null; // {el, start}
@@ -166,25 +166,31 @@
     };
   }
 
+  // A page press can leave the selection intact. Keep its position until
+  // the selection changes so a delayed selectionchange cannot reopen Oni.
+  function clearReported() {
+    if (!reported) return;
+    reported = false;
+    send({ type: "clear" });
+  }
+
   function report() {
     timer = 0;
     if (!active || dragging) return;
     const now = readSelection();
     if (!now) {
-      if (reported) {
-        reported = "";
-        sel = null;
-        send({ type: "clear" });
-      }
+      clearReported();
+      sel = null;
       return;
     }
-    if (now.text === reported && sel && sel.field === now.field) {
+    if (sel && sel.text === now.text && sel.field === now.field && sel.start === now.start &&
+        sel.range?.startContainer === now.range?.startContainer && sel.range?.startOffset === now.range?.startOffset) {
       sel = now;
       return;
     }
     sel = now;
-    reported = now.text;
-    if (selectAll) return;
+    if (selectAll) return clearReported();
+    reported = true;
     const off = frameOffset();
     const fresh = lastUp && Date.now() - lastUp.t < POINT_FRESH_MS;
     send({
@@ -207,6 +213,7 @@
   }
 
   function onDown(e) {
+    clearReported();
     if (e.button === 0) {
       dragging = true;
       selectAll = false;
@@ -253,8 +260,7 @@
     active = false;
     clearTimeout(timer);
     for (const [t, f] of listeners) document.removeEventListener(t, f, { capture: true });
-    if (reported) send({ type: "clear" });
-    reported = "";
+    clearReported();
     sel = null;
     lastField = null;
     lastEdit = null;
@@ -552,11 +558,17 @@
 
   // --- messages from the desktop ------------------------------------------
 
-  api.runtime.onMessage.addListener((m) => {
+  api.runtime.onMessage.addListener((m, sender, respond) => {
     if (!m || typeof m !== "object") return;
     if (m.type === "ryoku-helper-settings") {
       apply(core.settings(m));
       return;
+    }
+    if (m.type === "ryoku-image" && active && sender.id === api.runtime.id && m.page === location.href) {
+      const image = Array.from(document.images).find(img => (img.currentSrc || img.src) === m.src);
+      if (!image || !image.complete || !image.naturalWidth) return;
+      core.imagePNG(image).then(respond, err => respond(err.name === "SecurityError" ? "cross-origin" : ""));
+      return true;
     }
     if (m.type !== "ryoku-helper" || !active) return;
     const msg = core.fromHost(m.msg);
@@ -567,7 +579,7 @@
       case "undo": {
         const reason = write(msg);
         if (!reason) {
-          reported = "";
+          reported = false;
           sel = null;
         }
         send({ type: "done", req: msg.req, op: msg.type, ok: !reason, reason });
@@ -593,7 +605,7 @@
         break;
       }
       case "dismiss":
-        reported = "";
+        reported = false;
         break;
     }
   });

@@ -172,6 +172,70 @@ function injectOpenTabs() {
   });
 }
 
+const IMAGE_MENU = "oni-image";
+async function syncImageMenu() {
+  if (!api.contextMenus) return;
+  // Chromium persists items across service worker restarts.
+  await call(api.contextMenus, "removeAll");
+  if (helper.enabled) api.contextMenus.create({
+    id: IMAGE_MENU, title: "Ask Oni about this image", contexts: ["image"],
+    documentUrlPatterns: ["http://*/*", "https://*/*"],
+  });
+}
+
+// Cross-origin pixels taint the page canvas. Only fetch the URL supplied by
+// the browser's menu, without cookies, redirects, or a referring page.
+async function publicImage(src) {
+  if (!core.pageAllowed(src)) return "";
+  const response = await fetch(src, {
+    credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
+    cache: "force-cache", signal: AbortSignal.timeout(10000),
+  });
+  const type = response.headers.get("content-type") || "";
+  const limit = 16 * 1024 * 1024;
+  if (!response.ok || !type.startsWith("image/") || Number(response.headers.get("content-length")) > limit) {
+    await response.body?.cancel();
+    return "";
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) { await reader.cancel(); return ""; }
+    chunks.push(value);
+  }
+  const bitmap = await createImageBitmap(new Blob(chunks, { type }));
+  try { return await core.imagePNG(bitmap); }
+  finally { bitmap.close(); }
+}
+
+async function askImage(info, tab) {
+  if (info.menuItemId !== IMAGE_MENU || !helper.enabled || !tab?.active || tab.incognito || !info.srcUrl) return;
+  const frame = info.frameId ?? 0;
+  const page = frame ? info.frameUrl : info.pageUrl;
+  const allowed = url => core.pageAllowed(url) && !core.siteOff(core.hostOf(url), helper.disabledSites);
+  if (!allowed(page) || !allowed(tab.url)) return;
+  const original = helper;
+  let data = "";
+  try {
+    const reply = await call(api.tabs, "sendMessage", tab.id, {
+      type: "ryoku-image", src: info.srcUrl, page,
+    }, { frameId: frame });
+    if (reply === "cross-origin") data = await publicImage(info.srcUrl);
+    else if (typeof reply === "string" && reply.startsWith("iVBORw0KGgo") && reply.length <= Math.ceil(core.MAX_IMAGE / 3) * 4) data = reply;
+  } catch (e) {
+    // An empty attachment lets Oni explain how to select a region instead.
+  }
+  const current = await call(api.tabs, "get", tab.id).catch(() => null);
+  if (helper !== original || !current?.active || current.incognito || current.url !== tab.url) return;
+  postHost({ type: "image", tab: tab.id, frame, url: core.scrubURL(page), title: core.clampText(tab.title, 512), data });
+}
+
+if (api.contextMenus) api.contextMenus.onClicked.addListener(askImage);
+
 function applyHelperSettings(next) {
   const was = helper;
   helper = next;
@@ -179,6 +243,7 @@ function applyHelperSettings(next) {
   const changed = was.enabled !== helper.enabled || was.disabledSites.join(",") !== helper.disabledSites.join(",");
   if (!changed) return;
   registering = registering.then(async () => {
+    if (was.enabled !== helper.enabled) await syncImageMenu().catch(() => {});
     if (helper.enabled) {
       await registerHelper();
       if (!was.enabled) injectOpenTabs();
@@ -311,5 +376,5 @@ if (api.runtime.onStartup) api.runtime.onStartup.addListener(ensureConnected);
 if (api.runtime.onInstalled) api.runtime.onInstalled.addListener(ensureConnected);
 // A restarted worker starts dormant; registered scripts from a previous run
 // are dropped so nothing runs before the desktop says the helper is on.
-registering = registering.then(unregisterHelper);
+registering = registering.then(unregisterHelper).then(syncImageMenu).catch(() => {});
 connect();

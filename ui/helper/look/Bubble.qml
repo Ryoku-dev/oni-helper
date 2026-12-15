@@ -14,7 +14,7 @@ Item {
     property string part: "menu"
     // the corner may come from another part than the paint: a pill floats like a toolbar
     property string shapePart: root.part
-    property color fill: Lithic.paint(root.part)
+    property color fill: Look.plane(root.part)
     property color stroke: Lithic.paint(root.part + "Stroke")
     property bool lifted: true
     property bool bare: false

@@ -25,7 +25,9 @@ Bubble {
             return root.items.map(i => Object.assign({ chosen: i.id === root.chosen }, i));
         return root.lists.recent.concat(root.lists.all);
     }
-    readonly property real fullHeight: col.implicitHeight + Math.round(12 * root.s)
+    // Filtering changes only the scroll content. Keep the same side of
+    // the trigger even for a single result or an empty list.
+    readonly property real fullHeight: root.kind === "language" ? Math.round(308 * root.s) : col.implicitHeight + Math.round(12 * root.s)
     width: Math.round(248 * root.s)
     height: Math.min(root.fullHeight, root.maxHeight)
 
@@ -64,50 +66,65 @@ Bubble {
     }
     onFlatChanged: if (root.flat.length && !root.flat.some(i => i.id === root.cursor)) root.cursor = root.flat[0].id
 
+    Shape {
+        id: search
+        x: flick.x
+        y: Math.round(6 * root.s)
+        visible: root.kind === "language"
+        width: flick.width
+        height: Math.round(34 * root.s)
+        part: "search"
+        fill: Look.well
+        strokeColor: filter.text ? Look.wellFocus : Look.wellStroke
+        strokeWidth: Look.edge(strokeColor)
+        Symbol { x: Math.round(9 * root.s); anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 17; ink: Lithic.fg3 }
+        TextInput {
+            id: filter
+            onTextChanged: flick.contentY = 0
+            x: Math.round(34 * root.s)
+            width: parent.width - x - Math.round((clearFilter.visible ? 36 : 8) * root.s)
+            anchors.verticalCenter: parent.verticalCenter
+            color: Lithic.fg
+            selectionColor: Lithic.alpha(Lithic.sel, 0.35)
+            font.family: Look.sans
+            font.pixelSize: Math.round(13 * root.s)
+            renderType: Text.NativeRendering
+            clip: true
+            Text2 {
+                visible: filter.text.length === 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: I18n.tr("Find a language")
+                px: 13
+                color: Lithic.fg3
+            }
+        }
+        IconButton {
+            id: clearFilter
+            visible: filter.text.length > 0
+            anchors.right: parent.right
+            anchors.rightMargin: Math.round(3 * root.s)
+            anchors.verticalCenter: parent.verticalCenter
+            box: 28
+            glyph: "close"
+            glyphSize: 16
+            label: I18n.tr("Clear search")
+            onClicked: filter.clear()
+        }
+    }
     Flickable {
         id: flick
         x: Math.round(6 * root.s)
-        y: Math.round(6 * root.s)
+        y: search.visible ? search.y + search.height + Math.round(6 * root.s) : Math.round(6 * root.s)
         width: root.width - Math.round(12 * root.s)
-        height: root.height - Math.round(12 * root.s)
+        height: Math.max(0, root.height - y - Math.round(6 * root.s))
         contentWidth: width
         contentHeight: col.implicitHeight
-        clip: root.fullHeight > root.maxHeight
-        interactive: root.fullHeight > root.maxHeight
+        clip: true
+        interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
         Column {
             id: col
             width: flick.width
-            Shape {
-                visible: root.kind === "language"
-                width: parent.width
-                height: Math.round(34 * root.s)
-                part: "field"
-                fill: Look.well
-                strokeColor: Look.wellStroke
-                strokeWidth: Look.edge(strokeColor)
-                Symbol { x: Math.round(9 * root.s); anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 17; ink: Lithic.fg3 }
-                TextInput {
-                    id: filter
-                    x: Math.round(34 * root.s)
-                    width: parent.width - x - Math.round(8 * root.s)
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: Lithic.fg
-                    selectionColor: Lithic.alpha(Lithic.sel, 0.35)
-                    font.family: Look.sans
-                    font.pixelSize: Math.round(13 * root.s)
-                    renderType: Text.NativeRendering
-                    clip: true
-                    Text2 {
-                        visible: filter.text.length === 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: I18n.tr("Find a language")
-                        px: 13
-                        color: Lithic.fg3
-                    }
-                }
-            }
-            Item { visible: root.kind === "language"; width: 1; height: Math.round(6 * root.s) }
             Micro {
                 visible: root.kind === "language" && root.lists.recent.length > 0
                 x: Math.round(10 * root.s)
@@ -171,8 +188,22 @@ Bubble {
                 x: Math.round(10 * root.s)
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Math.round(7 * root.s)
-                Text2 { anchors.baseline: nat.baseline; text: r.modelData.name; px: 13; color: r.cur ? Look.cursorInk : Lithic.fg }
-                Text2 { id: nat; visible: !!r.modelData.native && r.modelData.native !== r.modelData.name; text: r.modelData.native || ""; px: 12; color: Lithic.fg3 }
+                width: parent.width - x - Math.round((r.modelData.chosen ? 32 : 10) * root.s)
+                Text2 {
+                    id: nameLabel
+                    width: Math.min(implicitWidth, parent.width)
+                    text: r.modelData.name
+                    px: 13
+                    color: r.cur ? Look.cursorInk : Lithic.fg
+                }
+                Text2 {
+                    anchors.baseline: nameLabel.baseline
+                    width: Math.max(0, parent.width - nameLabel.width - parent.spacing)
+                    visible: !!r.modelData.native && r.modelData.native !== r.modelData.name
+                    text: r.modelData.native || ""
+                    px: 12
+                    color: Lithic.fg3
+                }
             }
             Symbol {
                 anchors.right: parent.right

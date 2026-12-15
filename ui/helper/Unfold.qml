@@ -21,8 +21,8 @@ Item {
     property string fromPart: "menu"
     property string toPart: "dialog"
     property real m: 1                       // eased progress: 0 on the opener, 1 as the surface
-    property color fromFill: Lithic.paint(root.fromPart)
-    readonly property color toFill: Lithic.paint(root.toPart)
+    property color fromFill: Look.plane(root.fromPart)
+    readonly property color toFill: Look.plane(root.toPart)
     readonly property color toStroke: Lithic.paint(root.toPart + "Stroke")
     default property alias content: holder.data
     readonly property bool rounded: Look.rounded

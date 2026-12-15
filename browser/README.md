@@ -27,6 +27,8 @@ enable` or `oni-helper browser disable` to control selection actions.
 
 - **Chromium** can request installation from the desktop's verified
   helper-enabled CRX through the user's External Extensions directory.
+  It also recognizes the signed 1.2.0 build at
+  `~/.local/share/oni-helper/browser/ryoku-1.2.0.crx` when its digest matches.
   Restart Chromium and approve the extension. Existing records stay intact.
   If the signed build is missing, use the unpacked extension.
 - **Chromium-based browsers** can load the extension from
@@ -69,6 +71,18 @@ When the helper is enabled, the background script registers
 the exclusion list. It ignores selections in private windows. Turning
 the helper off unregisters these scripts and detaches them from open tabs.
 
+With extension 1.2.0 or newer, right-click an image on a web page and
+choose **Ask Oni about this image**. Oni opens the image in the desktop
+helper. You can ask a question or translate the text in the image. Reload
+an unpacked extension after updating it to enable the new context menu.
+
+Only choosing the menu item requests the image. Private windows and
+excluded pages are ignored. The extension redraws just the chosen image
+as a PNG, at most 1600 pixels on its longest edge and 2 MiB. If the page
+cannot read a cross-origin image, the extension tries the image address
+once without cookies or a referrer and refuses redirects. For a protected
+image, select a region on the desktop instead.
+
 The native protocol uses a four-byte native-endian length followed by UTF-8
 JSON. The background script validates each page message against the sender,
 tab, frame and site. It rate-limits selections before forwarding them.
@@ -76,6 +90,7 @@ tab, frame and site. It rate-limits selections before forwarding them.
 | type | fields |
 |---|---|
 | `selection` | `tab, frame, text, rect{x,y,w,h}, point{x,y}\|null, dpr, zoom, mode: read\|write, editable, url, title` |
+| `image` | `tab, frame, url, title, data` (base64 PNG, empty if unreadable) |
 | `clear` | `tab` |
 | `page` | `tab, req, text, title, url, lang, truncated` (reply to `collect`) |
 | `done` | `tab, req, op, ok, reason` (`changed`, `nofield`, `secret`) |

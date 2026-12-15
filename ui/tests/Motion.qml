@@ -56,7 +56,7 @@ ShellRoot {
                 if (win.stageT < 0.25) return;
                 test.check(win.writing, "expected streaming chat");
                 bounds = win.stageBox;
-                win.outsidePress();
+                win.fold("shrunk");
                 test.check(win.stageBox === bounds, "collapse jumped during entry");
                 test.check(!win.modal && win.view === "window", "collapse discarded live chat or kept focus");
                 break;
@@ -71,9 +71,23 @@ ShellRoot {
             case 3:
                 if (win.stageT !== 1) return;
                 test.check(win.view === "window" && win.modal && win.writing, "chat did not resume");
-                Lithic.motionScale = 2;
                 bounds = win.stageBox;
-                win.closeAll();
+                if (!win.menuOpen) {
+                    Lithic.motionScale = 2;
+                    win.pinned = true;
+                    win.openMenu("regen", "window");
+                    win.outsidePress();
+                    test.check(win.pinned && !win.menuOpen && !win.closing, "outside press dismissed pinned chat");
+                    win.pinned = false;
+                    win.backdropPress(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+                    test.check(!win.closing, "blank space inside the bubble counted as an outside press");
+                    win.openMenu("regen", "window");
+                    return;
+                }
+                // Let the menu reach its full exit duration so it can outlive the chat.
+                if (win.menuR !== 1) return;
+                win.backdropPress(1, 1);
+                test.check(win.closing && !win.modal && !win.menuOpen, "stream or menu needed a second outside press");
                 test.frame(1, "none");
                 frames = 0;
                 break;
@@ -124,10 +138,22 @@ ShellRoot {
             case 9:
                 if (!win || win.view !== "composer") return;
                 oni.drafts = {};
+                win.origin = "pill";
                 win.outsidePress();
-                test.check(!win.modal && oni.drafts[""] === "unsent", "outside click trapped focus or lost draft");
+                test.check(!win.modal && !win.pillUp && oni.drafts[""] === "unsent", "outside click reopened pill or lost draft");
                 break;
             case 10:
+                if (oni.up) return;
+                test.frame(6, "pill");
+                break;
+            case 11:
+                if (!win || !win.pillUp) return;
+                win.openMenu("more", "pill");
+                win.openSub("translate");
+                win.backdropPress(1, 1);
+                test.check(!win.menuOpen && !win.pillUp && !win.modal, "outside press left language menu or pill visible");
+                break;
+            case 12:
                 if (oni.up) return;
                 console.log("Oni motion passed", Lithic.design);
                 Qt.quit();

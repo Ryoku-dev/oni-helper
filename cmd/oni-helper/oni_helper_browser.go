@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,9 +21,13 @@ import (
 // that name it. Page content is untrusted data: it is shown and sent to a
 // model as quoted text, never acted on.
 
+// Room for a base64-encoded 2 MiB PNG and its envelope. Other messages
+// retain the smaller text limit.
+const oniBrowserFrameLimit = 3 << 20
 const oniHelperBrowserFresh = 10 * time.Minute
 
 type oniHelperBrowserMessage struct {
+	Data     string          `json:"data"`
 	Type     string          `json:"type"`
 	Tab      int64           `json:"tab"`
 	Frame    int64           `json:"frame"`
@@ -61,7 +66,7 @@ func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 		Browser string                  `json:"browser"`
 		Msg     oniHelperBrowserMessage `json:"msg"`
 	}
-	if len(raw) > 128<<10 || json.Unmarshal(raw, &call) != nil {
+	if len(raw) > oniBrowserFrameLimit || json.Unmarshal(raw, &call) != nil || (len(raw) > 128<<10 && call.Msg.Type != "image") {
 		return nil, errors.New("Could not read the browser message")
 	}
 	if !oniHelperHostID(call.Host, peer) || !allowed(peer) {
@@ -81,6 +86,8 @@ func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 		h.mu.Unlock()
 	case "page":
 		return map[string]bool{"ok": true}, nil
+	case "image":
+		return nil, h.browserImage(epoch, m)
 	case "selection":
 		return nil, h.browserSelection(epoch, call.Host, peer, m)
 	case "clear":
@@ -163,6 +170,37 @@ func oniHelperSiteHost(raw string) string {
 		return ""
 	}
 	return strings.ToLower(u.Hostname())
+}
+
+// Only the selected pixels go into the composer. Do not carry over a text
+// selection, page address or title from the browser.
+func (h *oniHelper) browserImage(epoch uint64, m oniHelperBrowserMessage) error {
+	site := oniHelperSiteHost(m.URL)
+	if site == "" || len(m.URL) > 4096 || m.Tab < 0 || m.Frame < 0 {
+		return errors.New("Could not read the image source")
+	}
+	win := h.focused()
+	if h.siteDisabled(site) || h.appDisabled(win.App) {
+		return nil
+	}
+	raw, err := base64.StdEncoding.Strict().DecodeString(m.Data)
+	var data string
+	if err == nil && len(raw) <= oniScreenImageLimit {
+		data, _ = oniScreenImage(raw)
+	}
+	if data == "" {
+		h.notice(epoch, "Could not read this image. Try selecting a region instead.")
+		return nil
+	}
+	h.mu.Lock()
+	locate := h.locate
+	h.mu.Unlock()
+	anchor, _, ok := locate()
+	if !ok {
+		anchor = oniHelperAnchor{Output: win.Output, Kind: "probe"}
+	}
+	sel := oniHelperSelection{App: win.App, Mode: "read", Source: "browser", Host: site, HasImage: true, image: data}
+	return h.present(epoch, sel, nil, anchor, true)
 }
 
 // browserSelection keeps the tab's selection and shows the pill at it,

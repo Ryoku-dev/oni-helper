@@ -190,7 +190,9 @@ Bubble {
                     id: placeholder
                     visible: input.text.length === 0
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.quote.length ? I18n.tr("Ask about the selection") : I18n.tr("Ask Oni anything")
+                    text: root.quote.length ? I18n.tr("Ask about the selection")
+                        : root.context.some(item => item.key === "image" && item.on) ? I18n.tr("Ask about this image")
+                        : I18n.tr("Ask Oni anything")
                     px: 16
                     color: Lithic.fg2
                 }

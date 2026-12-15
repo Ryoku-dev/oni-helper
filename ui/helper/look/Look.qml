@@ -36,9 +36,15 @@ Singleton {
     readonly property color onAccent: Lithic.onGold
     // ── planes: every helper surface floats over somebody else's page. The
     // pill, menus and lists are menus; the composer, answer and dictionary dialogs
-    readonly property color menu: Lithic.paint("menu")
+    // Keep floating dark surfaces close to the desktop ground. Stacking the
+    // full elevation paints makes a small helper much brighter than the page.
+    function plane(part) {
+        const paint = Lithic.paint(part);
+        return look.dark ? Lithic.mix(Lithic.ground, paint, 0.12) : paint;
+    }
+    readonly property color menu: look.plane("menu")
     readonly property color menuStroke: Lithic.paint("menuStroke")
-    readonly property color bubble: Lithic.paint("dialog")
+    readonly property color bubble: look.plane("dialog")
     // a hairline only where the style gives the edge a colour
     function edge(stroke) { return Qt.color(stroke).a > 0 ? 1 : 0 }
     // each design's own lift, two layers at most
@@ -50,14 +56,15 @@ Singleton {
     readonly property real bleed: 30
 
     // a field (input) inside a bubble
-    readonly property color well: Lithic.paint("field")
+    readonly property color well: look.dark ? Lithic.mix(look.bubble, look.accent, 0.075) : Lithic.paint("field")
     readonly property color wellStroke: Lithic.paint("fieldStroke")
     readonly property color wellFocus: Lithic.paint("fieldFocus")
 
-    // a card set into a dialog: the quote, a sense, code, the deck. Two planes
+    // A card set into a dialog for quotes, senses and code. Two planes
     // that touch never share a role: where the style's card is the dialog's own
     // tone and has no line, it takes the field's tone instead
-    readonly property color inset: Qt.colorEqual(Lithic.paint("card"), look.bubble) && Qt.color(Lithic.paint("cardStroke")).a === 0
+    readonly property color inset: look.dark ? Lithic.mix(look.bubble, look.accent, 0.055)
+        : Qt.colorEqual(Lithic.paint("card"), look.bubble) && Qt.color(Lithic.paint("cardStroke")).a === 0
         ? Lithic.paint("field") : Lithic.paint("card")
     readonly property color insetStroke: Lithic.paint("cardStroke")
 
@@ -68,7 +75,7 @@ Singleton {
     readonly property color cursorRow: look.hover
     readonly property color cursorInk: Lithic.paint("rowInk")
     // the one tonal action (the Oni mark, a chosen chip)
-    readonly property color tonal: Lithic.paint("buttonTonal")
+    readonly property color tonal: look.dark ? Lithic.mix(look.bubble, Lithic.paint("buttonTonal"), 0.68) : Lithic.paint("buttonTonal")
     readonly property color tonalInk: Lithic.paint("buttonTonalInk")
     // a pinned glyph, a chosen check
     readonly property color pinInk: Lithic.goldInk
@@ -78,13 +85,7 @@ Singleton {
     readonly property color capStroke: Lithic.paint("keyStroke")
     readonly property color danger: Lithic.jasper
 
-    // ── the answer's layers: the deck at the window's foot and code are cards
-    // set into it, the person's own words on the design's tonal container
-    readonly property color deck: look.inset
-    readonly property color deckStroke: look.insetStroke
-    // the deck's own lift where the design lifts things (dark only: in the
-    // light a lower tone already sets it apart)
-    readonly property var deckShadow: look.dark && !look.lithic ? { y: 2, blur: 10, a: 0.35 } : null
+    // The writer's own words use the design's tonal container.
     readonly property color userFill: look.tonal
     readonly property color userInk: look.tonalInk
     readonly property color codeWell: look.inset
@@ -154,8 +155,7 @@ Singleton {
         : LithicTokens.motion.curveMorph
     readonly property var foldCurve: look.fluent ? [0.7, 0, 1, 0.5] : [0.3, 0, 0.8, 0.15]
     readonly property real bow: look.fluent ? 0 : look.lithic ? LithicTokens.size.morphBow : 12
-    // a size that changes in place (the window while it writes, the quote opening)
-    readonly property bool sizeSprings: look.material || look.adwaita
+    // Expanding the quote in place
     readonly property int sizeMs: look.fluent ? 250 : 240
     readonly property var sizeCurve: look.fluent ? [0, 0, 0, 1] : LithicTokens.motion.curveMorph
     readonly property int pinMs: look.fluent ? 120 : 160

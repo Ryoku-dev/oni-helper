@@ -6,6 +6,7 @@
   "use strict";
 
   // Caps on what crosses into the desktop. The host and daemon cap again.
+  const MAX_IMAGE = 2 * 1024 * 1024;
   const MAX_SELECTION = 64 * 1024;
   const MAX_PAGE = 200 * 1024;
   const MAX_TITLE = 512;
@@ -348,6 +349,27 @@
     return out.length > MAX_HIGHLIGHTS ? out.slice(out.length - MAX_HIGHLIGHTS) : out;
   }
 
+  // Encode only the chosen image, never the visible tab. Redrawing strips metadata.
+  async function imagePNG(image) {
+    const w = image.naturalWidth || image.width, h = image.naturalHeight || image.height;
+    if (!w || !h) return "";
+    let scale = Math.min(1, 1600 / Math.max(w, h));
+    for (let attempt = 0; attempt < 3; attempt++, scale *= 0.65) {
+      const canvas = new OffscreenCanvas(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      const blob = await canvas.convertToBlob({ type: "image/png" });
+      if (blob.size > MAX_IMAGE) continue;
+      // Firefox isolates the canvas buffer from content-script typed arrays.
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(",")[1]);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+    }
+    return "";
+  }
+
   // Rate limiter for selection frames: at most `max` per `ms` per key.
   function limiter(max, ms) {
     const seen = new Map();
@@ -379,6 +401,8 @@
 
   const api = {
     call,
+    MAX_IMAGE,
+    imagePNG,
     MAX_SELECTION,
     MAX_PAGE,
     MAX_WRITE,

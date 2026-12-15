@@ -28,7 +28,7 @@ Bubble {
     signal explain()
 
     width: Math.round(380 * root.s)
-    height: col.implicitHeight + Math.round(14 * root.s)
+    height: Math.round(300 * root.s)
 
     readonly property var order: ["speak", "close", "copy", "lang", "explain"]
     function key(event) {
@@ -113,73 +113,84 @@ Bubble {
                 onClicked: root.close()
             }
         }
-        Shape {
+        Flickable {
             width: parent.width
-            height: Math.max(Math.round(52 * root.s), tr.y + tr.implicitHeight + Math.round(8 * root.s))
-            part: "card"
-            fill: Look.tonal
-            Micro { x: Math.round(12 * root.s); y: Math.round(8 * root.s); text: root.target; color: Lithic.alpha(Look.tonalInk, 0.7) }
-            Working {
-                x: Math.round(12 * root.s)
-                y: Math.round(26 * root.s)
-                visible: root.writing && root.entry.translation === ""
-                active: visible
-                size: Math.round(15 * root.s)
-            }
-            Text2 {
-                id: tr
-                x: Math.round(12 * root.s)
-                y: Math.round(22 * root.s)
-                width: parent.width - x - Math.round(44 * root.s)
-                text: root.entry.translation
-                px: 16
-                w: Font.DemiBold
-                wrapMode: Text.Wrap
-                maximumLineCount: 3
-                color: Look.tonalInk
-            }
-            IconButton {
-                anchors.right: parent.right
-                anchors.rightMargin: Math.round(6 * root.s)
-                anchors.verticalCenter: parent.verticalCenter
-                box: 28
-                glyph: root.copied ? "check" : "content_copy"
-                glyphSize: 16
-                label: I18n.tr("Copy the translation")
-                enabled: root.entry.translation !== ""
-                lit: root.ring && root.cursor === "copy"
-                focusShown: root.ring && root.cursor === "copy"
-                onClicked: root.copyTranslation(root.entry.translation)
-            }
-        }
-        Item { width: 1; height: Math.round(8 * root.s) }
-        Repeater {
-            model: root.entry.senses
-            delegate: Column {
-                id: sense
-                required property var modelData
-                width: col.width
-                spacing: Math.round(3 * root.s)
-                topPadding: Math.round(8 * root.s)
-                bottomPadding: Math.round(6 * root.s)
-                Micro { text: sense.modelData.pos }
-                Text2 { width: parent.width; text: sense.modelData.def; textFormat: Text.PlainText; px: 14; wrapMode: Text.Wrap; elide: Text.ElideNone }
-                Text {
-                    visible: sense.modelData.ex !== ""
+            height: Math.max(0, root.height - Math.round(116 * root.s) - divider.height)
+            contentHeight: meanings.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            Column {
+                id: meanings
+                width: parent.width
+                Shape {
                     width: parent.width
-                    text: Dictionary.mark(sense.modelData.ex, root.word, Lithic.alpha(Lithic.sel, Look.dark ? 0.28 : 0.22), Lithic.fg)
-                    textFormat: Text.RichText
-                    wrapMode: Text.Wrap
-                    color: Lithic.fg2
-                    font.family: Look.sans
-                    font.pixelSize: Math.round(13 * root.s)
-                    font.italic: true
-                    renderType: Text.NativeRendering
+                    height: Math.max(Math.round(52 * root.s), tr.y + tr.implicitHeight + Math.round(8 * root.s))
+                    part: "card"
+                    fill: Look.tonal
+                    Micro { x: Math.round(12 * root.s); y: Math.round(8 * root.s); text: root.target; color: Lithic.alpha(Look.tonalInk, 0.7) }
+                    Working {
+                        x: Math.round(12 * root.s)
+                        y: Math.round(26 * root.s)
+                        visible: root.writing && root.entry.translation === ""
+                        active: visible
+                        size: Math.round(15 * root.s)
+                    }
+                    Text2 {
+                        id: tr
+                        x: Math.round(12 * root.s)
+                        y: Math.round(22 * root.s)
+                        width: parent.width - x - Math.round(44 * root.s)
+                        text: root.entry.translation
+                        px: 16
+                        w: Font.DemiBold
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        color: Look.tonalInk
+                    }
+                    IconButton {
+                        anchors.right: parent.right
+                        anchors.rightMargin: Math.round(6 * root.s)
+                        anchors.verticalCenter: parent.verticalCenter
+                        box: 28
+                        glyph: root.copied ? "check" : "content_copy"
+                        glyphSize: 16
+                        label: I18n.tr("Copy the translation")
+                        enabled: root.entry.translation !== ""
+                        lit: root.ring && root.cursor === "copy"
+                        focusShown: root.ring && root.cursor === "copy"
+                        onClicked: root.copyTranslation(root.entry.translation)
+                    }
                 }
+                Item { width: 1; height: Math.round(8 * root.s) }
+                Repeater {
+                    model: root.entry.senses
+                    delegate: Column {
+                        id: sense
+                        required property var modelData
+                        width: col.width
+                        spacing: Math.round(3 * root.s)
+                        topPadding: Math.round(8 * root.s)
+                        bottomPadding: Math.round(6 * root.s)
+                        Micro { text: sense.modelData.pos }
+                        Text2 { width: parent.width; text: sense.modelData.def; textFormat: Text.PlainText; px: 14; wrapMode: Text.Wrap; elide: Text.ElideNone }
+                        Text {
+                            visible: sense.modelData.ex !== ""
+                            width: parent.width
+                            text: Dictionary.mark(sense.modelData.ex, root.word, Lithic.alpha(Lithic.sel, Look.dark ? 0.28 : 0.22), Lithic.fg)
+                            textFormat: Text.RichText
+                            wrapMode: Text.Wrap
+                            color: Lithic.fg2
+                            font.family: Look.sans
+                            font.pixelSize: Math.round(13 * root.s)
+                            font.italic: true
+                            renderType: Text.NativeRendering
+                        }
+                    }
+                }
+                Item { width: 1; height: Math.round(8 * root.s) }
             }
         }
-        Item { width: 1; height: Math.round(8 * root.s) }
-        Rule { width: parent.width }
+        Rule { id: divider; width: parent.width }
         Item {
             width: parent.width
             height: Math.round(46 * root.s)

@@ -4,11 +4,12 @@ import QtQuick
 import Lithic
 import Ryoku.Ui.Singletons
 import "look"
+import "placement.js" as Placement
 
-// The selection pill: Oni's mark (opens the composer), up to three pinned
+// The selection pill: Oni's mark (opens the composer), up to eight pinned
 // actions, ⋮ (the whole menu), a hairline, and × (hide / off here / off
 // everywhere). It never takes the keyboard on its own: the page keeps its
-// selection and focus. With the keyboard (Super+Shift+O) ←/→ move, 1–3 run
+// selection and focus. With the keyboard (Super+Shift+O) ←/→ move, 1–8 run
 // a pin, Enter or Space act, ↓ or M open the menu, Esc hides.
 Bubble {
     id: root
@@ -20,7 +21,6 @@ Bubble {
     property bool ring: false             // drawn only for keyboard use
     property string open: ""              // "more" | "close" | pin id + ":list": its menu is unfolded
     readonly property real pad: Math.round(6 * root.s)
-    readonly property bool labelled: root.pins.length <= 3
     signal mark()
     signal pin(string id)
     signal pinList(string id)
@@ -43,7 +43,7 @@ Bubble {
         return out;
     }
     function titleOf(p) {
-        return p.list === "language" ? I18n.tr("Translate into %1").arg(root.language) : String(p.title || p.id);
+        return p.list === "language" ? I18n.tr("Translate into %1").arg(root.language) : I18n.tr(String(p.title || p.id));
     }
     function item(key) {
         const list = key.endsWith(":list");
@@ -84,7 +84,7 @@ Bubble {
         if (k === Qt.Key_Down || k === Qt.Key_M) { root.ring = true; root.cursor = "more"; root.more(); return true; }
         if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) { root.activate(root.cursor || "mark"); return true; }
         if (k === Qt.Key_Escape) { root.hide(); return true; }
-        if (k >= Qt.Key_1 && k <= Qt.Key_3) {
+        if (k >= Qt.Key_1 && k <= Qt.Key_8) {
             const n = k - Qt.Key_1;
             if (n < root.pins.length)
                 root.pin(root.pins[n].id);
@@ -138,59 +138,33 @@ Bubble {
             delegate: Row {
                 id: pinRow
                 required property var modelData
-                required property int index
                 readonly property Item chevron: lister.visible ? lister : null
                 objectName: pinRow.modelData.id
                 spacing: 0
                 IconButton {
-                    id: main
                     glyph: pinRow.modelData.glyph || "bolt"
                     label: root.titleOf(pinRow.modelData)
-                    width: root.labelled ? Math.max(height, pinLabel.x + pinLabel.width + Math.round(10 * root.s)) : height
-                    glyphCenter: root.labelled ? Math.round(16 * root.s) : -1
                     lit: root.ring && root.cursor === pinRow.modelData.id
                     focusShown: root.ring && root.cursor === pinRow.modelData.id
                     cutTopRight: pinRow.modelData.list ? Lithic.style.corner.splitInner : cut
                     cutBottomRight: cutTopRight
                     onClicked: root.pin(pinRow.modelData.id)
                     onHoveredChanged: root.hovering(pinRow.modelData.id, hovered)
-                    Text2 {
-                        id: pinLabel
-                        visible: root.labelled
-                        x: Math.round(30 * root.s)
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, Math.round(80 * root.s))
-                        text: pinRow.modelData.title || root.titleOf(pinRow.modelData)
-                        px: 13
-                        color: main.ink
-                    }
                 }
-                Shape {
+                IconButton {
                     id: lister
                     visible: !!pinRow.modelData.list
-                    width: Math.round(14 * root.s)
-                    height: Math.round(32 * root.s)
-                    part: "iconButton"
+                    width: Math.round(20 * root.s)
+                    glyph: "expand_more"
+                    glyphSize: 16
+                    label: I18n.tr("Choose a language")
                     cutTopLeft: Lithic.style.corner.splitInner
                     cutBottomLeft: cutTopLeft
-                    readonly property bool lit: chevArea.containsMouse || (root.ring && root.cursor === pinRow.modelData.id + ":list")
-                        || root.open === pinRow.modelData.id + ":list"
-                    fill: lister.lit ? Look.hover : "transparent"
-                    Symbol { anchors.centerIn: parent; name: "expand_more"; size: 14; ink: lister.lit ? Lithic.fg : Lithic.fg3 }
-                    MouseArea {
-                        id: chevArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.pinList(pinRow.modelData.id)
-                        onContainsMouseChanged: root.hovering(pinRow.modelData.id, containsMouse)
-                    }
-                    FocusRing {
-                        anchors.fill: parent
-                        anchors.margins: -outset
-                        keyboardFocusVisible: root.ring && root.cursor === pinRow.modelData.id + ":list"
-                        part: lister.part
-                    }
+                    lit: root.ring && root.cursor === pinRow.modelData.id + ":list"
+                    focusShown: lit
+                    chosen: root.open === pinRow.modelData.id + ":list"
+                    onClicked: root.pinList(pinRow.modelData.id)
+                    onHoveredChanged: root.hovering(pinRow.modelData.id + ":list", hovered)
                 }
             }
         }
@@ -233,13 +207,19 @@ Bubble {
             }
             return 0;
         }
-        x: Math.round(tip.at.x + tip.at.width / 2 - tip.width / 2)
-        y: root.height + Math.round(6 * root.s)
+        // Keep the full action name on screen even at an output edge.
+        readonly property var place: visible && root.parent ? Placement.menu(
+            Qt.rect(root.x, root.y, root.width, root.height),
+            root.x + tip.at.x + (tip.at.width - tip.width) / 2, null,
+            tip.width, tip.height, root.parent.width, root.parent.height, root.s) : null
+        x: tip.place ? Math.round(tip.place.x - root.x) : 0
+        y: tip.place ? Math.round(tip.place.y - root.y) : 0
         text: {
             const k = root.tipShown;
             if (k === "mark") return I18n.tr("Ask Oni");
             if (k === "more") return I18n.tr("More actions");
             if (k === "close") return I18n.tr("Hide");
+            if (k.endsWith(":list")) return I18n.tr("Choose a language");
             for (let i = 0; i < root.pins.length; i++) {
                 if (root.pins[i].id === k)
                     return root.titleOf(root.pins[i]);

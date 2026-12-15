@@ -58,21 +58,27 @@ function side(row, menuBox, w, h, W, H, s) {
     return { x: clampX(x, w, W, m), y: clampY(row.y - pad, cap, H, m), h: cap, edge: onRight ? "right" : "left" };
 }
 
-// A surface that grows from another keeps its top-left, then goes below the
-// selection if it fits, else above it, else on the roomier side with the
-// height capped to that room (the answer scrolls), else clamped over it.
+// Prefer the opener's side. If there is too little room to read there,
+// try the other side before covering any part of the selection.
 function grow(left, top, w, h, W, H, anchor, s, minH) {
     var m = margin * s, g = gap * s;
     var l = lines(anchor);
     var x = clampX(left, w, W, m);
     var below = H - m - top;
     var aboveRoom = l.top - g - m;
-    if (top >= l.bottom && h <= below) return { x: x, y: top, h: h };
+    // Keep the opener's side of the selection whenever a usable viewport fits.
+    var minimum = (minH || 300) * s;
+    if (top >= l.bottom && below >= Math.min(minimum, h))
+        return { x: x, y: top, h: Math.min(below, h) };
+    if (top < l.top && aboveRoom >= Math.min(minimum, h)) {
+        var height = Math.min(h, aboveRoom);
+        return { x: x, y: l.top - g - height, h: height };
+    }
     var belowSel = H - m - (l.bottom + g);
-    if (h <= belowSel) return { x: x, y: Math.max(top, l.bottom + g), h: h };
+    if (h <= belowSel) return { x: x, y: l.bottom + g, h: h };
     if (h <= aboveRoom) return { x: x, y: l.top - g - h, h: h };
     var room = Math.max(belowSel, aboveRoom);
-    if (room >= (minH || 300) * s) {
+    if (room >= minimum) {
         if (room === belowSel) return { x: x, y: l.bottom + g, h: room };
         return { x: x, y: m, h: room };
     }
@@ -96,14 +102,6 @@ function atPointer(anchor, w, h, W, H, s) {
     return { x: x, y: clampY(anchor.y + 16 * s, h, H, m) };
 }
 
-// A height change while it writes moves the bottom edge; when the bottom
-// would cross the margin the whole surface moves up instead
-function keepInside(y, h, H, s) {
-    var m = margin * s;
-    if (y + h <= H - m) return y;
-    return Math.max(m, H - m - h);
-}
-
 // A dragged surface that ends past a margin comes back inside
 function settle(x, y, w, h, W, H, s) {
     var m = margin * s;
@@ -111,4 +109,4 @@ function settle(x, y, w, h, W, H, s) {
 }
 
 if (typeof module !== "undefined")
-    module.exports = { margin: margin, lines: lines, pill: pill, menu: menu, side: side, grow: grow, atPointer: atPointer, keepInside: keepInside, settle: settle };
+    module.exports = { margin: margin, lines: lines, pill: pill, menu: menu, side: side, grow: grow, atPointer: atPointer, settle: settle };

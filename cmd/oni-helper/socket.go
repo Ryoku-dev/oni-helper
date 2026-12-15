@@ -184,11 +184,11 @@ func (d *daemon) servePeer(ctx context.Context, c *net.UnixConn) {
 		}()
 	}
 	in := bufio.NewScanner(c)
-	in.Buffer(nil, 2<<20)
+	in.Buffer(nil, oniBrowserFrameLimit+1024)
 	first := true
 	for in.Scan() {
 		var r request
-		if json.Unmarshal(in.Bytes(), &r) != nil {
+		if json.Unmarshal(in.Bytes(), &r) != nil || (len(in.Bytes()) > 2<<20 && r.Method != "oni.helper.browser") {
 			return
 		}
 		if first {

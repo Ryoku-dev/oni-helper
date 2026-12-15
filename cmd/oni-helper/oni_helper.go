@@ -60,15 +60,17 @@ type oniHelperAnchor struct {
 }
 
 type oniHelperSelection struct {
-	Text    string `json:"text"`
-	Mode    string `json:"mode"`
-	Source  string `json:"source"`
-	App     string `json:"app"`
-	URL     string `json:"url"`
-	Host    string `json:"host"`
-	Title   string `json:"title"`
-	Replace bool   `json:"replace"`
-	Chars   int    `json:"chars"`
+	HasImage bool   `json:"hasImage,omitempty"`
+	image    string // Private to the daemon, never part of a UI frame.
+	Text     string `json:"text"`
+	Mode     string `json:"mode"`
+	Source   string `json:"source"`
+	App      string `json:"app"`
+	URL      string `json:"url"`
+	Host     string `json:"host"`
+	Title    string `json:"title"`
+	Replace  bool   `json:"replace"`
+	Chars    int    `json:"chars"`
 }
 
 // oniHelperPage is one answer in the window's thread. Pages that share a Turn
@@ -543,7 +545,7 @@ func (h *oniHelper) region(output string, x, y, w, hgt int) error {
 // present publishes the surface for a selection (or none) at its anchor.
 func (h *oniHelper) present(epoch uint64, sel oniHelperSelection, target *oniReplaceTarget, anchor oniHelperAnchor, composer bool) error {
 	copied := ""
-	if sel.Text == "" {
+	if sel.Text == "" && !sel.HasImage {
 		if text, err := h.readText(false); err == nil {
 			copied = text
 		}
@@ -552,6 +554,13 @@ func (h *oniHelper) present(epoch uint64, sel oniHelperSelection, target *oniRep
 	if !h.current(epoch) {
 		h.mu.Unlock()
 		return errOniHelperOff
+	}
+	if sel.HasImage {
+		if !h.settings.browserOn() || slices.Contains(h.settings.DisabledSites, sel.Host) || slices.Contains(h.settings.DisabledApps, sel.App) {
+			h.mu.Unlock()
+			return nil
+		}
+		h.browser = nil
 	}
 	stopRun, stopSpeak := h.runStop, h.speakStop
 	h.clearLocked()

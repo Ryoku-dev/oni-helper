@@ -94,6 +94,7 @@ type oniHelperRunRequest struct {
 	Copied   bool     `json:"copied"`
 	Context  []string `json:"context"`
 	Image    string   `json:"image"`
+	ImageSeq uint64   `json:"imageSeq"`
 }
 
 func (h *oniHelper) query(ctx context.Context, stdin []byte, failure string, args ...string) ([]byte, error) {
@@ -140,6 +141,14 @@ func (h *oniHelper) startRun(req oniHelperRunRequest) (int, error) {
 	if !h.current(epoch) {
 		h.mu.Unlock()
 		return 0, errOniHelperOff
+	}
+	// A delayed Send must never pick up a newer image.
+	if req.ImageSeq != 0 {
+		if h.frame.Seq != req.ImageSeq || h.selection.image == "" || len(images) > 0 {
+			h.mu.Unlock()
+			return 0, errors.New("Choose the image again")
+		}
+		images = []oniHelperImage{{Mime: "image/png", Data: h.selection.image}}
 	}
 	text := h.selection.Text
 	if req.Text != "" {

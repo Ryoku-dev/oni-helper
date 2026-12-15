@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -102,11 +103,14 @@ class HubTest(unittest.TestCase):
         shutil.copyfile(SCRIPT, self.base / "register.py")
         self.external = self.config / "chromium/External Extensions/anelliohcjmclnbdmacmnnbjoogpifaa.json"
 
-    def hub(self, *args, ok=True, signed=None):
+    def hub(self, *args, ok=True, signed=None, image_digest=None):
         command = [sys.executable, "-I", "register.py", "hub"]
-        if signed is not None:
-            command = [sys.executable, "-B", "-c",
-                       f"import register, sys; register.known_crx = lambda: {signed}; register.hub(sys.argv[1:])"]
+        if signed is not None or image_digest is not None:
+            setup = ("register.known_crx = lambda: register.external_record(register.CRX, '1.1.0')"
+                     if signed else "register.known_crx = lambda: None")
+            if image_digest:
+                setup = f"register.PACKAGES = [(register.IMAGE_CRX, register.os.getuid(), '1.2.0', {image_digest!r})]"
+            command = [sys.executable, "-B", "-c", f"import register, sys; {setup}; register.hub(sys.argv[1:])"]
         result = subprocess.run([*command, *args], cwd=self.base, env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, ok, result)
         if not ok:
@@ -181,6 +185,22 @@ class HubTest(unittest.TestCase):
         launcher.write_text("other launcher")
         self.hub("install", "chromium", signed=True, ok=False)
         self.assertEqual(launcher.read_text(), "other launcher")
+        self.assertFalse(self.external.exists())
+
+    def test_signed_image_bundle_uses_only_the_pinned_digest(self):
+        bundle = self.base / "ryoku-1.2.0.crx"
+        bundle.write_bytes(b"test signed bundle")
+        digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
+        bundle.chmod(0o666)
+        self.assertFalse(self.hub("list", image_digest=digest)["chromium"]["automatic"])
+        bundle.chmod(0o600)
+        rows = self.hub("install", "chromium", image_digest=digest)
+        self.assertTrue(rows["chromium"]["pending"])
+        self.assertEqual(json.loads(self.external.read_bytes()),
+                         {"external_crx": str(bundle), "external_version": "1.2.0"})
+        bundle.write_bytes(b"other extension")
+        self.assertFalse(self.hub("list", image_digest=digest)["chromium"]["automatic"])
+        self.hub("remove", "chromium", image_digest=digest)
         self.assertFalse(self.external.exists())
 
     def test_automatic_only_for_verified_package_and_preserve_existing_external_record(self):

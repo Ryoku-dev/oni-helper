@@ -64,6 +64,7 @@ function page(settings) {
   window.top = window;
   const chrome = {
     runtime: {
+      id: "oni",
       lastError: null,
       sendMessage: (m, cb) => {
         sent.push(m.msg);
@@ -103,7 +104,7 @@ function page(settings) {
     sent,
     fire: (type, ev = {}) => listeners.has(type) && listeners.get(type)(Object.assign({ button: 0, target: document.activeElement }, ev)),
     listening: () => listeners.size,
-    deliver: (m) => onMessage(m),
+    deliver: (...args) => onMessage(...args),
   };
 }
 
@@ -144,6 +145,77 @@ test("a selection in a text field is reported in write mode, and written back", 
   // Undo puts the original back.
   p.deliver({ type: "ryoku-helper", msg: { type: "undo", text: "quick", expect: "slow", req: "r2" } });
   assert.equal(area.value, "the quick brown fox");
+});
+
+test("the first page press clears the pill even if the page retains the selection", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const node = { nodeType: 3, parentElement: new Field("p"), textContent: "same same" };
+  const range = {
+    commonAncestorContainer: node, startContainer: node, startOffset: 0,
+    cloneRange: () => ({ ...range }),
+    getBoundingClientRect: () => node.parentElement.getBoundingClientRect(),
+  };
+  p.ctx.window.getSelection = () => ({
+    isCollapsed: false, rangeCount: 1, getRangeAt: () => range,
+    toString: () => node.textContent.slice(range.startOffset, range.startOffset + 4),
+  });
+  p.fire("mouseup");
+  await settle();
+  p.fire("mousedown");
+  assert.deepEqual(p.sent.map((m) => m.type), ["selection", "clear"]);
+  p.fire("mouseup");
+  p.fire("selectionchange");
+  await settle();
+  assert.equal(p.sent.length, 2, "the retained selection reopened the pill");
+
+  // A different occurrence of the same word is a new selection.
+  p.fire("mousedown");
+  range.startOffset = 5;
+  p.fire("mouseup");
+  await settle();
+  assert.deepEqual(p.sent.map((m) => m.type), ["selection", "clear", "selection"]);
+});
+
+test("a desktop dismissal survives delayed selection events until a fresh selection", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const area = new Field("textarea", { value: "example" });
+  p.document.activeElement = area;
+  area.setSelectionRange(0, 7);
+  p.fire("mouseup");
+  await settle();
+  p.deliver({ type: "ryoku-helper", msg: { type: "dismiss" } });
+  p.fire("selectionchange");
+  await settle();
+  assert.deepEqual(p.sent.map((m) => m.type), ["selection"]);
+  area.setSelectionRange(0, 0);
+  p.fire("selectionchange");
+  await settle();
+  area.setSelectionRange(0, 7);
+  p.fire("selectionchange");
+  await settle();
+  assert.deepEqual(p.sent.map((m) => m.type), ["selection", "selection"]);
+});
+
+test("only the extension can read the chosen image from the current, enabled page", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const image = { src: "https://example.org/low", currentSrc: "https://example.org/hi", complete: true, naturalWidth: 300 };
+  p.document.images = [image];
+  const encoded = [], replies = [];
+  p.ctx.RyokuHelperCore.imagePNG = async img => { encoded.push(img); return "pixels"; };
+  const request = (override = {}, id = "oni") => p.deliver({
+    type: "ryoku-image", page: p.ctx.location.href, src: image.currentSrc, ...override,
+  }, { id }, reply => replies.push(reply));
+  request({}, "another-extension");
+  request({ page: "https://example.org/old" });
+  request({ src: image.src });
+  assert.equal(encoded.length, 0);
+  assert.equal(request(), true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(replies, ["pixels"]);
+  p.deliver({ type: "ryoku-helper-settings", enabled: false });
+  request();
+  assert.deepEqual(encoded, [image]);
+  assert.deepEqual(p.sent, []);
 });
 
 test("a password field is never read", async () => {

@@ -36,7 +36,12 @@ CRX = Path("/usr/share/ryoku/browser/ryoku-theme.crx")
 # The palette-only build also uses this extension ID and version. Pin the
 # helper-enabled archive verified with browser/crx3 -verify and its src files.
 CRX_SHA256 = "c8ec3783a9c3e75471fea897eed26d15d2c30914a2a8bb89b53e0f00c8d8d4a1"
-EXTERNAL = {"external_crx": str(CRX), "external_version": "1.1.0"}
+IMAGE_CRX = DIST.parent / "ryoku-1.2.0.crx"
+IMAGE_SHA256 = "9bba3b16042f2ee300974c70506f5377d68a542276ab198f9ae4fec7b12967a8"
+# Prefer the signed image menu build. Existing desktop installations can
+# still offer the earlier selection helper until their package is updated.
+PACKAGES = [(CRX, 0, "1.2.0", IMAGE_SHA256), (IMAGE_CRX, os.getuid(), "1.2.0", IMAGE_SHA256),
+            (CRX, 0, "1.1.0", CRX_SHA256)]
 HELPER_FILES = ("manifest.json", "src/helper-core.js", "src/helper.js", "src/background.js")
 BUNDLE = HELPER_FILES + ("src/content.js", "src/popup.html", "src/popup.js")
 
@@ -152,13 +157,20 @@ def register(action, browser, binary, legacy=False):
     return f"Registered Oni Helper in {manifest}"
 
 
+def external_record(path, version):
+    return {"external_crx": str(path), "external_version": version}
+
+
 def known_crx():
-    try:
-        info = CRX.stat()
-        return (not CRX.is_symlink() and CRX.is_file() and info.st_uid == 0 and not info.st_mode & 0o022
-                and hashlib.sha256(CRX.read_bytes()).hexdigest() == CRX_SHA256)
-    except OSError:
-        return False
+    for path, owner, version, digest in PACKAGES:
+        try:
+            info = path.stat()
+            if (not path.is_symlink() and path.is_file() and info.st_uid == owner and not info.st_mode & 0o022
+                    and hashlib.sha256(path.read_bytes()).hexdigest() == digest):
+                return external_record(path, version)
+        except OSError:
+            continue
+    return None
 
 
 def external_files():
@@ -168,12 +180,13 @@ def external_files():
 
 def external_status():
     path, marker = external_files()
-    if path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink() or not known_crx():
+    package = known_crx()
+    if not package or path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink():
         return False, False
     if not path.exists():
         return not marker.exists() and not marker.is_symlink(), False
     try:
-        pending = path.is_file() and json.loads(path.read_bytes()) == EXTERNAL
+        pending = path.is_file() and json.loads(path.read_bytes()) == package
         return pending, pending
     except (ValueError, OSError):
         return False, False
@@ -181,8 +194,10 @@ def external_status():
 
 def remove_external():
     path, marker = external_files()
-    data = (json.dumps(EXTERNAL) + "\n").encode()
-    if path.parent.is_symlink() or path.parent.parent.is_symlink() or not matches(marker, data):
+    if path.parent.is_symlink() or path.parent.parent.is_symlink():
+        return
+    if not any(matches(marker, (json.dumps(external_record(file, version)) + "\n").encode())
+               for file, _, version, _ in PACKAGES):
         return
     # A desktop installer may have replaced the record with an identical one.
     if not path.is_symlink() and path.exists() and marker.samefile(path):
@@ -195,9 +210,12 @@ def install(browser, row):
         register("install", browser, BINARY)
         return
     path, marker = external_files()
+    package = known_crx()
+    if not package:
+        raise SystemExit("The signed extension changed during setup. Try again.")
     path.parent.mkdir(parents=True, exist_ok=True)
     with marker.open("x") as stream:
-        stream.write(json.dumps(EXTERNAL) + "\n")
+        stream.write(json.dumps(package) + "\n")
     try:
         os.link(marker, path)
         register("install", browser, BINARY)

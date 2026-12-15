@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import Lithic
 import Ryoku.Ui.Singletons
 import "look"
@@ -28,9 +27,6 @@ Bubble {
     property string cursor: ""
     property bool editing: false
     property bool stopGuard: false        // set by the host for 1 s after Esc stopped a run
-    property real maxBody: 100000         // the room the host leaves the answer
-    property bool fit: true               // the reader has not resized it
-    property real fixedHeight: 0
     property alias follow: followUp
     readonly property bool writing: root.phase === "writing"
     readonly property bool failed: root.phase === "error"
@@ -58,10 +54,8 @@ Bubble {
     readonly property real headH: Math.round(62 * root.s)
     readonly property real deckGap: Math.round(10 * root.s)
     readonly property real bodyTop: (quoteBlock.visible ? quoteBlock.y + quoteBlock.height : root.headH) + Math.round(12 * root.s)
-    // the height that shows the whole thread, before any cap
-    readonly property real naturalHeight: root.bodyTop + bodyCol.height + Math.round(14 * root.s) + deck.height + root.deckGap
     width: Math.round(504 * root.s)
-    height: root.fit ? Math.max(Math.round(300 * root.s), Math.min(root.naturalHeight, root.maxBody)) : root.fixedHeight
+    height: Math.round(400 * root.s)
 
     readonly property var order: {
         const out = ["settings", "pin", "close"];
@@ -377,24 +371,12 @@ Bubble {
         }
     }
     // the deck: what to do with the answer, and the next question
-    RectangularShadow {
-        visible: Look.deckShadow !== null
-        anchors.fill: deck
-        offset.y: (Look.deckShadow ? Look.deckShadow.y : 0) * root.s
-        blur: (Look.deckShadow ? Look.deckShadow.blur : 0) * root.s
-        radius: Look.corner(deck.part, deck.width, deck.height, root.s)
-        color: Qt.rgba(Lithic.scrim.r, Lithic.scrim.g, Lithic.scrim.b, Look.deckShadow ? Look.deckShadow.a : 0)
-    }
-    Shape {
+    Item {
         id: deck
         x: root.deckGap
         width: parent.width - 2 * root.deckGap
         height: deckCol.implicitHeight + Math.round(20 * root.s)
         y: parent.height - height - root.deckGap
-        part: "card"
-        fill: Look.deck
-        strokeColor: Look.deckStroke
-        strokeWidth: Look.edge(strokeColor)
         Column {
             id: deckCol
             x: Math.round(10 * root.s)

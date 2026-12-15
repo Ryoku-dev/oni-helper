@@ -228,7 +228,7 @@ func browserEvent(raw json.RawMessage, capable *bool) json.RawMessage {
 			return json.RawMessage(`{"type":"hello"}`)
 		}
 		return nil
-	case "selection", "clear", "page", "done":
+	case "selection", "clear", "page", "done", "image":
 		return raw
 	case "site":
 		// Version 1.1.0 sends a bare hostname. The daemon expects an

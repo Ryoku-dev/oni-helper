@@ -22,9 +22,13 @@ On Niri, `--shortcuts` adds two bindings to your user override after validating 
 | **Super + Shift + O** | `oni-helper open` | Show selection actions, or the question box if there is no selection |
 | **Esc** | `oni-helper dismiss` | Stop a reply in progress or close the current surface |
 
-Find **Oni Helper** in the app launcher or run `oni-helper summon`. Use `oni-helper settings` to open its page in Ryoni. Type a follow-up directly in an answer. Click away during a reply to collapse it and click the small indicator to resume. **Shift + Enter** starts a new line in the prompt.
+Find **Oni Helper** in the app launcher or run `oni-helper summon`. Use `oni-helper settings` to open its page in Ryoni. Type a follow-up directly in an answer. Click outside once to close an unpinned bubble and stop its reply. Pin the answer to keep it open while you work elsewhere. **Shift + Enter** starts a new line in the prompt.
 
 `oni-helper status` shows the state without printing the selected text. `oni-helper disable` and `oni-helper enable` turn the helper off and on.
+
+The selection bar shows up to eight pinned actions as icons. Hover an icon for its name or use keys **1–8**. The arrow beside Translate opens a searchable language list. Answers scroll in place and remember a size you set by dragging the corner.
+
+On a web page with extension 1.2.0 or later, right-click an image and choose **Ask Oni about this image**. Type your question and press Enter. The **Image** chip controls whether Oni sends the image to your chosen model.
 
 ## Connect the browser
 

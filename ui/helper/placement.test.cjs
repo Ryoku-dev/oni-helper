@@ -65,9 +65,11 @@ test('a window too tall for either side is clamped over the selection', () => {
     assert.equal(at.y, H - 12 - 560);
 });
 
-test('a growing window moves up only when its bottom would cross the margin', () => {
-    assert.equal(P.keepInside(300, 400, H, 1), 300);
-    assert.equal(P.keepInside(500, 400, H, 1), H - 12 - 400);
+test('the answer stays on the same side as its opener when the body can scroll', () => {
+    const low = { x: 400, y: 455 };
+    assert.deepEqual(P.grow(280, 473, 460, 400, W, H, low, 1, 300), { x: 280, y: 473, h: 315 });
+    const up = { x: 400, y: 360, up: true };
+    assert.deepEqual(P.grow(280, 300, 460, 400, W, H, up, 1, 300), { x: 280, y: 12, h: 330 });
 });
 
 test('the composer opens centred under the pointer', () => {

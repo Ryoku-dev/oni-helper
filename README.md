@@ -12,7 +12,7 @@ cd oni-helper
 ./install.sh --shortcuts
 ```
 
-Open **Ryoni → Settings → Oni Helper**. Turn on the system helper, then select **Choose model** next to **Pi** (recommended) or **OMP**. The model you choose applies only to Oni. Use **Show on browser selections** to control the automatic menu separately. If a harness is unavailable, the page links to the corresponding account or harness settings.
+Open **Ryoni → Settings → Oni Helper**. Turn on the system helper. Oni uses Ryoku Ember by default: with a Ryoku Ember plan and a signed-in Ryoku Account there is nothing to set up. To use something else, select **Choose model** next to **Ryoni**, **Pi** or **OMP**. The model you choose applies only to Oni. Use **Show on browser selections** to control the automatic menu separately. If a harness is unavailable, the page links to the corresponding account or harness settings.
 
 On Niri, `--shortcuts` adds two bindings to your user override after validating the configuration. Existing conflicting shortcuts stop the install. Omit the flag on a fresh install to use just the launcher and service. Upgrades replace the old managed Right Alt binding automatically. Other compositors can bind the same commands with their shortcut editor.
 
@@ -44,7 +44,7 @@ The extension reports selections from supported pages so the menu can open autom
 
 ## Answers and privacy
 
-Ryoni uses the account for your selected harness and provider. Opening the helper does not ask a model anything. If you prefer a standalone OpenAI-compatible endpoint, the [model and speech guide](docs/engine.md) covers that setup. An explicit choice in Ryoni takes precedence.
+Ryoni uses the account for your selected harness and provider. Opening the helper does not ask a model anything. If you prefer a standalone OpenAI-compatible endpoint, the [model and speech guide](docs/engine.md) covers that setup; setting `ONI_HELPER_MODEL` replaces the Ember default. An explicit choice in Ryoni takes precedence over both.
 
 Selecting text does not send it to a model. Running an action or submitting a question sends the relevant text and any context you added to the configured model. Conversations stay in memory. Saved actions and kept excerpts are local. Review sensitive text before sending or saving it.
 

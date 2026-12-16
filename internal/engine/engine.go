@@ -64,7 +64,7 @@ func New() *Engine {
 // retains its own session until cancellation and cannot change destinations.
 func (e *Engine) SetTarget(t gate.Target) {
 	g := e.standalone
-	if t != (gate.Target{}) {
+	if t = gate.Effective(t); t != (gate.Target{}) {
 		g = gate.Ryoni(t)
 	}
 	opts := e.options

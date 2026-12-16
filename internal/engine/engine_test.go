@@ -35,7 +35,8 @@ func TestMenusAndSavedItemsNeedNoModel(t *testing.T) {
 	ctx := t.Context()
 	var st wire.HelperStatus
 	b, err := e.Call(ctx, nil, "helper", "status")
-	if err != nil || json.Unmarshal(b, &st) != nil || st.Ready || !strings.Contains(st.Why, "Choose a model in Ryoni") {
+	// with nothing chosen and no local model, asks go to Ember
+	if err != nil || json.Unmarshal(b, &st) != nil || !st.Ready || st.Model != "ember" {
 		t.Fatalf("status=%s error=%v", b, err)
 	}
 	var a wire.HelperAction
@@ -69,8 +70,12 @@ func TestMenusAndSavedItemsNeedNoModel(t *testing.T) {
 			t.Fatalf("%s permissions: %v, %v", file, info, err)
 		}
 	}
-	if err = e.Stream(ctx, []byte(`{"action":"ask","prompt":"Can this run?"}`), func([]byte) { t.Error("unexpected event") }, "helper", "run"); err == nil {
-		t.Fatal("accepted an unconfigured model")
+	// Ember goes through Ryoni's engine; without it installed the ask is refused
+	t.Setenv("PATH", t.TempDir())
+	var events strings.Builder
+	err = e.Stream(ctx, []byte(`{"action":"ask","prompt":"Can this run?"}`), func(b []byte) { events.Write(b) }, "helper", "run")
+	if err == nil && !strings.Contains(events.String(), "Install Ryoni") {
+		t.Fatalf("ran without Ryoni's engine: %s", events.String())
 	}
 }
 

@@ -162,7 +162,7 @@ func (s *settingsStore) preferences(patch json.RawMessage) (preferences, error) 
 	h := s.d.oniHelper
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	t := h.settings.Target
+	t := gate.Effective(h.settings.Target)
 	prefs = preferences{Enabled: h.on, Browser: h.settings.browserOn(), Harness: t.Harness, Provider: t.Provider, Model: t.Model, Configured: t.Valid()}
 	if prefs.Harness == "" {
 		prefs.Harness = "pi"

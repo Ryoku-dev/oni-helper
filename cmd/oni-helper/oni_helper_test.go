@@ -739,6 +739,8 @@ func TestOniHelperExtentsAnchor(t *testing.T) {
 
 func TestOniHelperSetModel(t *testing.T) {
 	newOniHelperFake(t)
+	// the quick model belongs to a local ONI_HELPER_MODEL server
+	t.Setenv("ONI_HELPER_MODEL", "local")
 	d, h := newOniHelperTest(t, true)
 	if _, err := oniHelperCall(t, d, "setModel", `{"model":"p1/fast"}`); err != nil {
 		t.Fatal(err)

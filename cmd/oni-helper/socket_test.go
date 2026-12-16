@@ -214,8 +214,11 @@ func TestRyoniPreferencesAreAtomicAndIndependentOfChat(t *testing.T) {
 		}
 		return v.(preferences)
 	}
-	if p := change(`{"browser":false}`); !p.Enabled || p.Browser || p.Configured || p.Harness != "pi" {
+	if p := change(`{"browser":false}`); !p.Enabled || p.Browser || p != (preferences{Enabled: true, Harness: "ryoni", Provider: "ember", Model: "ember", Configured: true}) {
 		t.Fatalf("unexpected defaults %+v", p)
+	}
+	if p := change(`{"harness":"ryoni","provider":"anthropic","model":"claude-sonnet-4-6"}`); p.Harness != "ryoni" || p.Model != "claude-sonnet-4-6" {
+		t.Fatal(p)
 	}
 	if p := change(`{"harness":"pi","provider":"example","model":"example/fast"}`); !p.Configured || p.Model != "example/fast" || p.Browser {
 		t.Fatal(p)

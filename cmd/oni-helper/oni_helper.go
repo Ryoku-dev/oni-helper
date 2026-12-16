@@ -397,10 +397,11 @@ func (h *oniHelper) configure(oniOn bool, raw json.RawMessage) {
 		Write: oniHelperPinList(s.Pins.Write, oniHelperDefaultPinsWrite),
 	}
 	h.frame.Languages = oniHelperStrings(s.Languages, oniHelperLanguagesMax)
-	h.frame.Harness = s.Target.Harness
+	t := gate.Effective(s.Target)
+	h.frame.Harness = t.Harness
 	h.frame.Model = s.Model.Quick
-	if s.Target.Valid() {
-		h.frame.Model = s.Target.Model
+	if t.Valid() {
+		h.frame.Model = t.Model
 	}
 	h.frame.Speak.Speed = s.TTS.Speed
 	if h.frame.Speak.Speed <= 0 {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -29,7 +30,20 @@ var providerID = regexp.MustCompile(`^\w[\w.-]{0,127}$`)
 var modelID = regexp.MustCompile(`^\w[\w.\-:@/+\[\]]{0,255}$`)
 
 func (t Target) Valid() bool {
-	return (t.Harness == "pi" || t.Harness == "omp") && providerID.MatchString(t.Provider) && modelID.MatchString(t.Model)
+	return (t.Harness == "ryoni" || t.Harness == "pi" || t.Harness == "omp") && providerID.MatchString(t.Provider) && modelID.MatchString(t.Model)
+}
+
+// Ember is the default: one Ryoku Ember plan, no keys to paste. A model the
+// person picks in Ryoni wins, and so does a local ONI_HELPER_MODEL.
+var Ember = Target{Harness: "ryoni", Provider: "ember", Model: "ember"}
+
+// Effective is the target asks go to: the saved one, else Ember, else none
+// when ONI_HELPER_MODEL names a local server.
+func Effective(t Target) Target {
+	if t != (Target{}) || os.Getenv("ONI_HELPER_MODEL") != "" {
+		return t
+	}
+	return Ember
 }
 
 func Ryoni(t Target) *Gate {

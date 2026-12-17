@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+PREBUILT = ROOT / "bin/oni-helper"
 HOME = Path.home()
 BINARY = HOME / ".local/bin/oni-helper"
 LAUNCHER = HOME / ".local/share/applications/dev.ryoku.OniHelper.desktop"
@@ -114,10 +115,14 @@ def apply(install, add_shortcuts, no_start):
         user_change = shortcuts(install)
     files = {}
     if install:
-        with tempfile.TemporaryDirectory() as tmp:
-            binary = Path(tmp) / "oni-helper"
-            subprocess.run(["go", "build", "-trimpath", "-o", binary, "./cmd/oni-helper"], cwd=ROOT, check=True)
-            files[BINARY] = binary.read_bytes()
+        # Ryoni carries a built helper beside this script; a checkout builds one
+        if PREBUILT.is_file():
+            files[BINARY] = PREBUILT.read_bytes()
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                binary = Path(tmp) / "oni-helper"
+                subprocess.run(["go", "build", "-trimpath", "-o", binary, "./cmd/oni-helper"], cwd=ROOT, check=True)
+                files[BINARY] = binary.read_bytes()
         for path in (LAUNCHER, ICON, UNIT):
             files[path] = (ROOT / "packaging" / path.name).read_bytes()
         for path in (ROOT / "ui").rglob("*"):

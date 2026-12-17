@@ -80,6 +80,21 @@ fi""")
         self.assertNotIn("systemctl", log)
         self.assertNotIn("reload", log)
 
+    def test_bundled_binary_installs_without_go(self):
+        # Ryoni ships the helper built, beside a copy of this installer
+        bundle = self.home / "bundle"
+        bundle.mkdir()
+        for name in ("install.sh", "uninstall.sh", "packaging", "ui", "browser"):
+            source = ROOT / name
+            (shutil.copytree if source.is_dir() else shutil.copy2)(source, bundle / name)
+        (bundle / "bin").mkdir()
+        (bundle / "bin/oni-helper").write_bytes(b"bundled-binary")
+        self.stub("go", 'echo "go must not run" >&2; exit 1')
+        result = subprocess.run([bundle / "install.sh", "--no-start"], cwd=self.home, env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.binary.read_bytes(), b"bundled-binary")
+        self.assertTrue(os.access(self.binary, os.X_OK))
+
     def test_bundles_both_extensions_and_restores_host_on_uninstall(self):
         self.invoke("--no-start")
         script = self.browser / "register.py"

@@ -59,6 +59,12 @@ def keybind(verb, keys, command):
     run("ryoku-hub", "desktop", "keybind", verb, keys, command)
 
 
+def unbind(pairs, owned):
+    for pair in pairs:
+        if pair not in owned:
+            keybind("remove", *pair)
+
+
 def bind_shortcuts(owned, required):
     """Add both chords to the desktop's custom shortcuts, which every compositor renders.
 
@@ -70,9 +76,7 @@ def bind_shortcuts(owned, required):
             keybind("add", *pair)
             added.append(pair)
     except (OSError, subprocess.CalledProcessError):
-        for pair in added:
-            if pair not in owned:
-                keybind("remove", *pair)
+        unbind(added, owned)
         if required:
             raise SystemExit("Ryoku did not add the Oni Helper shortcuts (see above). Free the keys in Ryoku Settings, or install without --shortcuts.")
         print("Kept the earlier Oni Helper shortcuts: this desktop cannot take them yet.", file=sys.stderr)
@@ -159,7 +163,12 @@ def apply(install, add_shortcuts, no_start):
             raise SystemExit(f"Refusing to overwrite an unrecognized or edited file at {path}")
     binds = bind_shortcuts(owned_binds, add_shortcuts or bool(owned_binds)) if want_binds else []
     if binds is not None:
-        drop_legacy_block()
+        try:
+            drop_legacy_block()
+        except BaseException:
+            # No receipt would own them: take back what this run added
+            unbind(binds, owned_binds)
+            raise
     if not install:
         for pair in owned_binds:
             keybind("remove", *pair)

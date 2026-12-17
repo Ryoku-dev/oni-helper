@@ -229,10 +229,13 @@ binds {{
         edited = self.user.read_text().replace('"open"', '"other"')
         self.user.write_text(edited)
         self.assertIn("have been edited", self.invoke("--no-start", fail=True))
+        # a refused upgrade takes back the binds it added: no receipt would own them
+        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
         self.legacy()
         self.env["OWNER"] = "generated"
         self.assertIn("does not authorize", self.invoke("--no-start", fail=True))
         self.assertIn("Mod+Shift+O", self.user.read_text())
+        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
 
     def test_do_not_write_through_ui_symlink(self):
         elsewhere = self.home / "elsewhere"

@@ -14,7 +14,7 @@ cd oni-helper
 
 Open **Ryoni → Settings → Oni Helper**. Turn on the system helper. Oni uses Ryoku Ember by default: with a Ryoku Ember plan and a signed-in Ryoku Account there is nothing to set up. To use something else, select **Choose model** next to **Ryoni**, **Pi** or **OMP**. The model you choose applies only to Oni. Use **Show on browser selections** to control the automatic menu separately. If a harness is unavailable, the page links to the corresponding account or harness settings.
 
-On Niri, `--shortcuts` adds two bindings to your user override after validating the configuration. Existing conflicting shortcuts stop the install. Omit the flag on a fresh install to use just the launcher and service. Upgrades replace the old managed Right Alt binding automatically. Other compositors can bind the same commands with their shortcut editor.
+`--shortcuts` adds the two bindings to your custom shortcuts in Ryoku Settings, so they work on Umbriel, niri and Hyprland. A key combination already in use stops the install. Omit the flag on a fresh install to use just the launcher and service. Upgrades move the bindings an older installer wrote into niri's `user.kdl`, including the old Right Alt one.
 
 | Gesture | Command | Effect |
 |---|---|---|
@@ -50,7 +50,7 @@ Selecting text does not send it to a model. Running an action or submitting a qu
 
 ## Update or remove
 
-Run the installer again after updating the checkout. It checks the previous installation before replacing managed files. Use **Disconnect** in Hub to restore a browser's previous registration, then restart the browser. To uninstall the helper, run `./uninstall.sh`. It restores managed browser registrations and removes the service, launcher, shortcuts, UI and bundled extension files. Settings, saved actions and excerpts stay on disk. Remove any remaining extension entry in the browser.
+Run the installer again after updating the checkout. It checks the previous installation before replacing managed files. Use **Disconnect** in Hub to restore a browser's previous registration, then restart the browser. To uninstall the helper, run `./uninstall.sh`. It restores managed browser registrations and removes the service, launcher, the shortcuts it added, UI and bundled extension files. Settings, saved actions and excerpts stay on disk. Remove any remaining extension entry in the browser.
 
 ## Tests
 
@@ -61,11 +61,11 @@ go vet ./...
 node --test ui/helper/*.test.cjs browser/test/*.mjs
 python3 browser/test/register_test.py
 python3 tests/test_install.py
-ui/tests/smoke.sh
-tests/shortcut-smoke.sh
+ui/tests/smoke.sh [niri|umbriel]
+RYOKU_DESKTOP=<desktop checkout> tests/shortcut-smoke.sh [niri|umbriel]
 ```
 
-The two smoke tests use isolated homes and nested Niri sessions. They need the Ryoku QML libraries, Xvfb, xauth, xdotool, wtype, dbus-run-session and systemd-analyze. The shortcut test builds the service, checks that Right Alt stays free, opens Oni with Super + /, submits a question to a local test server and checks that uninstall restores the original configuration.
+The two smoke tests use isolated homes and a private niri on Xvfb; with `umbriel` they run inside an Umbriel nested in it. They need the Ryoku QML libraries, Xvfb, xauth, xdotool, wtype, dbus-run-session and systemd-analyze, plus Umbriel for its runs. The shortcut test builds `ryoku-hub` and the window-manager provider from the desktop checkout, renders its shipped config, installs with `--shortcuts`, checks that Right Alt stays free, opens Oni with the shortcut, submits a question to a local test server and checks that uninstall removes the shortcuts.
 
 ## Source history
 

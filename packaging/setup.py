@@ -4,8 +4,8 @@ import argparse
 import hashlib
 import json
 import os
+import shlex
 from pathlib import Path
-import re
 import stat
 import subprocess
 import sys
@@ -21,10 +21,11 @@ UNIT = HOME / ".config/systemd/user/oni-helper.service"
 SHARE = HOME / ".local/share/oni-helper"
 BROWSER = SHARE / "browser"
 RECEIPT = SHARE / ".install.json"
-NIRI = HOME / ".config/niri"
-USER = NIRI / "user.kdl"
+# Before the desktop kept custom shortcuts, --shortcuts wrote this niri block.
+LEGACY = HOME / ".config/niri/user.kdl"
 BEGIN = "// BEGIN Oni Helper shortcuts"
 END = "// END Oni Helper shortcuts"
+SHORTCUTS = (("SUPER + slash", "toggle"), ("SUPER + SHIFT + O", "open"))
 
 
 def run(*args):
@@ -54,11 +55,38 @@ def write(path, data, mode):
         Path(tmp.name).unlink(missing_ok=True)
 
 
-def shortcuts(install):
-    owner(USER)
-    check_file(USER)
-    original = USER.read_bytes()
-    text = original.decode()
+def keybind(verb, keys, command):
+    run("ryoku-hub", "desktop", "keybind", verb, keys, command)
+
+
+def bind_shortcuts(owned, required):
+    """Add both chords to the desktop's custom shortcuts, which every compositor renders.
+
+    None when an upgrade could not move niri-era shortcuts: they stay where they are."""
+    added = []
+    try:
+        for keys, verb in SHORTCUTS:
+            pair = [keys, f"{shlex.quote(str(BINARY))} {verb}"]
+            keybind("add", *pair)
+            added.append(pair)
+    except (OSError, subprocess.CalledProcessError):
+        for pair in added:
+            if pair not in owned:
+                keybind("remove", *pair)
+        if required:
+            raise SystemExit("Ryoku did not add the Oni Helper shortcuts (see above). Free the keys in Ryoku Settings, or install without --shortcuts.")
+        print("Kept the earlier Oni Helper shortcuts: this desktop cannot take them yet.", file=sys.stderr)
+        return None
+    return added
+
+
+def drop_legacy_block():
+    """Take out the niri block an earlier install wrote, if that file is still there."""
+    if not LEGACY.is_file() or BEGIN not in LEGACY.read_text():
+        return
+    owner(LEGACY)
+    check_file(LEGACY)
+    text = LEGACY.read_text()
     binary = json.dumps(str(BINARY), ensure_ascii=False)
     block = f"""
 {BEGIN}
@@ -68,32 +96,11 @@ binds {{
 }}
 {END}
 """
-    if BEGIN in text or END in text:
-        legacy = block.replace("Super+slash", "Alt+Alt_R").replace('"toggle"', '"tap"')
-        managed = legacy if legacy in text else block
-        if text.count(BEGIN) != 1 or text.count(END) != 1 or managed not in text:
-            raise SystemExit(f"The Oni Helper shortcuts in {USER} have been edited. Resolve them before continuing.")
-        text = text.replace(managed, "")
-    if install:
-        # A later include can silently replace a binding from rebinds.kdl.
-        chord = re.compile(r'(?:^|[;{])\s*"?(?:(?:Super|Mod)\+slash|(?:(?:Super|Mod)\+Shift|Shift\+(?:Super|Mod))\+O)"?(?=[\s{])', re.I | re.M)
-        for path in NIRI.glob("*.kdl"):
-            contents = text if path == USER else path.read_text()
-            if chord.search(re.sub(r"//[^\n]*", "", contents)):
-                raise SystemExit(f"Oni Helper shortcut already in use in {path}")
-        text += block
-    config = (NIRI / "config.kdl").read_text()
-    if not re.search(r'^\s*include\s+"(?:\./)?user\.kdl"', config, re.M):
-        raise SystemExit("Expected the Ryoku Niri configuration to include user.kdl")
-    # Validate the complete config before changing a file watched by Niri.
-    with tempfile.TemporaryDirectory(dir=NIRI) as tmp:
-        stage = Path(tmp)
-        for path in NIRI.glob("*.kdl"):
-            if path != USER:
-                (stage / path.name).write_bytes(path.read_bytes())
-        (stage / USER.name).write_text(text)
-        run("niri", "validate", "-c", stage / "config.kdl")
-    return original, text.encode()
+    legacy = block.replace("Super+slash", "Alt+Alt_R").replace('"toggle"', '"tap"')
+    managed = legacy if legacy in text else block
+    if text.count(BEGIN) != 1 or text.count(END) != 1 or managed not in text:
+        raise SystemExit(f"The Oni Helper shortcuts in {LEGACY} have been edited. Resolve them before continuing.")
+    write(LEGACY, text.replace(managed, "").encode(), stat.S_IMODE(LEGACY.stat().st_mode))
 
 
 def digest(data):
@@ -110,9 +117,9 @@ def apply(install, add_shortcuts, no_start):
     old = json.loads(RECEIPT.read_text()) if RECEIPT.exists() else {}
     owned = {HOME / name: value for name, value in old.get("files", {}).items()}
     owner(UNIT)
-    user_change = None
-    if add_shortcuts or old.get("shortcuts"):
-        user_change = shortcuts(install)
+    # A receipt from the niri-only installer says true instead of listing its binds.
+    owned_binds = old["shortcuts"] if isinstance(old.get("shortcuts"), list) else []
+    want_binds = install and (add_shortcuts or bool(old.get("shortcuts")))
     files = {}
     if install:
         # Ryoni carries a built helper beside this script; a checkout builds one
@@ -150,9 +157,12 @@ def apply(install, add_shortcuts, no_start):
         check_file(path)
         if path.exists() and digest(path.read_bytes()) != owned.get(path):
             raise SystemExit(f"Refusing to overwrite an unrecognized or edited file at {path}")
-    if user_change and USER.read_bytes() != user_change[0]:
-        raise SystemExit(f"{USER} changed during installation. Try again.")
+    binds = bind_shortcuts(owned_binds, add_shortcuts or bool(owned_binds)) if want_binds else []
+    if binds is not None:
+        drop_legacy_block()
     if not install:
+        for pair in owned_binds:
+            keybind("remove", *pair)
         run(sys.executable, ROOT / "browser/register.py", "cleanup")
         if not no_start:
             run("systemctl", "--user", "disable", "--now", UNIT.name)
@@ -162,11 +172,8 @@ def apply(install, add_shortcuts, no_start):
         path.unlink(missing_ok=True)
     if install:
         record = {"files": {str(path.relative_to(HOME)): digest(data) for path, data in files.items()},
-                  "shortcuts": add_shortcuts or old.get("shortcuts", False)}
+                  "shortcuts": old.get("shortcuts") if binds is None else binds}
         write(RECEIPT, json.dumps(record, indent=2).encode(), 0o600)
-    if user_change and user_change[0] != user_change[1]:
-        # Niri watches its included files. Ryoku exposes no reload action for it.
-        write(USER, user_change[1], stat.S_IMODE(USER.stat().st_mode))
     if not install:
         RECEIPT.unlink()
     if not no_start:
@@ -185,7 +192,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog=f"./{action}.sh", description=f"{action.capitalize()} Oni Helper for the current Ryoku user.")
     parser.add_argument("--no-start", action="store_true", help="change files without calling systemctl")
     if install:
-        parser.add_argument("--shortcuts", action="store_true", help="install Niri shortcuts for Super+/ and Super+Shift+O")
+        parser.add_argument("--shortcuts", action="store_true", help="add Super+/ and Super+Shift+O to the desktop's custom shortcuts")
     options = parser.parse_args(sys.argv[2:])
     try:
         apply(install, install and options.shortcuts, options.no_start)

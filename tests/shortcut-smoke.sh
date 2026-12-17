@@ -1,18 +1,30 @@
 #!/usr/bin/env bash
 # Run on Ryoku with Go, Python 3, Niri, Quickshell, Xvfb, xauth, xdotool,
-# wtype, dbus-run-session and systemd-analyze.
+# wtype, dbus-run-session and systemd-analyze; `shortcut-smoke.sh umbriel` also
+# needs Umbriel. --shortcuts adds the binds through the desktop, so set
+# RYOKU_DESKTOP to a Ryoku desktop checkout to build ryoku-hub and the provider.
 set -euo pipefail
+compositor=${1:-niri}
+[[ $compositor == niri || $compositor == umbriel ]] || { echo "usage: $0 [niri|umbriel]" >&2; exit 2; }
+desktop=$(realpath "${RYOKU_DESKTOP:?set RYOKU_DESKTOP to a Ryoku desktop checkout}")
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-mkdir -p "$tmp/.config/niri"
-printf 'hotkey-overlay { skip-at-startup; }\ninclude "user.kdl"\n' > "$tmp/.config/niri/config.kdl"
-echo '// Original settings.' > "$tmp/original"
-cp "$tmp/original" "$tmp/.config/niri/user.kdl"
+config="$tmp/.config/$compositor"
+mkdir -p "$tmp/bin" "$config"
+(cd "$desktop/ryoku/hub/backend" && go build -mod=vendor -o "$tmp/bin/ryoku-hub" .)
+(cd "$desktop/ryoku/wm/$compositor" && go build -o "$tmp/bin/ryoku-wm-$compositor" .)
+# The shipped tree rendered from an empty store, with nothing started at login.
+cp -a "$desktop/ryoku/$compositor/." "$config/"
+echo '{}' > "$tmp/store.json"
+HOME="$tmp" XDG_CONFIG_HOME="$tmp/.config" "$tmp/bin/ryoku-wm-$compositor" apply "$tmp/store.json" > /dev/null
+if [[ $compositor == niri ]]; then : > "$config/autostart.kdl"; else printf '[general]\nautostart = []\n' > "$config/autostart.toml"; fi
+echo 'hotkey-overlay { skip-at-startup; }' > "$tmp/host.kdl"
 
 # Reuse the Go caches, but give every desktop process its own home and runtime.
-sandbox=(env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$tmp/.local/bin:$PATH" LANG=C.UTF-8)
-"${sandbox[@]}" GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)" ./install.sh --no-start --shortcuts
+sandbox=(env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$tmp/.local/bin:$tmp/bin:$PATH" LANG=C.UTF-8
+    TMPDIR="$tmp" RYOKU_WM="$compositor" REPO="$PWD" GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)")
+"${sandbox[@]}" ./install.sh --no-start
 "${sandbox[@]}" systemd-analyze --user verify "$tmp/.config/systemd/user/oni-helper.service"
 
 cat > "$tmp/model.py" <<'PY'
@@ -33,16 +45,47 @@ class Model(BaseHTTPRequestHandler):
         Path.home().joinpath("asked").touch()
 
 server = HTTPServer(("127.0.0.1", 0), Model)
+server.timeout = 60  # never outlive a failed run
 Path.home().joinpath("port").write_text(str(server.server_port))
 server.handle_request()
 PY
 
-cat > "$tmp/driver.sh" <<'SH'
+if [[ $compositor == niri ]]; then
+    cat > "$tmp/driver.sh" <<'SH'
 set -eu
+exec > "$HOME/inner" 2>&1
 # Use only the Xvfb display captured before Niri started. Niri's own DISPLAY
 # points at Xwayland, where a modifier press does not reach the compositor.
 [[ "$NIRI_SOCKET" == "$HOME"/niri.*.sock && -S "$HOME/$WAYLAND_DISPLAY" && "$XVFB" =~ ^:[0-9]+$ ]]
 trap 'niri msg action quit --skip-confirmation || true' EXIT
+layers() { niri msg --json layers; }
+key() { DISPLAY="$XVFB" xdotool search --onlyvisible --name niri windowfocus key --delay 70 "$@"; }
+toggle() { key Super_L+slash; }
+SH
+    # shellcheck disable=SC2016 # expanded inside the session
+    session=(bash -c 'export XVFB="$DISPLAY"; exec niri -c "$HOME/.config/niri/config.kdl" -- bash "$HOME/driver.sh"')
+else
+    mkdir -m 700 "$tmp/urun"
+    cat > "$tmp/driver.sh" <<'SH'
+set -eu
+exec > "$HOME/inner" 2>&1
+[[ "$UMBRIEL_SOCKET" == "$HOME"/urun/umbriel-*.sock && -z "${NIRI_SOCKET:-}" ]]
+trap 'umbriel msg session-quit skip-confirmation || true' EXIT
+layers() { umbriel layers; }
+key() { for k in "$@"; do wtype -k "$k"; sleep 0.07; done; }
+# Nested, Umbriel moves Mod to Alt ("mod key: Alt (nested session)").
+toggle() { wtype -M alt -k slash -m alt; }
+SH
+    # The private niri only hosts Umbriel's window: it gives Qt a seat keyboard.
+    # shellcheck disable=SC2016 # expanded inside the session
+    session=(niri -c "$tmp/host.kdl" -- bash -c 'NIRI_SOCKET= WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" \
+        XDG_RUNTIME_DIR="$HOME/urun" umbriel -s "bash $HOME/driver.sh" > "$HOME/umbriel.log" 2>&1
+        niri msg action quit --skip-confirmation')
+fi
+cat >> "$tmp/driver.sh" <<'SH'
+(cd "$REPO" && ./install.sh --no-start --shortcuts)
+ryoku-hub keybinds | grep -q 'oni-helper toggle'
+SECONDS=0
 wait_step() { (( SECONDS < 14 )) && sleep 0.1; }
 python3 "$HOME/model.py" &
 model=$!
@@ -83,32 +126,29 @@ wait_for_connection(False)
 assert not row(browser("remove", "chromium"))["registered"]
 BROWSER
 sleep 0.6
-DISPLAY="$XVFB" xdotool search --onlyvisible --name niri windowfocus
-DISPLAY="$XVFB" xdotool key --delay 70 Alt_R Alt_R Alt_R
+key Alt_R Alt_R Alt_R
 sleep 0.2
 oni-helper status | grep -q '"surface":"none"'
-DISPLAY="$XVFB" xdotool key Super_L+slash
+toggle
 until oni-helper status | grep -q '"surface":"composer"'; do wait_step; done
-until niri msg --json layers | grep -q ryoku-oni-helper; do wait_step; done
+until layers | grep -q ryoku-oni-helper; do wait_step; done
 sleep 0.5
 wtype "Hello Oni" -k Return
 until [[ -f "$HOME/asked" ]]; do wait_step; done
 wait "$model"
 until oni-helper status | grep -q '"surface":"window"'; do wait_step; done
-DISPLAY="$XVFB" xdotool key Super_L+slash
+toggle
 until oni-helper status | grep -q '"surface":"none"'; do wait_step; done
 kill "$helper"
-wait "$helper"
+wait "$helper" || true
+(cd "$REPO" && ./uninstall.sh --no-start)
+if ryoku-hub keybinds | grep -q oni-helper; then exit 1; fi
 touch "$HOME/passed"
 SH
 
-"${sandbox[@]}" RYOKU_WM=niri QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml:${QML_IMPORT_PATH:-}" \
+"${sandbox[@]}" QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml:${QML_IMPORT_PATH:-}" \
     QT_QPA_PLATFORM=wayland LIBGL_ALWAYS_SOFTWARE=1 __GLX_VENDOR_LIBRARY_NAME=mesa \
-    timeout 20s dbus-run-session -- xvfb-run -a bash -c '
-        export XVFB="$DISPLAY"
-        exec niri -c "$HOME/.config/niri/config.kdl" -- bash "$HOME/driver.sh"
-    ' > "$tmp/output" 2>&1 || { tail -60 "$tmp/output" >&2; exit 1; }
-test -f "$tmp/passed" || { tail -60 "$tmp/output" >&2; exit 1; }
-"${sandbox[@]}" ./uninstall.sh --no-start
-cmp "$tmp/.config/niri/user.kdl" "$tmp/original"
-echo "Browser host, shortcut, composer, local model request and uninstall passed."
+    timeout 60s dbus-run-session -- xvfb-run -a "${session[@]}" > "$tmp/output" 2>&1 || true
+test -f "$tmp/passed" || { tail -60 "$tmp/output" "$tmp/inner" >&2 2>/dev/null; exit 1; }
+if grep -q keybinds "$tmp/.config/ryoku/desktop.json"; then exit 1; fi
+echo "Browser host, $compositor shortcut, composer, local model request and uninstall passed."

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Run on a Ryoku host with Xvfb, niri, wtype, Python 3 and Quickshell.
+# `smoke.sh umbriel` runs the same steps in Umbriel, nested in the private niri
+# so Qt gets a seat keyboard (a headless Umbriel has none).
 set -euo pipefail
+compositor=${1:-niri}
+[[ $compositor == niri || $compositor == umbriel ]] || { echo "usage: $0 [niri|umbriel]" >&2; exit 2; }
 ui=$(realpath "$(dirname "$0")/..")
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -59,24 +63,38 @@ cp -R "$ui" "$tmp/pins-ui"
 cp "$ui/tests/Pins.qml" "$tmp/pins-ui/shell.qml"
 echo 'hotkey-overlay { skip-at-startup; }' > "$tmp/niri.kdl"
 
-# Never send test input to an existing desktop, even on a failed startup.
-env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$tmp:$PATH" UI="$ui" \
-    QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml:${QML_IMPORT_PATH:-}" \
-    QT_QPA_PLATFORM=wayland LIBGL_ALWAYS_SOFTWARE=1 __GLX_VENDOR_LIBRARY_NAME=mesa \
-    timeout 55s dbus-run-session -- xvfb-run -a niri -c "$tmp/niri.kdl" -- bash -eu -c '
-        [[ "$NIRI_SOCKET" == "$HOME"/niri.*.sock && -S "$HOME/$WAYLAND_DISPLAY" ]]
-        trap "niri msg action quit --skip-confirmation" EXIT
+if [[ $compositor == niri ]]; then
+    cat > "$tmp/driver.sh" <<'SH'
+[[ "$NIRI_SOCKET" == "$HOME"/niri.*.sock && -S "$HOME/$WAYLAND_DISPLAY" ]]
+trap "niri msg action quit --skip-confirmation" EXIT
+layers() { niri msg --json layers; }
+SH
+    session=(niri -c "$tmp/niri.kdl" -- bash -eu "$tmp/driver.sh")
+else
+    mkdir -m 700 "$tmp/urun"
+    cat > "$tmp/driver.sh" <<'SH'
+[[ "$UMBRIEL_SOCKET" == "$HOME"/urun/umbriel-*.sock && -z "${NIRI_SOCKET:-}" ]]
+trap "umbriel msg session-quit skip-confirmation" EXIT
+layers() { umbriel layers; }
+SH
+    # The outer niri only hosts Umbriel's window; the steps run inside Umbriel.
+    # shellcheck disable=SC2016 # expanded inside the session
+    session=(niri -c "$tmp/niri.kdl" -- bash -c 'NIRI_SOCKET= WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" \
+        XDG_RUNTIME_DIR="$HOME/urun" umbriel -s "bash -eu $HOME/driver.sh > $HOME/inner 2>&1" > "$HOME/umbriel.log" 2>&1
+        niri msg action quit --skip-confirmation')
+fi
+cat >> "$tmp/driver.sh" <<'SH'
         UI_FIXTURE=1 timeout 12s qs -p "$HOME/motion-ui" > "$HOME/motion" 2>&1
         UI_FIXTURE=1 timeout 10s qs -p "$HOME/anchor-ui" > "$HOME/anchor" 2>&1
         grep -q "Oni anchors passed" "$HOME/anchor"
         for design in lithic material adwaita fluent; do
-            UI_FIXTURE=1 LITHIC_DESIGN="$design" timeout 5s qs -p "$HOME/pins-ui" >> "$HOME/pins" 2>&1
+            UI_FIXTURE=1 LITHIC_DESIGN="$design" timeout 15s qs -p "$HOME/pins-ui" >> "$HOME/pins" 2>&1
             grep -q "Oni pins passed $design" "$HOME/pins"
         done
         SECONDS=0
         qs -p "$UI" &
         wait_step() { (( SECONDS < 12 )) && sleep 0.1; }
-        until niri msg --json layers | grep -q ryoku-oni-helper; do wait_step; done
+        until layers | grep -q ryoku-oni-helper; do wait_step; done
         sleep 0.4
         wtype -k Return
         until [[ -f "$HOME/settings-opened" && -f "$HOME/ready" ]]; do wait_step; done
@@ -94,10 +112,17 @@ env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$tmp:$PATH" UI="$ui" \
         sleep 0.5
         wtype "Describe" -k Return
         until [[ -f "$HOME/image-sent" ]]; do wait_step; done
-    ' > "$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+SH
+
+# Never send test input to an existing desktop, even on a failed startup.
+env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$tmp:$PATH" UI="$ui" \
+    QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml:${QML_IMPORT_PATH:-}" \
+    QT_QPA_PLATFORM=wayland LIBGL_ALWAYS_SOFTWARE=1 __GLX_VENDOR_LIBRARY_NAME=mesa \
+    timeout 75s dbus-run-session -- xvfb-run -a "${session[@]}" > "$tmp/output" 2>&1 ||
+    { cat "$tmp/output" "$tmp/inner" >&2 2>/dev/null; exit 1; }
 if [[ ! -f "$tmp/image-sent" ]] || ! grep -q "Oni motion passed" "$tmp/motion" ||
     grep -Eq 'TypeError:|Unable to assign|Binding loop detected|Motion failed|Pins failed|invalid context' "$tmp/motion" "$tmp/pins" "$tmp/anchor"; then
     cat "$tmp/motion" "$tmp/pins" "$tmp/anchor" >&2
     exit 1
 fi
-echo "Oni Helper anchors, pins, image, setup, composer, question, follow-up, collapse, dismissal and reopen passed."
+echo "Oni Helper on $compositor: anchors, pins, image, setup, composer, question, follow-up, collapse, dismissal and reopen passed."

@@ -39,8 +39,43 @@ elif [ "$1" = wm ]; then
   exit 4
 fi""")
         self.stub("go", 'while [ "$1" != "-o" ]; do shift; done; echo test-binary > "$2"')
-        if not shutil.which("niri"):
-            self.stub("niri", 'test -f "$3"')
+        # The desktop's custom shortcuts: one [keys, command] pair per bind
+        self.binds = self.home / "keybinds.json"
+        self.binds.write_text('[["SUPER + Z", "kitty"]]')
+        self.stub("ryoku-hub", 'exec python3 -I "$HOME/keybind.py" "$@"')
+        (self.home / "keybind.py").write_text("""import json, os, sys
+_, _, _, verb, keys, command = sys.argv
+path = os.path.join(os.environ["HOME"], "keybinds.json")
+binds = json.load(open(path))
+if verb == "add" and [keys, command] not in binds:
+    if keys in os.environ.get("TAKEN", "").split(","):
+        sys.exit(f"keybind: {keys} is already used by Pin window")
+    binds.append([keys, command])
+elif verb == "remove" and [keys, command] in binds:
+    binds.remove([keys, command])
+json.dump(binds, open(path, "w"))
+""")
+        self.toggle = ["SUPER + slash", f"'{self.binary}' toggle"]
+        self.open = ["SUPER + SHIFT + O", f"'{self.binary}' open"]
+
+    def keybinds(self):
+        return json.loads(self.binds.read_text())
+
+    def legacy(self, chord="Super+slash", verb="toggle"):
+        """What the niri-only installer left: its block in user.kdl and shortcuts true."""
+        self.niri.mkdir(parents=True, exist_ok=True)
+        self.user.write_text(self.original.decode() + f"""
+// BEGIN Oni Helper shortcuts
+binds {{
+    {chord} repeat=false {{ spawn "{self.binary}" "{verb}"; }}
+    Mod+Shift+O {{ spawn "{self.binary}" "open"; }}
+}}
+// END Oni Helper shortcuts
+""")
+        receipt = self.ui.parents[1] / ".install.json"
+        receipt.parent.mkdir(parents=True, exist_ok=True)
+        record = json.loads(receipt.read_text()) if receipt.exists() else {"files": {}}
+        receipt.write_text(json.dumps(record | {"shortcuts": True}))
 
     def stub(self, name, command):
         path = self.home / name
@@ -60,23 +95,21 @@ fi""")
         self.assertFalse((self.ui.parent / "tests").exists())
         self.assertEqual(self.ui.read_bytes(), (ROOT / "ui/shell.qml").read_bytes())
         self.assertIn("ExecStart=%h/.local/bin/oni-helper serve", self.service.read_text())
-        self.assertIn(f'Super+slash repeat=false {{ spawn "{self.binary}" "toggle"; }}', self.user.read_text())
-        self.assertEqual(self.user.read_text().count("Mod+Shift+O"), 1)
+        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"], self.toggle, self.open])
+        self.assertEqual(self.user.read_bytes(), self.original)
         config = self.home / ".config/oni-helper/model.env"
         config.parent.mkdir(parents=True)
         config.write_text("ONI_HELPER_MODEL=example")
         data = self.ui.parents[1] / "excerpts.json"
         data.write_text("[]")
-        self.user.write_bytes(self.user.read_bytes() + b"\n// user addition\n")
         self.invoke("--no-start", remove=True)
         self.invoke("--no-start", remove=True)
-        self.assertEqual(self.user.read_bytes(), self.original + b"\n// user addition\n")
+        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
         for path in (self.binary, self.ui, self.service):
             self.assertFalse(path.exists())
         self.assertEqual(config.read_text(), "ONI_HELPER_MODEL=example")
         self.assertEqual(data.read_text(), "[]")
         log = self.log.read_text()
-        self.assertIn(f"ryoku owner {self.user}", log)
         self.assertNotIn("systemctl", log)
         self.assertNotIn("reload", log)
 
@@ -133,8 +166,12 @@ fi""")
         self.assertTrue(self.binary.is_file())
         self.assertEqual(script.read_text(), "local edits")
 
-    def test_upgrade_releases_alt_and_installs_launcher(self):
-        self.invoke("--no-start", "--shortcuts")
+    def test_upgrade_moves_niri_shortcuts_and_installs_launcher(self):
+        for chord, verb in (("Alt+Alt_R", "tap"), ("Super+slash", "toggle")):
+            self.legacy(chord, verb)
+            self.invoke("--no-start")
+            self.assertEqual(self.user.read_bytes(), self.original)
+            self.assertEqual(self.keybinds()[1:], [self.toggle, self.open])
         launcher = self.home / ".local/share/applications/dev.ryoku.OniHelper.desktop"
         self.assertIn("Name=Oni Helper", launcher.read_text())
         self.assertIn(f"//@ pragma AppId {launcher.stem}\n", self.ui.read_text())
@@ -142,45 +179,60 @@ fi""")
         self.assertIn(f"Icon={icon.stem}\n", launcher.read_text())
         self.assertTrue(icon.is_file())
         self.assertIn("Exec=oni-helper settings", launcher.read_text())
-        self.user.write_text(self.user.read_text().replace('Super+slash', 'Alt+Alt_R').replace('"toggle"', '"tap"'))
-        self.invoke("--no-start")
-        self.assertEqual(self.user.read_text().count("Super+slash"), 1)
-        self.assertNotIn('"tap"', self.user.read_text())
         self.invoke("--no-start", remove=True)
         self.assertFalse(launcher.exists())
         self.assertFalse(icon.exists())
-        self.assertEqual(self.user.read_bytes(), self.original)
+        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
 
     def test_service_lifecycle_without_shortcuts(self):
         self.invoke()
-        self.assertEqual(self.user.read_bytes(), self.original)
         self.invoke(remove=True)
         log = self.log.read_text()
         for action in ("enable", "restart", "disable --now"):
             self.assertIn(f"systemctl --user {action} oni-helper.service", log)
-        self.assertNotIn("user.kdl", log)
+        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
 
-    def test_live_niri_watches_includes_without_a_reload_action(self):
-        self.invoke("--shortcuts")
-        self.assertIn("Super+slash", self.user.read_text())
-        self.invoke(remove=True)
-        self.assertEqual(self.original, self.user.read_bytes())
-        self.assertNotIn("wm act config.reload", self.log.read_text())
+    def test_shortcuts_without_niri(self):
+        # Umbriel and Hyprland have no niri config; a niri-era receipt must not need one
+        shutil.rmtree(self.niri)
+        self.invoke("--no-start", "--shortcuts")
+        self.assertEqual(self.keybinds()[1:], [self.toggle, self.open])
+        self.invoke("--no-start", remove=True)
+        self.legacy()
+        shutil.rmtree(self.niri)
+        self.invoke("--no-start")
+        self.assertEqual(self.keybinds()[1:], [self.toggle, self.open])
+        self.invoke("--no-start", remove=True)
+        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
+        self.assertFalse(self.niri.exists())
+
+    def test_upgrade_keeps_niri_shortcuts_on_an_older_desktop(self):
+        # A desktop without `desktop keybind` must not break Ryoni's Install button
+        self.stub("ryoku-hub", 'echo "ryoku-hub: desktop needs get|defaults" >&2; exit 1')
+        self.legacy()
+        kept = self.user.read_bytes()
+        self.invoke("--no-start")
+        self.assertEqual(self.user.read_bytes(), kept)
+        self.assertTrue(self.binary.is_file())
+        self.assertIn("this desktop cannot take them yet", self.invoke("--no-start"))
+        self.assertIn("did not add", self.invoke("--no-start", "--shortcuts", fail=True))
 
     def test_refuse_conflicts_before_install(self):
-        for key in ("Mod+slash", "Super+Slash", "Mod+Shift+O", "Shift+Super+o"):
-            (self.niri / "rebinds.kdl").write_text(f'binds {{ {key} {{ spawn "other"; }}; }}\n')
-            self.assertIn("already in use", self.invoke("--shortcuts", fail=True))
-            self.assertEqual(self.user.read_bytes(), self.original)
+        for taken in ("SUPER + slash", "SUPER + SHIFT + O"):
+            self.env["TAKEN"] = taken
+            self.assertIn("already used", self.invoke("--shortcuts", fail=True))
+            self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
             self.assertFalse(self.binary.exists())
 
-    def test_invalid_or_unowned_config_is_untouched(self):
-        self.stub("niri", 'echo "invalid config" >&2; exit 1')
-        self.assertIn("invalid config", self.invoke("--shortcuts", fail=True))
+    def test_edited_legacy_or_unowned_config_is_untouched(self):
+        self.legacy()
+        edited = self.user.read_text().replace('"open"', '"other"')
+        self.user.write_text(edited)
+        self.assertIn("have been edited", self.invoke("--no-start", fail=True))
+        self.legacy()
         self.env["OWNER"] = "generated"
-        self.assertIn("does not authorize", self.invoke("--shortcuts", fail=True))
-        self.assertEqual(self.user.read_bytes(), self.original)
-        self.assertFalse(self.service.exists())
+        self.assertIn("does not authorize", self.invoke("--no-start", fail=True))
+        self.assertIn("Mod+Shift+O", self.user.read_text())
 
     def test_do_not_write_through_ui_symlink(self):
         elsewhere = self.home / "elsewhere"
@@ -196,14 +248,15 @@ fi""")
         self.binary.write_text("other")
         self.invoke("--shortcuts", fail=True)
         self.assertEqual(self.binary.read_text(), "other")
-        self.assertEqual(self.user.read_bytes(), self.original)
+        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
         self.binary.unlink()
         self.invoke("--shortcuts")
-        changed = self.user.read_text().replace('"toggle"', '"other"')
-        self.user.write_text(changed)
-        self.invoke(remove=True, fail=True)
-        self.assertEqual(self.user.read_text(), changed)
-        self.assertTrue(self.service.is_file())
+        # A shortcut the user changed is theirs: uninstall leaves it
+        edited = ["SUPER + slash", "other"]
+        self.binds.write_text(json.dumps([edited, self.open]))
+        self.invoke(remove=True)
+        self.assertEqual(self.keybinds(), [edited])
+        self.assertFalse(self.service.is_file())
 
 
 if __name__ == "__main__":

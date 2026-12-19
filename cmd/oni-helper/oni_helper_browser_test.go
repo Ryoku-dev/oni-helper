@@ -1,9 +1,15 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +69,97 @@ func TestOniHelperBrowserCallerChecks(t *testing.T) {
 	if _, err := d.calls["oni.helper.browser"](json.RawMessage(`{"host":"firefox-77",` + msg + `}`)); err == nil {
 		t.Fatal("browser call served without a kernel-checked caller")
 	}
+}
+
+// TestOniHelperPeerReplacementHelper is a child process for the replacement
+// test below: it answers whether each pid on stdin passes the caller check.
+func TestOniHelperPeerReplacementHelper(t *testing.T) {
+	if os.Getenv("ONI_PEER_HELPER") == "" {
+		t.Skip("child process for TestOniHelperPeerSurvivesBinaryReplacement")
+	}
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		pid, err := strconv.Atoi(scanner.Text())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println(oniHelperPeerIsShell(pid))
+	}
+}
+
+// An upgrade replaces the binary while the service and a browser's native host
+// keep running: the old and new copies at one path must still admit each other.
+func TestOniHelperPeerSurvivesBinaryReplacement(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "oni-helper")
+	write := func() {
+		tmp := path + ".new"
+		if err := os.WriteFile(tmp, data, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func() (*exec.Cmd, io.WriteCloser, io.ReadCloser) {
+		cmd := exec.Command(path, "-test.run=TestOniHelperPeerReplacementHelper")
+		cmd.Env = append(os.Environ(), "ONI_PEER_HELPER=1")
+		stdin, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd.Stdin, cmd.Stderr = stdin, io.Discard
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait(); stdin.Close(); writer.Close() })
+		return cmd, writer, out
+	}
+	exe := func(pid int) string {
+		link, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return link
+	}
+	waitExe := func(pid int, want string) {
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if exe(pid) == want {
+				return
+			}
+		}
+		t.Fatalf("pid %d exe = %q, want %q", pid, exe(pid), want)
+	}
+	write()
+	old, oldIn, out := start()
+	waitExe(old.Process.Pid, path)
+	write()
+	fresh, freshIn, _ := start()
+	waitExe(fresh.Process.Pid, path)
+	waitExe(old.Process.Pid, path+" (deleted)")
+	// The old copy checks the replacement, then a program at another path.
+	fmt.Fprintf(oldIn, "%d\n%d\n", fresh.Process.Pid, os.Getpid())
+	answers := bufio.NewScanner(out)
+	for _, want := range []string{"true", "false"} {
+		if !answers.Scan() {
+			t.Fatal("the old copy stopped answering")
+		}
+		if answers.Text() != want {
+			t.Fatalf("caller check answered %q, want %q", answers.Text(), want)
+		}
+	}
+	freshIn.Close()
 }
 
 func TestOniHelperBrowserSelectionPlacesPill(t *testing.T) {

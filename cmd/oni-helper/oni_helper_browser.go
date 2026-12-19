@@ -135,12 +135,27 @@ func oniHelperPeerIsShell(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	self, err := os.Stat("/proc/self/exe")
+	return oniHelperSameProgram("/proc/self/exe", fmt.Sprintf("/proc/%d/exe", pid))
+}
+
+// oniHelperSameProgram admits the same executable, or the copy that replaced it
+// at the same path: an upgrade swaps the binary while this service keeps running,
+// and a browser's native host can outlive the swap until the browser restarts it.
+func oniHelperSameProgram(self, other string) bool {
+	a, err := os.Stat(self)
 	if err != nil {
 		return false
 	}
-	other, err := os.Stat(fmt.Sprintf("/proc/%d/exe", pid))
-	return err == nil && os.SameFile(self, other)
+	b, err := os.Stat(other)
+	if err == nil && os.SameFile(a, b) {
+		return true
+	}
+	la, err := os.Readlink(self)
+	if err != nil {
+		return false
+	}
+	lb, err := os.Readlink(other)
+	return err == nil && strings.TrimSuffix(la, " (deleted)") == strings.TrimSuffix(lb, " (deleted)")
 }
 
 // oniHelperHostOwns tells whether the host is a child of the window's

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -206,6 +207,7 @@ func TestRyoniPreferencesAreAtomicAndIndependentOfChat(t *testing.T) {
 	if err := d.init(path); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(d.oniHelper.bg.Wait)
 	change := func(raw string) preferences {
 		t.Helper()
 		v, err := d.dispatch(42, request{Method: "configure", Args: json.RawMessage(raw)})
@@ -236,6 +238,8 @@ func TestRyoniPreferencesAreAtomicAndIndependentOfChat(t *testing.T) {
 	if err != nil || p != (preferences{Enabled: true, Browser: false, Harness: "pi", Provider: "example", Model: "example/fast", Configured: true}) {
 		t.Fatal(p, err)
 	}
+	// The menu refresh after configure runs in the background.
+	d.oniHelper.bg.Wait()
 	if f := oniHelperTopicFrame(t, d.oniHelper); !f.Status.Ready || f.Status.Model != "example/fast" {
 		t.Fatal(f.Status)
 	}
@@ -298,5 +302,52 @@ func TestBrowserStatusAndSwitches(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(false, method != "disable", method == "browser.enable")
+	}
+}
+
+// busyEngine stands in for a cold ryoni engine: every Call waits until the
+// test releases it, like a first start that takes seconds.
+type busyEngine struct {
+	scriptEngine
+	once    sync.Once
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (e *busyEngine) Call(ctx context.Context, in []byte, args ...string) ([]byte, error) {
+	e.once.Do(func() { close(e.entered) })
+	select {
+	case <-e.release:
+		return nil, context.Canceled
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// The enable switch must answer at once. The menu refresh it starts can
+// take seconds on a cold engine and belongs in the background.
+func TestEnableAnswersWhileMenuRefreshIsBusy(t *testing.T) {
+	newOniHelperFake(t)
+	d, _ := newOniHelperTest(t, false)
+	busy := &busyEngine{entered: make(chan struct{}), release: make(chan struct{})}
+	d.engine = busy
+	testSocket(t, d)
+	t.Cleanup(func() { close(busy.release) })
+	c := testConnect(t)
+	start := time.Now()
+	if err := json.NewEncoder(c).Encode(request{ID: 1, Method: "enable"}); err != nil {
+		t.Fatal(err)
+	}
+	var ack reply
+	if err := json.NewDecoder(c).Decode(&ack); err != nil || !ack.OK {
+		t.Fatalf("enable: %v %+v", err, ack)
+	}
+	if waited := time.Since(start); waited > 500*time.Millisecond {
+		t.Fatalf("enable waited %v for the menu refresh", waited)
+	}
+	select {
+	case <-busy.entered:
+	case <-time.After(4 * time.Second):
+		t.Fatal("menu refresh never started in the background")
 	}
 }

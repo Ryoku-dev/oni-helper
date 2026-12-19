@@ -116,7 +116,9 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 		prefs, err := d.settings.preferences(r.Args)
 		if err == nil && prefs.Enabled {
 			if epoch, err := d.oniHelper.access(); err == nil {
-				d.oniHelper.refreshMenu(epoch)
+				// The switch answers now. A cold engine can take seconds
+				// to load the menu, so refresh it in the background.
+				d.oniHelper.background(func() { d.oniHelper.refreshMenu(epoch) })
 			}
 		}
 		if r.Method != "configure" {

@@ -65,22 +65,26 @@ def unbind(pairs, owned):
             keybind("remove", *pair)
 
 
-def bind_shortcuts(owned, required):
+def bind_shortcuts(owned, moving):
     """Add both chords to the desktop's custom shortcuts, which every compositor renders.
 
-    None when an upgrade could not move niri-era shortcuts: they stay where they are."""
-    added = []
-    try:
-        for keys, verb in SHORTCUTS:
-            pair = [keys, f"{shlex.quote(str(BINARY))} {verb}"]
+    None when an upgrade could not move niri-era shortcuts: they stay where they are.
+    A key already in use is reported and left out; it never fails the install."""
+    added, skipped = [], []
+    for keys, verb in SHORTCUTS:
+        pair = [keys, f"{shlex.quote(str(BINARY))} {verb}"]
+        try:
             keybind("add", *pair)
             added.append(pair)
-    except (OSError, subprocess.CalledProcessError):
-        unbind(added, owned)
-        if required:
-            raise SystemExit("Ryoku did not add the Oni Helper shortcuts (see above). Free the keys in Ryoku Settings, or install without --shortcuts.")
-        print("Kept the earlier Oni Helper shortcuts: this desktop cannot take them yet.", file=sys.stderr)
-        return None
+        except (OSError, subprocess.CalledProcessError):
+            skipped.append(keys)
+    if skipped:
+        if moving:
+            unbind(added, owned)
+            print("Kept the earlier Oni Helper shortcuts: this desktop cannot take them yet.", file=sys.stderr)
+            return None
+        print("Oni Helper did not add these shortcuts: " + ", ".join(skipped) +
+              ". Free the keys in Ryoku Settings, then run install.sh --shortcuts again.", file=sys.stderr)
     return added
 
 
@@ -161,7 +165,7 @@ def apply(install, add_shortcuts, no_start):
         check_file(path)
         if path.exists() and digest(path.read_bytes()) != owned.get(path):
             raise SystemExit(f"Refusing to overwrite an unrecognized or edited file at {path}")
-    binds = bind_shortcuts(owned_binds, add_shortcuts or bool(owned_binds)) if want_binds else []
+    binds = bind_shortcuts(owned_binds, not owned_binds and bool(old.get("shortcuts"))) if want_binds else []
     if binds is not None:
         try:
             drop_legacy_block()

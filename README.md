@@ -14,7 +14,7 @@ cd oni-helper
 
 Open **Ryoni → Settings → Oni Helper**. Turn on the system helper. Oni uses Ryoku Ember by default: with a Ryoku Ember plan and a signed-in Ryoku Account there is nothing to set up. To use something else, select **Choose model** next to **Ryoni**, **Pi** or **OMP**. The model you choose applies only to Oni. Use **Show on browser selections** to control the automatic menu separately. If a harness is unavailable, the page links to the corresponding account or harness settings.
 
-`--shortcuts` adds the two bindings to your custom shortcuts in Ryoku Settings, so they work on Umbriel, niri and Hyprland. A key combination already in use stops the install. Omit the flag on a fresh install to use just the launcher and service. Upgrades move the bindings an older installer wrote into niri's `user.kdl`, including the old Right Alt one.
+`--shortcuts` adds the two bindings to your custom shortcuts in Ryoku Settings, so they work on Umbriel, niri and Hyprland. A key combination already in use is reported and left out; the install still finishes. Omit the flag on a fresh install to use just the launcher and service. Upgrades move the bindings an older installer wrote into niri's `user.kdl`, including the old Right Alt one.
 
 | Gesture | Command | Effect |
 |---|---|---|

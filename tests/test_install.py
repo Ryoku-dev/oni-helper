@@ -215,14 +215,23 @@ binds {{
         self.assertEqual(self.user.read_bytes(), kept)
         self.assertTrue(self.binary.is_file())
         self.assertIn("this desktop cannot take them yet", self.invoke("--no-start"))
-        self.assertIn("did not add", self.invoke("--no-start", "--shortcuts", fail=True))
+        self.assertIn("Kept the earlier", self.invoke("--no-start", "--shortcuts"))
 
-    def test_refuse_conflicts_before_install(self):
+    def test_taken_keys_finish_the_install_and_report(self):
         for taken in ("SUPER + slash", "SUPER + SHIFT + O"):
             self.env["TAKEN"] = taken
-            self.assertIn("already used", self.invoke("--shortcuts", fail=True))
+            stderr = self.invoke("--shortcuts")
+            self.assertIn("did not add", stderr)
+            self.assertIn(taken, stderr)
+            self.assertTrue(self.binary.is_file())
+            kept = self.open if taken == "SUPER + slash" else self.toggle
+            self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"], kept])
+            self.invoke("--no-start", remove=True)
             self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
-            self.assertFalse(self.binary.exists())
+        self.env["TAKEN"] = "SUPER + slash,SUPER + SHIFT + O"
+        self.assertIn("did not add", self.invoke("--shortcuts"))
+        self.assertTrue(self.binary.is_file())
+        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
 
     def test_edited_legacy_or_unowned_config_is_untouched(self):
         self.legacy()

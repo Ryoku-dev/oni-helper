@@ -485,7 +485,7 @@ func (h *oniHelper) current(epoch uint64) bool {
 	return h.on && h.epoch == epoch
 }
 
-// Super+/ promotes a passive selection pill to a focused question.
+// Super+Alt+Space promotes a passive selection pill to a focused question.
 // Pressing it again dismisses the question or answer without reading new text.
 func (h *oniHelper) toggle() error {
 	h.mu.Lock()
@@ -546,7 +546,7 @@ func (h *oniHelper) region(output string, x, y, w, hgt int) error {
 // present publishes the surface for a selection (or none) at its anchor.
 func (h *oniHelper) present(epoch uint64, sel oniHelperSelection, target *oniReplaceTarget, anchor oniHelperAnchor, composer bool) error {
 	copied := ""
-	if sel.Text == "" && !sel.HasImage {
+	if sel.Text == "" && !sel.HasImage && sel.Source != "toolbar" {
 		if text, err := h.readText(false); err == nil {
 			copied = text
 		}
@@ -556,7 +556,13 @@ func (h *oniHelper) present(epoch uint64, sel oniHelperSelection, target *oniRep
 		h.mu.Unlock()
 		return errOniHelperOff
 	}
-	if sel.HasImage {
+	if sel.Source == "toolbar" && (h.frame.Surface == "composer" || h.frame.Surface == "window") {
+		h.frame.Keyboard = true
+		h.publishLocked()
+		h.mu.Unlock()
+		return nil
+	}
+	if sel.HasImage || sel.Source == "toolbar" {
 		if !h.settings.browserOn() || slices.Contains(h.settings.DisabledSites, sel.Host) || slices.Contains(h.settings.DisabledApps, sel.App) {
 			h.mu.Unlock()
 			return nil

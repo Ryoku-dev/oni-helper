@@ -322,3 +322,23 @@ func TestOniHelperBrowserReadOnlyCannotReplace(t *testing.T) {
 		t.Fatalf("replace into page text: %v", err)
 	}
 }
+
+func TestBrowserToolbarDoesNotReadClipboardOrReplaceDraft(t *testing.T) {
+	newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true)
+	h.readText = func(bool) (string, error) { t.Fatal("unexpected clipboard read"); return "", nil }
+	msg := `{"host":"firefox-77","msg":{"type":"compose","text":"untrusted"}}`
+	if _, err := oniHelperBrowser(t, d, 77, msg); err != nil {
+		t.Fatal(err)
+	}
+	frame := oniHelperTopicFrame(t, h)
+	if frame.Surface != "composer" || frame.Selection.Text != "" || frame.Copied != "" {
+		t.Fatal("did not open an empty composer")
+	}
+	if _, err := oniHelperBrowser(t, d, 77, msg); err != nil {
+		t.Fatal(err)
+	}
+	if oniHelperTopicFrame(t, h).Seq != frame.Seq {
+		t.Fatal("reset the open composer")
+	}
+}

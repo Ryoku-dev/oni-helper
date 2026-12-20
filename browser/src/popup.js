@@ -1,59 +1,152 @@
-// Ryoku Theme popup: single toggle for the optional global recolor.
+"use strict";
+
 const api = globalThis.browser || globalThis.chrome;
-const box = document.getElementById("recolor");
+const core = globalThis.RyokuHelperCore;
+const call = (object, name, ...args) => core.call(api, object, name, ...args);
+const request = (type, fields) => call(api.runtime, "sendMessage", { type, ...fields });
+const save = prefs => call(api.storage.local, "set", prefs);
+const $ = id => document.getElementById(id);
+const selections = $("selections");
+let state;
+let host = "";
+let refreshId = 0;
+let waitingForSite = false;
 
-api.storage.local.get("recolorSites", (d) => {
-  box.checked = !!(d && d.recolorSites);
-});
-
-box.addEventListener("change", () => {
-  api.storage.local.set({ recolorSites: box.checked }, () => {
-    api.runtime.sendMessage({ type: "ryoku-rebroadcast" }); // refresh open tabs now
-  });
-});
-
-// Oni Helper: say whether it is on, and offer "off on this site". The list
-// lives on the desktop, so the change reaches every browser.
-const state = document.getElementById("helper-state");
-const offButton = document.getElementById("helper-off");
-
-function call(obj, name, ...args) {
-  if (typeof globalThis.browser !== "undefined") return Promise.resolve().then(() => obj[name](...args));
-  return new Promise((resolve) => obj[name](...args, (v) => resolve(api.runtime.lastError ? undefined : v)));
+function notice(message = "") {
+  $("notice").textContent = message;
+  $("notice").hidden = !message;
 }
 
-Promise.all([
-  call(api.runtime, "sendMessage", { type: "ryoku-helper-state" }),
-  call(api.tabs, "query", { active: true, currentWindow: true }),
-]).then(([s, tabs]) => {
-  const tab = tabs && tabs[0];
-  let host = "";
+function paint(palette) {
+  if (!palette) return;
+  for (const [key, value] of Object.entries(palette.colors || {})) {
+    if (/^[a-z][a-z0-9_]*$/.test(key) && /^#[a-f0-9]{6}$/i.test(value)) {
+      document.documentElement.style.setProperty("--" + key, value);
+    }
+  }
+  const light = palette.mode === "light";
+  document.documentElement.style.colorScheme = light ? "light" : "dark";
+  $("mode").textContent = light ? "Light" : "Dark";
+  $("palette").hidden = false;
+}
+
+function render() {
+  const { connected, streaming, desktop, enabled, consent, disabledSites } = state;
+  $("connection").textContent = connected ? "Connected" : streaming ? "Palette only" : "Offline";
+  $("connection").toggleAttribute("data-online", connected || streaming);
+  $("retry").hidden = connected;
+  selections.checked = enabled;
+  selections.disabled = !desktop;
+  const excluded = host && core.siteOff(host, disabledSites);
+  if (excluded) waitingForSite = false;
+  $("site").hidden = !enabled || !host;
+  $("host").textContent = host;
+  $("host").title = host;
+  $("exclude").textContent = excluded ? "Excluded" : waitingForSite ? "Excluding…" : "Exclude site";
+  $("exclude").disabled = !!excluded || waitingForSite;
+  $("compose").hidden = !enabled || !!excluded;
+  let hint;
+  if (!connected) hint = "Connect this browser in Ryoni settings, then reconnect here.";
+  else if (!desktop) hint = "Turn on Oni Helper and browser access in Ryoni settings.";
+  else if (!enabled) hint = "Allow selected text, images and page addresses to reach Oni Helper on this computer.";
+  else if (excluded) hint = "This site is excluded from Oni in all connected browsers.";
+  else if (!host) hint = "Selections work on regular web pages. You can still open Oni here.";
+  else hint = "Select text or right-click an image to ask Oni.";
+  $("hint").textContent = hint;
+  selections.title = consent ? "Pause or resume in this browser" : "Allow selection help in this browser";
+}
+
+async function refresh(type = "ryoku-helper-state") {
+  const id = ++refreshId;
   try {
-    const u = new URL((tab && tab.url) || "");
-    if (u.protocol === "http:" || u.protocol === "https:") host = u.hostname;
-  } catch (e) {
-    host = "";
+    const result = await request(type);
+    if (id !== refreshId) return;
+    state = result;
+    render();
+  } catch {
+    $("connection").textContent = "Offline";
+    $("retry").hidden = false;
+    selections.disabled = true;
+    $("compose").hidden = true;
+    notice("Reopen the extension to try again.");
   }
-  if (!s || !s.connected) {
-    state.textContent = "Oni Helper: the Ryoku desktop is not reachable.";
-    return;
-  }
-  if (!s.enabled) {
-    state.textContent = "Oni Helper is off. Start the desktop helper to use it.";
-    return;
-  }
-  const off = host && (s.disabledSites || []).some((d) => host === d || host.endsWith("." + d));
-  if (!host) state.textContent = "Oni Helper does not run on this page.";
-  else if (off) state.textContent = "Oni Helper is off on " + host + ".";
-  else {
-    state.textContent = "Oni Helper is on.";
-    offButton.textContent = "Turn off Oni Helper on " + host;
-    offButton.hidden = false;
-    offButton.addEventListener("click", () => {
-      call(api.runtime, "sendMessage", { type: "ryoku-helper-site-off", host }).then(() => {
-        offButton.hidden = true;
-        state.textContent = "Oni Helper is off on " + host + ".";
-      });
-    });
+}
+
+async function init() {
+  const [prefs, tabs] = await Promise.all([
+    call(api.storage.local, "get", ["ryokuPalette", "recolorSites", "followTheme"]),
+    call(api.tabs, "query", { active: true, currentWindow: true }),
+  ]);
+  const tab = tabs[0];
+  if (tab && !tab.incognito && core.pageAllowed(tab.url)) host = core.hostOf(tab.url);
+  paint(prefs.ryokuPalette);
+  $("theme-row").hidden = !api.theme?.update;
+  $("follow").checked = prefs.followTheme !== false;
+  $("recolor").checked = !!prefs.recolorSites;
+  await refresh();
+  if (!state?.connected) setTimeout(refresh, 500);
+}
+
+for (const [id, key] of [["recolor", "recolorSites"], ["follow", "followTheme"]]) {
+  $(id).addEventListener("change", async () => {
+    notice();
+    try { await save({ [key]: $(id).checked }); }
+    catch { $(id).checked = !$(id).checked; notice("Could not save this choice."); }
+  });
+}
+
+selections.addEventListener("change", async () => {
+  notice();
+  selections.disabled = true;
+  try {
+    const enabled = selections.checked;
+    if (enabled && !state.consent) {
+      const types = ["browsingActivity", "websiteContent"];
+      if (!await api.permissions.request({ data_collection: types })) {
+        notice("Selection access is off. Your palette still works.");
+        return;
+      }
+    }
+    await save({ pauseOni: !enabled });
+  } catch {
+    notice("Could not change selection access. Check the extension permissions.");
+  } finally {
+    await refresh();
   }
 });
+
+$("retry").addEventListener("click", async () => {
+  notice();
+  $("retry").disabled = true;
+  await refresh("ryoku-reconnect");
+  setTimeout(() => { $("retry").disabled = false; refresh(); }, 700);
+});
+
+$("exclude").addEventListener("click", async () => {
+  if (!host || !state.enabled) return;
+  notice();
+  waitingForSite = true;
+  render();
+  await request("ryoku-helper-site-off", { host }).catch(() => {});
+  setTimeout(async () => {
+    await refresh();
+    if (waitingForSite) {
+      waitingForSite = false;
+      render();
+      notice("Oni did not confirm this exclusion. Try again.");
+    }
+  }, 1500);
+});
+
+$("compose").addEventListener("click", async () => {
+  const result = await request("ryoku-compose").catch(() => null);
+  if (result?.enabled) window.close();
+  else notice("Oni is unavailable. Check your desktop connection.");
+});
+
+api.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (changes.ryokuPalette) paint(changes.ryokuPalette.newValue);
+  if (changes.ryokuHelper || changes.pauseOni) refresh();
+});
+init().catch(() => notice("Reopen the extension to load your settings."));

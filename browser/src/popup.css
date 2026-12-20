@@ -1,0 +1,85 @@
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#faf8f6, #191817);
+  --surface_container: light-dark(#efede9, #272522);
+  --surface_container_high: light-dark(#e7e2dc, #36322e);
+  --on_surface: light-dark(#201f1e, #f4efe9);
+  --on_surface_variant: light-dark(#57524e, #c7beb6);
+  --primary: light-dark(#99401b, #ffae83);
+  --on_primary: light-dark(#fff, #481900);
+  --primary_container: light-dark(#ffdcca, #653014);
+  --secondary: light-dark(#795848, #e3c1ae);
+  --tertiary: light-dark(#436148, #a9d3ae);
+  --outline_variant: light-dark(#cfc7c1, #59514b);
+  --ease: cubic-bezier(.2, 0, 0, 1);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  width: 350px;
+  padding: 16px;
+  font: 13px/1.45 "Inter", "Noto Sans", system-ui, sans-serif;
+  background: var(--surface);
+  color: var(--on_surface);
+}
+header, .heading, label, button, #connection, #site { display: flex; align-items: center; }
+header { gap: 10px; }
+#mark { width: 32px; height: 32px; padding: 2px; border-radius: 10px; background: var(--primary); fill: var(--on_primary); }
+h1, h2 { margin: 0; line-height: 1.25; }
+h1 { font-size: 19px; font-weight: 700; letter-spacing: -.6px; }
+h2 { font-size: 14px; font-weight: 630; letter-spacing: -.15px; margin-right: auto; }
+#connection, #mode, #site, p { color: var(--on_surface_variant); font-size: 12px; }
+#connection { gap: 7px; margin-left: auto; }
+#connection::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+#connection[data-online]::before { background: var(--tertiary); }
+.heading { gap: 10px; margin: 18px 2px 8px; min-height: 22px; }
+#palette { display: flex; padding-left: 4px; }
+i { width: 16px; height: 16px; margin-left: -4px; border-radius: 50%; border: 1.5px solid var(--surface); background: var(--outline_variant); }
+i:nth-child(2) { background: var(--primary_container); }
+i:nth-child(3) { background: var(--secondary); }
+i:nth-child(4) { background: var(--tertiary); }
+i:last-child { background: var(--primary); }
+.rows { background: var(--surface_container); border-radius: 13px; overflow: clip; }
+label { min-height: 45px; padding: 9px 13px; gap: 11px; font-weight: 520; cursor: pointer; transition: background .15s; }
+label:has(input:disabled) { cursor: default; }
+label + label { border-top: 1px solid color-mix(in srgb, var(--outline_variant) 48%, transparent); }
+label svg, button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65; }
+label svg { color: var(--on_surface_variant); scale: .83; width: 24px; height: 24px; margin-inline: -2px; }
+input {
+  appearance: none; flex-shrink: 0; cursor: inherit; margin: 0 0 0 auto;
+  width: 33px; height: 19px; border-radius: 10px; padding: 3px;
+  background: var(--outline_variant); transition: background .16s;
+}
+input::before { display: block; content: ""; width: 13px; height: 13px; border-radius: 50%; background: var(--on_surface); transition: transform .19s var(--ease), background .16s; }
+input:checked { background: var(--primary); }
+input:checked::before { transform: translateX(14px); background: var(--on_primary); }
+:disabled { opacity: .52; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+p { margin: 0; padding: 0 13px 13px; text-wrap: pretty; }
+#site { margin: 0 13px; min-height: 40px; gap: 12px; border-top: 1px solid var(--outline_variant); }
+#host { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+button {
+  border: 0; background: transparent; border-radius: 6px; margin-left: auto; color: var(--primary); padding: 3px 4px;
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: background .15s, transform .16s var(--ease), filter .15s;
+}
+#compose {
+  margin-top: 12px; gap: 8px; justify-content: center; background: var(--primary); color: var(--on_primary);
+  width: 100%; font-size: 13px; border-radius: 11px; min-height: 39px;
+}
+#notice { padding: 10px 2px 0; }
+@media (hover: hover) {
+  label:hover:has(input:enabled), button:hover:enabled { background: var(--surface_container_high); }
+  #compose:hover { filter: brightness(1.08); }
+}
+button:active:enabled { transform: scale(.97); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before { transition: none; }
+  button:active:enabled { transform: none; }
+}
+@media (forced-colors: active) {
+  input { appearance: auto; }
+  input::before { display: none; }
+  button { border: 1px solid ButtonText; }
+}

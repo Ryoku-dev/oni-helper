@@ -1,40 +1,61 @@
-<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <style>
-      body {
-        font-family: system-ui, sans-serif;
-        margin: 12px;
-        min-width: 200px;
-        background: var(--ryoku-surface, Canvas);
-        color: var(--ryoku-on-surface, CanvasText);
-      }
-      p {
-        margin: 10px 0 0;
-        font-size: 13px;
-        opacity: 0.8;
-      }
-      button {
-        margin-top: 8px;
-        font: inherit;
-        font-size: 13px;
-      }
-      [hidden] {
-        display: none;
-      }
-      label {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 14px;
-      }
-    </style>
-  </head>
-  <body>
-    <label><input type="checkbox" id="recolor" /> Recolor web content</label>
-    <p id="helper-state"></p>
-    <button id="helper-off" hidden>Turn off Oni Helper on this site</button>
-    <script src="popup.js"></script>
-  </body>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Ryoku</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="helper-core.js"></script>
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <svg id="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M12 20h17l.3-10H37l-.4 10H54c-.4 13.4-1.3 24-3.4 29.4-1.9 5-5.9 6.4-15.7 4.7l-1.2-7.6c7.1 1.1 9 1.5 10.1-1 1.4-3.6 2-11.4 2.4-18.4H36c-1.9 14.7-8.8 23.4-21 29.1l-4.9-6.5c11.6-5 16.7-12.1 18.2-22.6H12Z"/></svg>
+    <h1>Ryoku</h1>
+    <span id="connection" role="status">Connecting</span>
+  </header>
+  <main>
+    <section aria-labelledby="appearance">
+      <div class="heading">
+        <h2 id="appearance">Appearance</h2>
+        <span id="mode"></span>
+        <span id="palette" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+      <div class="rows">
+        <label id="theme-row" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18M6 5.5h.1M9 5.5h.1"/><rect x="2" y="3" width="20" height="18" rx="4"/></svg>
+          Follow desktop theme
+          <input type="checkbox" role="switch" id="follow">
+        </label>
+        <label>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c5.5 5 5.5 14 0 19-5.5-5-5.5-14 0-19Z"/></svg>
+          Recolor web pages
+          <input type="checkbox" role="switch" id="recolor">
+        </label>
+      </div>
+    </section>
+    <section aria-labelledby="oni">
+      <div class="heading">
+        <h2 id="oni">Oni Helper</h2>
+        <button id="retry" hidden>Reconnect</button>
+      </div>
+      <div class="rows">
+        <label>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3H3v5m16-5h2v5M5 21H3v-5m16 5h2v-5M8 7h8m-4 0v10m-3 0h6"/></svg>
+          Help with selections
+          <input type="checkbox" role="switch" id="selections" aria-describedby="hint" disabled>
+        </label>
+        <p id="hint" role="status"></p>
+        <div id="site" hidden>
+          <span id="host" dir="auto"></span>
+          <button id="exclude" title="Exclude this site in every connected browser">Exclude site</button>
+        </div>
+      </div>
+      <button id="compose" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 4 1.8 6.2L18 12l-6.2 1.8L10 20l-1.8-6.2L2 12l6.2-1.8L10 4Zm9-2v6m-3-3h6m-3 11v4m-2-2h4"/></svg>
+        Open Oni
+      </button>
+    </section>
+    <p id="notice" role="alert" hidden></p>
+  </main>
+</body>
 </html>

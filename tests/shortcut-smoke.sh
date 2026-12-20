@@ -18,7 +18,7 @@ mkdir -p "$tmp/bin" "$config"
 cp -a "$desktop/ryoku/$compositor/." "$config/"
 echo '{}' > "$tmp/store.json"
 HOME="$tmp" XDG_CONFIG_HOME="$tmp/.config" "$tmp/bin/ryoku-wm-$compositor" apply "$tmp/store.json" > /dev/null
-if [[ $compositor == niri ]]; then : > "$config/autostart.kdl"; else printf '[general]\nautostart = []\n' > "$config/autostart.toml"; fi
+if [[ $compositor == niri ]]; then : > "$config/autostart.kdl"; else printf '[general]\nmod_key = "Super"\nautostart = []\n' > "$config/autostart.toml"; fi
 echo 'hotkey-overlay { skip-at-startup; }' > "$tmp/host.kdl"
 
 # Reuse the Go caches, but give every desktop process its own home and runtime.
@@ -60,7 +60,7 @@ exec > "$HOME/inner" 2>&1
 trap 'niri msg action quit --skip-confirmation || true' EXIT
 layers() { niri msg --json layers; }
 key() { DISPLAY="$XVFB" xdotool search --onlyvisible --name niri windowfocus key --delay 70 "$@"; }
-toggle() { key Super_L+slash; }
+toggle() { key Super_L+Alt_L+space; }
 SH
     # shellcheck disable=SC2016 # expanded inside the session
     session=(bash -c 'export XVFB="$DISPLAY"; exec niri -c "$HOME/.config/niri/config.kdl" -- bash "$HOME/driver.sh"')
@@ -73,8 +73,8 @@ exec > "$HOME/inner" 2>&1
 trap 'umbriel msg session-quit skip-confirmation || true' EXIT
 layers() { umbriel layers; }
 key() { for k in "$@"; do wtype -k "$k"; sleep 0.07; done; }
-# Nested, Umbriel moves Mod to Alt ("mod key: Alt (nested session)").
-toggle() { wtype -M alt -k slash -m alt; }
+# Match the real desktop's Mod. Nested Umbriel otherwise collapses Mod+Alt into Alt.
+toggle() { wtype -M logo -M alt -k space -m alt -m logo; }
 SH
     # The private niri only hosts Umbriel's window: it gives Qt a seat keyboard.
     # shellcheck disable=SC2016 # expanded inside the session
@@ -85,6 +85,7 @@ fi
 cat >> "$tmp/driver.sh" <<'SH'
 (cd "$REPO" && ./install.sh --no-start --shortcuts)
 ryoku-hub keybinds | grep -q 'oni-helper toggle'
+oni-helper shortcuts status | grep -q '"ready": true'
 SECONDS=0
 wait_step() { (( SECONDS < 14 )) && sleep 0.1; }
 python3 "$HOME/model.py" &
@@ -93,6 +94,16 @@ until [[ -s "$HOME/port" ]]; do wait_step; done
 ONI_HELPER_MODEL=fixture ONI_HELPER_BASE_URL="http://127.0.0.1:$(cat "$HOME/port")/v1" oni-helper serve &
 helper=$!
 until oni-helper status 2>/dev/null | grep -q '"surface":"none"'; do wait_step; done
+# Simulate a user disabling the helper and losing the shortcut between updates.
+# The fixture browser is never launched, only its verified registration is created.
+printf '#!/bin/sh\necho chromium.desktop\n' > "$HOME/bin/xdg-settings"
+printf '#!/bin/sh\nexit 1\n' > "$HOME/bin/chromium"
+chmod +x "$HOME/bin/xdg-settings" "$HOME/bin/chromium"
+oni-helper disable
+ryoku-hub desktop keybind remove "SUPER + ALT + Space" "$HOME/.local/bin/oni-helper toggle"
+oni-helper shortcuts status | grep -q '"ready": false'
+printf '%s' '{"enabled":true}' | oni-helper configure | grep -q '"enabled":true'
+oni-helper shortcuts status | grep -q '"ready": true'
 # Exercise the packaged CLI, registered launcher and live status without a browser.
 python3 - <<'BROWSER'
 import json, struct, subprocess, time
@@ -111,7 +122,8 @@ def wait_for_connection(expected):
         time.sleep(0.05)
     raise AssertionError("wrong browser connection status")
 
-assert not row(browser("list"))["registered"]
+assert row(browser("list"))["registered"]
+assert row(browser("list"))["pending"]
 assert row(browser("install", "chromium"))["registered"]
 folder = Path.home() / ".config/chromium/NativeMessagingHosts"
 host = json.loads((folder / "ryoku_theme.json").read_text())["path"]
@@ -149,6 +161,6 @@ SH
 "${sandbox[@]}" QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml:${QML_IMPORT_PATH:-}" \
     QT_QPA_PLATFORM=wayland LIBGL_ALWAYS_SOFTWARE=1 __GLX_VENDOR_LIBRARY_NAME=mesa \
     timeout 60s dbus-run-session -- xvfb-run -a "${session[@]}" > "$tmp/output" 2>&1 || true
-test -f "$tmp/passed" || { tail -60 "$tmp/output" "$tmp/inner" >&2 2>/dev/null; exit 1; }
+test -f "$tmp/passed" || { tail -n 60 "$tmp/output" "$tmp/inner" >&2 2>/dev/null; exit 1; }
 if grep -q keybinds "$tmp/.config/ryoku/desktop.json"; then exit 1; fi
 echo "Browser host, $compositor shortcut, composer, local model request and uninstall passed."

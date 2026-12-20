@@ -10,7 +10,7 @@ const image = "https://cdn.example/illustration.png?signature=secret";
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVQYV2P4DwQACfsD/btbIjQAAAAASUVORK5CYII=";
 
 // Drive the shipped background with Chromium callbacks and Firefox promises.
-async function extension(firefox = false, withMenus = true) {
+async function extension(firefox = false, withMenus = true, permissions) {
   const posted = [], menus = [], requests = [], sent = [];
   const tab = { id: 7, active: true, url, title: "Article" };
   const event = () => ({ addListener(fn) { this.emit = fn; } });
@@ -19,9 +19,13 @@ async function extension(firefox = false, withMenus = true) {
     cb(fn(...args));
   };
   const port = { onMessage: event(), onDisconnect: event(), postMessage: m => posted.push(m) };
+  const storage = {}, themes = [];
   const api = {
-    runtime: { id: "oni", getManifest: () => ({}), onMessage: event(), connectNative: () => port },
-    storage: { local: { set() {} } },
+    runtime: { id: "oni", getManifest: () => permissions ? JSON.parse(source("manifest.firefox.json")) : {},
+      getURL: path => "moz-extension://oni/" + path, onMessage: event(), connectNative: () => port },
+    permissions: { getAll: async () => ({data_collection: permissions}), onAdded: event(), onRemoved: event() },
+    storage: { onChanged: event(), local: { get: method(() => storage), set(data) { Object.assign(storage, data); } } },
+    theme: firefox ? { update: async data => themes.push(data), reset: async () => themes.push(null) } : undefined,
     contextMenus: { onClicked: event(), removeAll: method(() => menus.splice(0)), create: m => menus.push(m) },
     tabs: {
       query: method(() => []), get: method(() => tab),
@@ -30,7 +34,7 @@ async function extension(firefox = false, withMenus = true) {
   };
   if (!withMenus) delete api.contextMenus;
   const context = vm.createContext({
-    [firefox ? "browser" : "chrome"]: api, URL, AbortSignal, Blob, btoa,
+    [firefox ? "browser" : "chrome"]: api, URL, clearTimeout, setTimeout, AbortSignal, Blob, btoa,
     FileReader: class {
       async readAsDataURL(blob) {
         const bytes = await Blob.prototype.arrayBuffer.call(blob);
@@ -63,8 +67,14 @@ async function extension(firefox = false, withMenus = true) {
     await api.contextMenus.onClicked.emit({ menuItemId: menus[0]?.id, frameId: 2, frameUrl: url, pageUrl: url, srcUrl: image, ...info }, { ...tab, ...override });
     await settle();
   };
+  await settle();
   await settings(true);
-  return { tab, api, context, settings, click, menus, requests, sent, images: () => posted.filter(m => m.type === "image") };
+  const popup = (type, extra = {}, sender = {}) => {
+    let result;
+    api.runtime.onMessage.emit({ type, ...extra }, { id: "oni", url: api.runtime.getURL("src/popup.html"), ...sender }, value => {result = value});
+    return result;
+  };
+  return { tab, api, context, popup, port, posted, storage, themes, settings, click, menus, requests, sent, images: () => posted.filter(m => m.type === "image") };
 }
 
 for (const family of ["chromium", "firefox"]) {
@@ -149,4 +159,50 @@ test("unreadable images relay an empty attachment, never a URL or an oversized f
   ext.context.fetch = async () => new Response("not an image");
   await ext.click();
   assert.equal(ext.images()[1].data, "");
+});
+
+test("Firefox palette needs no page consent, and only a trusted, enabled popup opens Oni", async () => {
+  const granted = [];
+  const { api, storage, themes, popup, port, posted, menus, tab } = await extension(true, true, granted);
+  const state = () => popup("ryoku-helper-state");
+  assert.equal(state().enabled, false);
+  assert.equal(state().consent, false);
+  assert.equal(menus.length, 0);
+  popup("ryoku-compose");
+  port.onMessage.emit({colors:{ surface: "#eeeef2", primary: "#4056AB", onSurface: "#101030", error: "red;}", "a;": "#ab1234" }});
+  await settle();
+  assert.equal(themes[0].colors.toolbar_text, "#101030");
+  assert.equal(themes[0].properties.color_scheme, "light");
+  assert.equal(storage.ryokuPalette.colors.error, undefined);
+  assert.equal(storage.ryokuPalette.colors["a;"], undefined);
+  api.storage.onChanged.emit({followTheme:{newValue:false}}, "local");
+  await settle();
+  assert.equal(themes.at(-1), null);
+  granted.push("websiteContent", "browsingActivity");
+  await api.permissions.onAdded.emit();
+  await settle();
+  assert.equal(state().enabled, true);
+  assert.equal(menus.length, 1);
+  popup("ryoku-compose", {}, {tab});
+  popup("ryoku-compose", {}, {url: "https://reader.example/"});
+  popup("ryoku-compose", {url, text:"not forwarded"});
+  assert.deepEqual(structuredClone(posted.filter(m => m.type === "compose")), [{type: "compose"}]);
+  granted.pop();
+  await api.permissions.onRemoved.emit();
+  await settle();
+  assert.equal(state().enabled, false);
+  assert.equal(menus.length, 0);
+});
+
+test("Chromium keeps palette while paused and never relays selections from excluded top-level sites", async () => {
+  const {api, port, popup, settings, posted, tab, storage} = await extension();
+  await settings(true, ["reader.example"]);
+  api.runtime.onMessage.emit({type:"ryoku-helper", msg:{type:"clear"}}, {id:"oni", tab, url:"https://other.example"});
+  api.storage.onChanged.emit({pauseOni:{newValue:true}}, "local");
+  port.onMessage.emit({colors:{surface:"#101020",on_surface:"#dedede",primary:"#88aa99"}});
+  assert.equal(storage.ryokuPalette.mode, "dark");
+  assert.equal(popup("ryoku-helper-state").enabled, false);
+  assert.equal(posted.some(m => m.type === "clear"), false);
+  api.storage.onChanged.emit({pauseOni:{newValue:false}}, "local");
+  assert.equal(popup("ryoku-helper-state").enabled, true);
 });

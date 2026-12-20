@@ -189,7 +189,7 @@ func (h *browserBridge) run(in io.Reader, out io.Writer) error {
 					return err
 				}
 			}
-			if enabled {
+			if enabled && capable {
 				if msg := update.forHost(h.id); msg != nil {
 					if err := browserSend(out, msg); err != nil {
 						return err
@@ -220,6 +220,9 @@ func browserEvent(raw json.RawMessage, capable *bool) json.RawMessage {
 	if err := json.Unmarshal(raw, &head); err != nil {
 		return nil
 	}
+	if head.Type != "hello" && !*capable {
+		return nil
+	}
 	switch head.Type {
 	case "hello":
 		// The theme-only build shares the same extension ID.
@@ -227,7 +230,13 @@ func browserEvent(raw json.RawMessage, capable *bool) json.RawMessage {
 			*capable = true
 			return json.RawMessage(`{"type":"hello"}`)
 		}
+		if *capable {
+			*capable = false
+			return json.RawMessage(`{"type":"bye"}`)
+		}
 		return nil
+	case "compose":
+		return json.RawMessage(`{"type":"compose"}`)
 	case "selection", "clear", "page", "done", "image":
 		return raw
 	case "site":

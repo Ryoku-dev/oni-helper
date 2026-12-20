@@ -83,6 +83,15 @@ func TestBrowserBridge(t *testing.T) {
 	if m := call("oni.helper.browser", "hello"); len(m) != 1 {
 		t.Fatalf("unexpected handshake fields: %+v", m)
 	}
+	send(`{"type":"compose","text":"never forward","url":"https://example.com"}`)
+	if m := call("oni.helper.browser", "compose"); len(m) != 1 {
+		t.Fatalf("unexpected toolbar fields: %+v", m)
+	}
+	send(`{"type":"hello","features":["palette"]}`)
+	call("oni.helper.browser", "bye")
+	send(`{"type":"compose"}`)
+	send(`{"type":"hello","features":["palette","helper"]}`)
+	call("oni.helper.browser", "hello")
 	send(`{"type":"shutdown"}`)
 	send(`{"type":"selection","tab":12,"frame":2,"text":"Hello"}`)
 	if m := call("oni.helper.browser", "selection"); m["text"] != "Hello" || m["tab"] != float64(12) {

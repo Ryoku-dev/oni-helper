@@ -1,15 +1,37 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "register.py"
+
+
+class SignedReleases(unittest.TestCase):
+    def test_signed_builds_ship_exactly_the_reviewed_extension(self):
+        root = SCRIPT.parent
+        for engine, suffix in (("chromium", "crx"), ("firefox", "xpi")):
+            manifest = (root / f"manifest.{engine}.json").read_bytes()
+            version = json.loads(manifest)["version"]
+            package = root / "packages" / f"ryoku-{version}.{suffix}"
+            self.assertIn(hashlib.sha256(package.read_bytes()).hexdigest(), SCRIPT.read_text())
+            with zipfile.ZipFile(package) as archive:
+                names = set(archive.namelist())
+                src = [p for p in (root / "src").iterdir() if p.is_file()]
+                self.assertEqual({n for n in names if not n.startswith("META-INF/")},
+                                 {"manifest.json", *("src/" + p.name for p in src)})
+                self.assertEqual(json.loads(archive.read("manifest.json")), json.loads(manifest))
+                for path in src:
+                    self.assertEqual(archive.read("src/" + path.name), path.read_bytes(), path)
+                if suffix == "xpi":
+                    self.assertIn("META-INF/mozilla.rsa", names)
+                else:
+                    self.assertEqual(package.read_bytes()[:4], b"Cr24")
 
 
 class Registration(unittest.TestCase):
@@ -26,7 +48,7 @@ class Registration(unittest.TestCase):
         self.binary.chmod(0o700)
 
     def run_script(self, *args, ok=True):
-        result = subprocess.run([SCRIPT, *args], env=self.env, capture_output=True, text=True)
+        result = subprocess.run([SCRIPT, *args], env=self.env, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode == 0, ok, result)
 
     def test_restore_existing(self):
@@ -111,13 +133,101 @@ class HubTest(unittest.TestCase):
             if image_digest:
                 setup = f"register.PACKAGES = [(register.IMAGE_CRX, register.os.getuid(), '1.2.0', {image_digest!r})]"
             command = [sys.executable, "-B", "-c", f"import register, sys; {setup}; register.hub(sys.argv[1:])"]
-        result = subprocess.run([*command, *args], cwd=self.base, env=self.env, capture_output=True, text=True)
+        result = subprocess.run([*command, *args], cwd=self.base, env=self.env, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode == 0, ok, result)
         if not ok:
             self.assertTrue(result.stderr.strip())
             self.assertNotIn("Traceback", result.stderr)
         doc = json.loads(result.stdout)
         return {b["id"]: b for b in doc["browsers"]}
+
+    def signed_packages(self):
+        shutil.copytree(SCRIPT.parent / "packages", self.base / "packages")
+
+    def desktop(self, browser):
+        xdg = self.bin / "xdg-settings"
+        xdg.write_text(f"#!/bin/sh\necho {browser}.desktop\n")
+        xdg.chmod(0o755)
+        root = self.home / "Browser Files" / browser
+        root.mkdir(parents=True)
+        (root / "application.ini").write_text("[App]\nName=" + browser)
+        exe = root / browser
+        exe.write_text("#!/bin/sh\ntouch 'should never start'\n")
+        exe.chmod(0o755)
+        (self.bin / browser).symlink_to(exe)
+        return root / "distribution/policies.json"
+
+    def test_default_zen_signed_policy_is_reversible_and_never_launches_a_browser(self):
+        self.signed_packages()
+        policy = self.desktop("zen")
+        policy.parent.mkdir()
+        original = {"policies": {"DisableTelemetry": True, "ExtensionSettings": {"other": {"installation_mode": "allowed"}}}}
+        policy.write_text(json.dumps(original))
+        for _ in range(2):
+            rows = self.hub("setup")
+            self.assertTrue(rows["zen"]["default"] and rows["zen"]["pending"] and rows["zen"]["registered"])
+            self.assertFalse(rows["chromium"]["registered"])
+        self.assertFalse((self.base / "should never start").exists())
+        data = json.loads(policy.read_text())
+        settings = data["policies"]["ExtensionSettings"]
+        self.assertEqual(settings["other"], original["policies"]["ExtensionSettings"]["other"])
+        entry = settings["ryoku-theme@ryoku.arch"]
+        self.assertEqual(entry["installation_mode"], "normal_installed")
+        self.assertEqual(entry["install_url"], next((self.base / "packages").glob("*.xpi")).as_uri())
+        self.hub("remove", "zen")
+        self.assertEqual(json.loads(policy.read_text()), original)
+        self.hub("setup")
+        self.assertEqual(json.loads(policy.read_text()), original, "an automatic repair overrode an explicit disconnect")
+        self.hub("install", "zen")
+        policy.write_text(policy.read_text().replace("normal_installed", "blocked"))
+        self.hub("remove", "zen")
+        self.assertIn("blocked", policy.read_text())
+
+    def test_zen_keeps_conflicts_and_requires_real_signed_bytes(self):
+        self.signed_packages()
+        policy = self.desktop("zen")
+        policy.parent.mkdir()
+        conflict = '{"policies":{"ExtensionSettings":{"ryoku-theme@ryoku.arch":{"installation_mode":"blocked"}}}}'
+        policy.write_text(conflict)
+        self.assertFalse(self.hub("install", "zen")["zen"]["automatic"])
+        self.assertEqual(policy.read_text(), conflict)
+        policy.unlink()
+        target = self.home / "unrelated"
+        target.write_text("{}")
+        policy.symlink_to(target)
+        self.assertFalse(self.hub("install", "zen")["zen"]["automatic"])
+        self.assertEqual(target.read_text(), "{}")
+        policy.unlink()
+        next((self.base / "packages").glob("*.xpi")).write_bytes(b"fake")
+        self.assertFalse(self.hub("install", "zen")["zen"]["automatic"])
+        self.assertFalse(policy.exists())
+
+    def test_setup_upgrades_a_known_chromium_record_and_restores_it(self):
+        self.signed_packages()
+        self.desktop("chromium")
+        self.external.parent.mkdir(parents=True)
+        old = json.dumps({"external_crx": str(self.base / "ryoku-1.2.0.crx"), "external_version": "1.2.0"}, indent=2)
+        self.external.write_text(old)
+        for _ in range(2):
+            row = self.hub("setup")["chromium"]
+            self.assertTrue(row["pending"] and row["automatic"] and row["registered"])
+            self.assertEqual(json.loads(self.external.read_text())["external_version"], "1.3.0")
+        self.hub("remove", "chromium")
+        self.assertEqual(self.external.read_text(), old)
+
+    def test_setup_honors_disabled_browser_and_unknown_default(self):
+        self.signed_packages()
+        policy = self.desktop("zen")
+        (self.config / "oni-helper").mkdir(parents=True)
+        settings = self.config / "oni-helper/settings.json"
+        for master, browser in [(False, True), (True, False)]:
+            settings.write_text(json.dumps({"on": master, "helper": {"on": True, "browser": browser}}))
+            self.assertFalse(self.hub("setup")["zen"]["registered"])
+            self.assertFalse(policy.exists())
+        settings.unlink()
+        (self.bin / "xdg-settings").write_text("#!/bin/sh\necho not-zen.desktop\n")
+        self.assertFalse(self.hub("setup")["zen"]["registered"])
+        self.assertFalse(policy.exists())
 
     def test_detect_profiles_and_open_only_the_selected_browser(self):
         (self.config / "zen").mkdir(parents=True)

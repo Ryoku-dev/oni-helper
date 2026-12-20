@@ -121,9 +121,6 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 				d.oniHelper.background(func() { d.oniHelper.refreshMenu(epoch) })
 			}
 		}
-		if r.Method != "configure" {
-			return nil, err
-		}
 		return prefs, err
 	case "status":
 		h := d.oniHelper

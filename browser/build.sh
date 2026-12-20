@@ -9,7 +9,7 @@ rm -rf dist
 for engine in chromium firefox; do
   out="dist/$engine"
   mkdir -p "$out/src"
-  cp src/*.js src/*.html "$out/src/"
+  cp src/*.js src/*.html src/*.css src/*.png "$out/src/"
   cp "manifest.$engine.json" "$out/manifest.json"
   echo "built $out"
 done

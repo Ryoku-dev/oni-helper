@@ -2,18 +2,17 @@
 """Manage the current user's Ryoku native host for one browser at a time."""
 
 import argparse
-from collections import namedtuple
 import hashlib
 import json
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
-
+from collections import namedtuple
+from pathlib import Path
 
 Browser = namedtuple("Browser", "name profile bins page")
 GECKO_PAGE = "about:debugging#/runtime/this-firefox"
@@ -36,14 +35,21 @@ CRX = Path("/usr/share/ryoku/browser/ryoku-theme.crx")
 # The palette-only build also uses this extension ID and version. Pin the
 # helper-enabled archive verified with browser/crx3 -verify and its src files.
 CRX_SHA256 = "c8ec3783a9c3e75471fea897eed26d15d2c30914a2a8bb89b53e0f00c8d8d4a1"
+BUNDLES = DIST.parent / "packages"
+VERSION = "1.3.0"
+BUNDLED_CRX = BUNDLES / f"ryoku-{VERSION}.crx"
+XPI = BUNDLES / f"ryoku-{VERSION}.xpi"
+BUNDLED_SHA256 = "77c567eb328b3cc825c7341a22d115547dcffa3abbbb4435f67a79e8faa46022"
+XPI_SHA256 = "35a91b9e875d68879824d8befb700f1563fdb6a1959dd60c50359c89c995d19a"
 IMAGE_CRX = DIST.parent / "ryoku-1.2.0.crx"
 IMAGE_SHA256 = "9bba3b16042f2ee300974c70506f5377d68a542276ab198f9ae4fec7b12967a8"
-# Prefer the signed image menu build. Existing desktop installations can
-# still offer the earlier selection helper until their package is updated.
-PACKAGES = [(CRX, 0, "1.2.0", IMAGE_SHA256), (IMAGE_CRX, os.getuid(), "1.2.0", IMAGE_SHA256),
+# Earlier verified builds are upgrade sources for existing users.
+PACKAGES = [(BUNDLED_CRX, os.getuid(), VERSION, BUNDLED_SHA256),
+            (CRX, 0, "1.2.0", IMAGE_SHA256), (IMAGE_CRX, os.getuid(), "1.2.0", IMAGE_SHA256),
             (CRX, 0, "1.1.0", CRX_SHA256)]
 HELPER_FILES = ("manifest.json", "src/helper-core.js", "src/helper.js", "src/background.js")
-BUNDLE = HELPER_FILES + ("src/content.js", "src/popup.html", "src/popup.js")
+BUNDLE = HELPER_FILES + ("src/content.js", "src/popup.html", "src/popup.js", "src/popup.css",
+                         "src/ryoku-32.png", "src/ryoku-48.png", "src/ryoku-128.png")
 
 
 def config():
@@ -161,16 +167,24 @@ def external_record(path, version):
     return {"external_crx": str(path), "external_version": version}
 
 
+def verified(path, owner, digest):
+    try:
+        info = path.stat()
+        return (not path.is_symlink() and not path.parent.is_symlink() and path.is_file()
+                and info.st_uid == owner and not info.st_mode & 0o022
+                and hashlib.sha256(path.read_bytes()).hexdigest() == digest)
+    except OSError:
+        return False
+
+
 def known_crx():
     for path, owner, version, digest in PACKAGES:
-        try:
-            info = path.stat()
-            if (not path.is_symlink() and path.is_file() and info.st_uid == owner and not info.st_mode & 0o022
-                    and hashlib.sha256(path.read_bytes()).hexdigest() == digest):
-                return external_record(path, version)
-        except OSError:
-            continue
-    return None
+        if verified(path, owner, digest):
+            return external_record(path, version)
+
+
+def known_xpi():
+    return verified(XPI, os.getuid(), XPI_SHA256)
 
 
 def external_files():
@@ -181,52 +195,157 @@ def external_files():
 def external_status():
     path, marker = external_files()
     package = known_crx()
-    if not package or path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink():
+    if not package or any(p.is_symlink() for p in (path, marker, path.parent, path.parent.parent)):
         return False, False
     if not path.exists():
-        return not marker.exists() and not marker.is_symlink(), False
+        return not marker.exists(), False
     try:
-        pending = path.is_file() and json.loads(path.read_bytes()) == package
-        return pending, pending
+        if not path.is_file():
+            return False, False
+        record = json.loads(path.read_bytes())
+        if record == package:
+            return True, True
+        # Only migrate exact known Ryoku records. Keep any external owner's
+        # original bytes so disconnecting restores the previous installation.
+        previous = any(record == external_record(file, version) for file, _, version, _ in PACKAGES[1:])
+        can_upgrade = (previous and package["external_version"] == VERSION and
+                       (not marker.exists() or marker.samefile(path)))
+        return can_upgrade, False
     except (ValueError, OSError):
         return False, False
 
 
 def remove_external():
     path, marker = external_files()
-    if path.parent.is_symlink() or path.parent.parent.is_symlink():
+    backup = path.parent / ".ryoku-before-oni-helper"
+    if path.parent.is_symlink() or path.parent.parent.is_symlink() or backup.is_symlink():
         return
     if not any(matches(marker, (json.dumps(external_record(file, version)) + "\n").encode())
                for file, _, version, _ in PACKAGES):
         return
-    # A desktop installer may have replaced the record with an identical one.
     if not path.is_symlink() and path.exists() and marker.samefile(path):
-        path.unlink()
+        if backup.is_file():
+            backup.replace(path)
+        else:
+            path.unlink()
     marker.unlink()
 
 
-def install(browser, row):
-    if not row["automatic"] or row["installed"]:
-        register("install", browser, BINARY)
-        return
+def install_external():
     path, marker = external_files()
+    backup = path.parent / ".ryoku-before-oni-helper"
     package = known_crx()
-    if not package:
-        raise SystemExit("The signed extension changed during setup. Try again.")
+    if not package or external_status() != (True, False):
+        raise SystemExit("The signed extension or registration changed during setup. Try again.")
     path.parent.mkdir(parents=True, exist_ok=True)
-    with marker.open("x") as stream:
-        stream.write(json.dumps(package) + "\n")
+    # Keep our own record and its public name hard linked. A later edit or
+    # replacement by another installer must survive cleanup.
+    data = (json.dumps(package) + "\n").encode()
+    if path.exists() and not marker.exists():
+        os.link(path, backup)
     try:
-        os.link(marker, path)
-        register("install", browser, BINARY)
-    except (OSError, SystemExit):
-        remove_external()
+        write(marker, data, 0o600)
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            new = Path(tmp) / path.name
+            os.link(marker, new)
+            new.replace(path)
+    except OSError:
+        marker.unlink(missing_ok=True)
         raise
+
+
+def gecko_policy(browser):
+    """Only manage a user-owned browser installation, never a profile or system policy."""
+    binary = find_binary(browser)
+    if not binary:
+        return None
+    root = Path(binary).resolve().parent
+    path = root / "distribution/policies.json"
+    if (not root.is_relative_to(Path.home().resolve()) or not (root / "application.ini").is_file()
+            or any(p.is_symlink() or (p.exists() and (p.stat().st_uid != os.getuid() or not os.access(p, os.W_OK)))
+                   for p in (root, path.parent, path))
+            or (path.exists() and not path.is_file()) or (path.parent.exists() and not path.parent.is_dir())):
+        return None
+    try:
+        data = json.loads(path.read_bytes()) if path.exists() else {}
+        settings = data.setdefault("policies", {}).setdefault("ExtensionSettings", {})
+        if not isinstance(settings, dict):
+            return None
+    except (OSError, AttributeError, ValueError):
+        return None
+    return path, data, settings
+
+
+def gecko_entry():
+    return {"installation_mode": "normal_installed", "install_url": XPI.as_uri()}
+
+
+def gecko_status(browser):
+    if not known_xpi() or not (policy := gecko_policy(browser)):
+        return False, False
+    _, _, settings = policy
+    if GECKO_ID in settings:
+        pending = settings[GECKO_ID] == gecko_entry()
+        return pending, pending
+    wildcard = settings.get("*", {})
+    return isinstance(wildcard, dict) and wildcard.get("installation_mode") != "blocked", False
+
+
+def change_policy(browser, remove=False):
+    marker = DIST.parent / (".policy-" + browser)
+    policy = gecko_policy(browser)
+    if policy is None:
+        return
+    path, data, settings = policy
+    entry = gecko_entry()
+    record = json.dumps({"file": str(path), "entry": entry}, sort_keys=True).encode()
+    if remove:
+        if not matches(marker, record):
+            return
+        if settings.get(GECKO_ID) == entry:
+            del settings[GECKO_ID]
+            write(path, (json.dumps(data, indent=2) + "\n").encode(), path.stat().st_mode & 0o777)
+        marker.unlink()
+        return
+    if marker.is_symlink() or (marker.exists() and not matches(marker, record)):
+        raise SystemExit("Browser policy changed. Check the Ryoku extension in your browser.")
+    if GECKO_ID in settings or gecko_status(browser) != (True, False):
+        raise SystemExit("The browser policy or signed extension changed during setup. Try again.")
+    path.parent.mkdir(mode=0o755, exist_ok=True)
+    settings[GECKO_ID] = entry
+    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+    write(marker, record, 0o600)
+    try:
+        write(path, (json.dumps(data, indent=2) + "\n").encode(), mode)
+    except OSError:
+        marker.unlink(missing_ok=True)
+        raise
+
+
+def install(browser, row):
+    automatic = external_status if browser == "chromium" else lambda: gecko_status(browser)
+    if row["automatic"] and automatic() == (True, False):
+        if gecko(browser):
+            change_policy(browser)
+        else:
+            install_external()
+        try:
+            register("install", browser, BINARY)
+        except (OSError, SystemExit):
+            if gecko(browser):
+                change_policy(browser, remove=True)
+            else:
+                remove_external()
+            raise
+    else:
+        register("install", browser, BINARY)
 
 
 def cleanup():
     # A source checkout may have a separate registration for its own binary.
     for browser in BROWSERS:
+        if gecko(browser):
+            change_policy(browser, remove=True)
         root = native_dir(browser)
         if matches(root / "oni-helper-browser-host", command(BINARY)):
             register("remove", browser, BINARY)
@@ -239,20 +358,25 @@ def find_binary(browser):
             return path
 
 
-def has_extension(browser, profiles):
+def has_extension(browser, profiles, required=None):
     for profile in profiles:
         if gecko(browser):
             for xpi in profile.glob(f"*/extensions/{GECKO_ID}.xpi"):
                 try:
                     with zipfile.ZipFile(xpi) as archive:
-                        if all(name in archive.namelist() for name in HELPER_FILES):
+                        if all(name in archive.namelist() for name in HELPER_FILES) and (
+                                not required or json.loads(archive.read("manifest.json")).get("version") == required):
                             return True
-                except (OSError, zipfile.BadZipFile):
+                except (OSError, ValueError, AttributeError, zipfile.BadZipFile):
                     continue
         else:
             for folder in profile.glob(f"*/Extensions/{ID}/*"):
                 if all((folder / name).is_file() for name in HELPER_FILES):
-                    return True
+                    try:
+                        if not required or json.loads((folder / "manifest.json").read_bytes()).get("version") == required:
+                            return True
+                    except (OSError, ValueError, AttributeError):
+                        continue
     return False
 
 
@@ -269,18 +393,30 @@ def status(browser):
     registered = (executable(BINARY) and executable(launcher) and matches(launcher, command(BINARY))
                   and matches(root / "ryoku_theme.json", host_data(browser)))
     automatic, external = external_status() if browser == "chromium" else (False, False)
-    installed = has_extension(browser, profiles)
-    return dict(id=browser, name=info.name, family=family, page=info.page, path=str(path),
-                available=bool(find_binary(browser)) or any(p.is_dir() for p in profiles),
-                registered=registered, installed=installed or external,
-                pending=external and not installed, automatic=automatic)
+    signed = False
+    if gecko(browser):
+        signed = known_xpi()
+        if signed:
+            path = XPI
+        automatic, external = gecko_status(browser)
+    elif browser == "chromium":
+        signed = known_crx() is not None
+    required = VERSION if external and (gecko(browser) or (known_crx() or {}).get("external_version") == VERSION) else None
+    installed = has_extension(browser, profiles, required)
+    return {"id": browser, "name": info.name, "family": family, "page": info.page, "path": str(path),
+            "available": bool(find_binary(browser)) or any(p.is_dir() for p in profiles),
+            "registered": registered, "installed": installed or external,
+            "pending": external and not installed, "automatic": automatic, "signed": signed}
 
 
 def open_manager(browser):
     binary = find_binary(browser)
     if not binary:
         raise SystemExit(f"Could not find the {BROWSERS[browser].name} executable.")
-    child = subprocess.Popen([binary, BROWSERS[browser].page], start_new_session=True,
+    page = BROWSERS[browser].page
+    if gecko(browser) and known_xpi():
+        page = "about:addons" if status(browser)["installed"] else XPI.as_uri()
+    child = subprocess.Popen([binary, page], start_new_session=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         if child.wait(timeout=0.25):
@@ -289,41 +425,113 @@ def open_manager(browser):
         pass
 
 
+def default_browser():
+    try:
+        desktop = subprocess.check_output(["xdg-settings", "get", "default-web-browser"],
+                                          timeout=2, text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for browser, info in BROWSERS.items():
+        if desktop in {name + ".desktop" for name in (browser, *info.bins)}:
+            return browser
+    return {"app.zen_browser.zen.desktop": "zen", "org.mozilla.firefox.desktop": "firefox",
+            "io.gitlab.librewolf-community.desktop": "librewolf"}.get(desktop)
+
+
+def enabled():
+    settings = config() / "oni-helper/settings.json"
+    if not settings.exists():
+        return True
+    try:
+        root = json.loads(settings.read_bytes())
+        helper = root.get("helper", {})
+        return root.get("on") is True and helper.get("on") is True and helper.get("browser", True) is True
+    except (ValueError, AttributeError, OSError):
+        return False
+
+
+def disconnected(browser):
+    # Gecko profiles share one native host. A disconnect must survive an
+    # upgrade and an off/on cycle, even if the default changes within the family.
+    return DIST.parent / (".disconnected-" + ("gecko" if gecko(browser) else browser))
+
+
+def connect(browser):
+    row = status(browser)
+    install(browser, row)
+    path = disconnected(browser)
+    if matches(path, b"disconnected\n"):
+        path.unlink()
+    row = status(browser)
+    if row["pending"]:
+        return (f"Restart {row['name']} to load Ryoku. " +
+                ("Allow selections in the Ryoku menu." if gecko(browser) else "Confirm the extension when prompted."))
+    if row["installed"]:
+        return f"Reload Ryoku or restart {row['name']} to connect."
+    if gecko(browser):
+        if row["signed"]:
+            return f"Open the signed Ryoku extension in {row['name']} to approve it."
+        return "Choose Load Temporary Add-on and select manifest.json."
+    return "Enable Developer mode and choose Load unpacked."
+
+
+def automatic_setup(default):
+    if not enabled():
+        return ""
+    messages = []
+    # Never launch a browser or touch unused profiles. Refresh a previously
+    # registered Chromium extension even when another browser is now default.
+    for browser in BROWSERS:
+        if not find_binary(browser) or disconnected(browser).exists():
+            continue
+        if browser != default and not (browser == "chromium" and status(browser)["registered"]):
+            continue
+        root = native_dir(browser)
+        manifest = root / "ryoku_theme.json"
+        if manifest.exists() and not matches(manifest, host_data(browser)):
+            try:
+                old = json.loads(manifest.read_bytes())
+                if old.get("name") != "ryoku_theme" or Path(old.get("path", "")).name != "ryoku-browser-host":
+                    continue
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue
+        messages.append(connect(browser))
+    return " ".join(messages)
+
+
 def hub(args):
     try:
         message = ""
         for family in ("chromium", "firefox"):
             if not all((DIST / family / name).is_file() for name in BUNDLE):
                 raise SystemExit("Reinstall Oni Helper to restore the browser extension files.")
-        if args != ["list"]:
+        default = default_browser()
+        if args == ["setup"]:
+            message = automatic_setup(default)
+        elif args != ["list"]:
             if len(args) != 2 or args[0] not in ("install", "remove", "open") or args[1] not in BROWSERS:
                 raise SystemExit("Choose a supported browser and action.")
             action, browser = args
             if action == "open":
                 open_manager(browser)
             elif action == "install":
-                row = status(browser)
-                install(browser, row)
-                if row["pending"] or (row["automatic"] and not row["installed"]):
-                    message = "Restart Chromium and confirm the Ryoku extension."
-                elif row["installed"]:
-                    message = "Reload the Ryoku extension or restart the browser."
-                elif gecko(browser):
-                    message = "Choose Load Temporary Add-on and select manifest.json."
-                else:
-                    message = "Enable Developer mode and choose Load unpacked."
+                message = connect(browser)
             else:
                 register("remove", browser, BINARY)
+                if gecko(browser):
+                    change_policy(browser, remove=True)
+                write(disconnected(browser), b"disconnected\n", 0o600)
                 if browser == "chromium":
                     remove_external()
                 message = "Restart the browser to finish disconnecting. Remove the extension in the browser if you no longer need it."
             if action != "open" and gecko(browser):
                 message += " Firefox, Zen and LibreWolf share this connection."
-        rows = sorted(map(status, BROWSERS), key=lambda item: not item["available"])
-        print(json.dumps(dict(browsers=rows, message=message)))
+        rows = [dict(status(browser), default=browser == default) for browser in BROWSERS]
+        rows.sort(key=lambda item: (not item["default"], not item["available"]))
+        print(json.dumps({"browsers": rows, "message": message}))
     except (SystemExit, OSError) as error:
         message = str(error) if isinstance(error, SystemExit) else "Could not access the browser files or executable."
-        print(json.dumps(dict(browsers=[], message=message)))
+        print(json.dumps({"browsers": [], "message": message}))
         raise SystemExit(message)
 
 

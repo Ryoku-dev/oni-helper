@@ -51,16 +51,10 @@ if [ "$have_crx" = 1 ]; then
 fi
 
 if [ "$have_amo" = 1 ]; then
-	webext="web-ext"
-	command -v web-ext >/dev/null 2>&1 || webext="npx --yes web-ext"
+	command -v web-ext >/dev/null 2>&1 || { echo "Install web-ext before signing" >&2; exit 2; }
 	rm -rf web-ext-artifacts
-	# shellcheck disable=SC2086  # $webext may be "npx --yes web-ext", two words on purpose.
-	$webext sign \
-		--channel=unlisted \
-		--source-dir=dist/firefox \
-		--artifacts-dir=web-ext-artifacts \
-		--api-key="$WEB_EXT_API_KEY" \
-		--api-secret="$WEB_EXT_API_SECRET"
+	# web-ext reads the API credentials from the environment. Keep them out of argv.
+	web-ext sign --channel=unlisted --source-dir=dist/firefox --artifacts-dir=web-ext-artifacts
 	signed=$(find web-ext-artifacts -maxdepth 1 -name '*.xpi' 2>/dev/null | head -1)
 	[ -n "$signed" ] || { echo "sign.sh: AMO returned no signed xpi" >&2; exit 1; }
 	cp "$signed" ryoku-theme.xpi

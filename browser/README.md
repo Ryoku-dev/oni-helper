@@ -1,44 +1,23 @@
 # Ryoku browser extension
 
-The extension sends web selections to the standalone Oni Helper, which draws
-the floating controls. It can also replace selected text on request, highlight
-a passage and apply the Ryoku palette. It works with the existing Ryoku 1.1.0
-extension ID.
+One Ryoku toolbar menu controls the live desktop palette and Oni Helper. You can recolor web pages, follow the browser theme in Firefox and Zen, ask about selected text or images, exclude a site, and open a blank composer. New colors appear without reloading an open tab.
 
 ## Connect a browser
 
-The desktop installer includes both unpacked builds. In **Ryoku Hub →
-Apps → Oni Helper**, turn on the helper and browser selections, then choose
-the browser. **Copy path** copies the Chromium directory or the Firefox
-manifest without changing the browser. The same controls are available
-from the installed command.
+The installer ships signed Chromium and Firefox builds. Enabling Oni Helper with browser selections on sets up the default supported browser. It also updates previously connected Chromium installations. It never starts a browser during automatic setup. Disconnecting prevents automatic reconnection.
 
 ```sh
 oni-helper browser list
-oni-helper browser install chromium
-oni-helper browser open chromium
+oni-helper browser setup
+oni-helper browser install zen
+oni-helper browser open zen
 oni-helper browser status
-oni-helper browser remove chromium
+oni-helper browser remove zen
 ```
 
-Replace `chromium` with `google-chrome`, `brave`, `vivaldi`,
-`microsoft-edge`, `firefox`, `zen` or `librewolf`. Use `oni-helper browser
-enable` or `oni-helper browser disable` to control selection actions.
-
-- **Chromium** can request installation from the desktop's verified
-  helper-enabled CRX through the user's External Extensions directory.
-  It also recognizes the signed 1.2.0 build at
-  `~/.local/share/oni-helper/browser/ryoku-1.2.0.crx` when its digest matches.
-  Restart Chromium and approve the extension. Existing records stay intact.
-  If the signed build is missing, use the unpacked extension.
-- **Chromium-based browsers** can load the extension from
-  `~/.local/share/oni-helper/browser/dist/chromium`. In the extension manager,
-  enable Developer mode, then choose **Load unpacked**.
-- **Firefox, Zen and LibreWolf** share a native messaging host. In each
-  browser, visit `about:debugging#/runtime/this-firefox`, choose **Load
-  Temporary Add-on** and select
-  `~/.local/share/oni-helper/browser/dist/firefox/manifest.json`. Repeat
-  after each restart. The installer leaves signature enforcement in place.
+- **Chromium** reads the verified CRX from the user’s External Extensions directory. Restart Chromium and approve Ryoku if prompted.
+- **Zen, Firefox and LibreWolf** share a native messaging host. User-owned browser installations can load the verified XPI after a restart through a removable `normal_installed` policy. On system installations, use **Open** to approve the signed extension. Select **Help with selections** in the toolbar menu to grant the optional permission for page content and addresses. The theme works without this permission.
+- **Brave, Google Chrome, Microsoft Edge and Vivaldi** can connect an existing installation. Where per-user automatic installation is unavailable, open the extension manager, turn on developer mode and load the unpacked Chromium directory shown in Ryoni.
 
 The list reports native host registration, extension files and pending
 approval separately. An unpacked extension can be active without an entry
@@ -128,9 +107,9 @@ python3 test/register_test.py
 Run `./sign.sh` with `RYOKU_CRX_KEY` set to the path of the Chromium signing
 key to produce `ryoku-theme.crx`. Firefox release builds require an AMO-signed
 add-on. Set `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` in your signing
-environment for `ryoku-theme.xpi`. Keep signing credentials outside the
+environment for `ryoku-theme.xpi` and install `web-ext` before signing. Keep signing credentials outside the
 repository. Unpacked development builds need no signing credentials.
 
 The public key in `manifest.chromium.json` pins the Chromium extension ID to
 `anelliohcjmclnbdmacmnnbjoogpifaa`. The signing script checks that the
-supplied key matches this ID before packaging.
+supplied key matches this ID before packaging. Copy both signed builds into `packages/` with the manifest version in the filename, pin their SHA-256 digests in `register.py`, and run `python3 test/register_test.py` to verify the source contents.

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Ryoku",
-  "version": "1.2.0",
-  "description": "Ryoku desktop palette in the browser, and Oni Helper on selected text and images.",
+  "version": "1.3.0",
+  "description": "Bring your Ryoku palette to the browser. Use Oni Helper to work with selected text and images on your desktop.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvlAeNu3oH8qh0XdUy50e67G8Vfa7mABcFz0L2qxpdi9SwXDuMbEfLnqQZ6mmLOtxhAbEiHR2Arg2BL2rrUjt9PT1vHCdKhCwDPvZNIpCdwbHBhUzii6AGh++x0LsCGm9ltJ1arSJpYLVh36gm6odScv/2cRHS9hB6nQDKHS+biu5LUfpFmv1NR6vSbTCa3jgUomejwX7lb97Rkgeqvy6M6NwUeeZRaDtqSORDjZ/8FBFyidhQg20fFsAkosYbvIG8zSC0LVsMaCdA8GlPS9N4WJKKHRTc3bo3QD+nyKZDtlV/i48dmBX3cZMvBQV7FIE/T+lsrPSHnhdJM/2furONwIDAQAB",
   "permissions": [
     "nativeMessaging",
@@ -29,7 +29,18 @@
     }
   ],
   "action": {
-    "default_popup": "src/popup.html"
+    "default_popup": "src/popup.html",
+    "default_icon": {
+      "32": "src/ryoku-32.png",
+      "48": "src/ryoku-48.png",
+      "128": "src/ryoku-128.png"
+    },
+    "default_title": "Ryoku"
   },
-  "minimum_chrome_version": "105"
+  "minimum_chrome_version": "105",
+  "icons": {
+    "32": "src/ryoku-32.png",
+    "48": "src/ryoku-48.png",
+    "128": "src/ryoku-128.png"
+  }
 }

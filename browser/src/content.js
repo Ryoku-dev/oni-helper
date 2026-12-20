@@ -13,7 +13,11 @@ function kebab(s) {
 // :root vars for every role the host sent, plus the guarded global recolor.
 function buildCss(colors, recolor) {
   let vars = "";
-  for (const k in colors) if (colors[k]) vars += "--ryoku-" + kebab(k) + ":" + colors[k] + ";";
+  for (const [key, value] of Object.entries(colors)) {
+    if (/^[a-z][a-z0-9_]*$/.test(key) && /^#[a-f0-9]{6}$/i.test(value)) {
+      vars += "--ryoku-" + kebab(key) + ":" + value + ";";
+    }
+  }
   let css = ":root{" + vars + "}";
   if (recolor) {
     css += "html,body{background-color:var(--ryoku-surface)!important;color:var(--ryoku-on-surface)!important;}";
@@ -36,20 +40,18 @@ function apply() {
 }
 
 function init() {
-  api.storage.local.get(["ryokuPalette", "recolorSites"], (d) => {
-    recolorOn = !!(d && d.recolorSites);
-    if (d && d.ryokuPalette) current = d.ryokuPalette.colors;
+  const load = data => {
+    recolorOn = !!data.recolorSites;
+    current = data.ryokuPalette?.colors;
     apply();
-  });
-  api.runtime.onMessage.addListener((m) => {
-    if (m && m.type === "ryoku-palette") {
-      current = m.colors;
-      apply();
-    }
-  });
+  };
+  const keys = ["ryokuPalette", "recolorSites"];
+  if (globalThis.browser) api.storage.local.get(keys).then(load);
+  else api.storage.local.get(keys, load);
+  if (!document.documentElement) document.addEventListener("DOMContentLoaded", apply, { once: true });
   if (api.storage.onChanged) {
     api.storage.onChanged.addListener((changes, area) => {
-      if (area !== "local") return;
+      if (area !== "local" || !(changes.recolorSites || changes.ryokuPalette)) return;
       if (changes.recolorSites) recolorOn = !!changes.recolorSites.newValue;
       if (changes.ryokuPalette && changes.ryokuPalette.newValue) current = changes.ryokuPalette.newValue.colors;
       apply();
@@ -58,4 +60,4 @@ function init() {
 }
 
 // Never recolor the extension's own pages.
-if (location.protocol !== "moz-extension:" && location.protocol !== "chrome-extension:") init();
+if (location.protocol === "https:" || location.protocol === "http:") init();

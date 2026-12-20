@@ -20,7 +20,7 @@ Use a model already available on your server. The following example assumes a mo
    ONI_HELPER_BASE_URL=http://127.0.0.1:11434/v1
    ```
 
-3. Run `systemctl --user restart oni-helper.service`. Select a short phrase, press **Super + /** and ask a question.
+3. Run `systemctl --user restart oni-helper.service`. Select a short phrase, press **Super + Alt + Space** and ask a question.
 
 The engine appends `/chat/completions` to the API base URL. Opening the menu makes no network request. Only an action or a submitted question contacts the server. If a request fails, check the model ID and whether the server is listening. Starting `oni-helper serve` directly uses the same variables from your process environment.
 

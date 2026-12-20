@@ -84,6 +84,18 @@ func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 		}
 		h.connected[peer] = call.Browser
 		h.mu.Unlock()
+	case "compose":
+		// A toolbar click requests a blank composer, never page text or a
+		// clipboard read. Ignore a browser that has already lost focus.
+		win := h.focused()
+		if h.appDisabled(win.App) || (win.Pid > 0 && !h.hostOwns(peer, win.Pid)) {
+			return nil, nil
+		}
+		anchor, _, ok := h.locate()
+		if !ok {
+			anchor = oniHelperAnchor{Output: win.Output, Kind: "probe"}
+		}
+		return nil, h.present(epoch, oniHelperSelection{App: win.App, Mode: "read", Source: "toolbar"}, nil, anchor, true)
 	case "page":
 		return map[string]bool{"ok": true}, nil
 	case "image":
@@ -93,7 +105,7 @@ func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 	case "clear":
 		h.browserClear(call.Host, m.Tab)
 	case "bye":
-		h.browserClear(call.Host, -1)
+		h.browserDisconnected(peer)
 	case "done":
 		h.browserDone(epoch, call.Host, m)
 	case "site":

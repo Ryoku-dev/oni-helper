@@ -14,11 +14,11 @@ cd oni-helper
 
 Open **Ryoni → Settings → Oni Helper**. Turn on the system helper. Oni uses Ryoku Ember by default: with a Ryoku Ember plan and a signed-in Ryoku Account there is nothing to set up. To use something else, select **Choose model** next to **Ryoni**, **Pi** or **OMP**. The model you choose applies only to Oni. Use **Show on browser selections** to control the automatic menu separately. If a harness is unavailable, the page links to the corresponding account or harness settings.
 
-`--shortcuts` adds the two bindings to your custom shortcuts in Ryoku Settings, so they work on Umbriel, niri and Hyprland. A key combination already in use is reported and left out; the install still finishes. Omit the flag on a fresh install to use just the launcher and service. Upgrades move the bindings an older installer wrote into niri's `user.kdl`, including the old Right Alt one.
+`--shortcuts` registers both actions in Ryoku Settings on Umbriel, niri and Hyprland. Existing custom shortcuts stay yours. Upgrades migrate earlier installer bindings, including Super + / and the old Right Alt shortcut. If another action already uses the new keys, clear the conflict in Ryoku Settings and run `oni-helper shortcuts repair`. You can inspect the actual shortcut with `oni-helper shortcuts status`.
 
 | Gesture | Command | Effect |
 |---|---|---|
-| **Super + /** | `oni-helper toggle` | Ask about a selection or start a question. Press again to close |
+| **Super + Alt + Space** | `oni-helper toggle` | Ask about a selection or start a question. Press again to close |
 | **Super + Shift + O** | `oni-helper open` | Show selection actions, or the question box if there is no selection |
 | **Esc** | `oni-helper dismiss` | Stop a reply in progress or close the current surface |
 
@@ -32,13 +32,9 @@ On a web page with extension 1.2.0 or later, right-click an image and choose **A
 
 ## Connect the browser
 
-Open **Ryoku Hub → Apps → Oni Helper**. Turn on **Enable Oni Helper** and **Show on browser selections**. **Open Ryoni** takes you to the same model settings as the app. Choose your browser before installing. Choosing a browser or using **Copy path** leaves the browser unchanged.
+Turn on **Show on browser selections** in Ryoni. The installer connects the default supported browser and keeps an existing Chromium connection up to date. Restart the browser when ready. Confirm the signed **Ryoku** extension if prompted.
 
-- **Install** requests the verified, signed Ryoku extension in Chromium when the desktop provides it. Restart Chromium and approve the extension.
-- **Connect** links an existing compatible installation. Reload the extension or restart the browser.
-- **Set up** connects the browser, copies the path after confirmation and opens the extension manager. In a Chromium browser, enable Developer mode and choose **Load unpacked**. In Firefox, Zen or LibreWolf, choose **Load Temporary Add-on** and select the copied manifest. Temporary add-ons last until restart.
-
-Use **Copy path** to repeat the manual step. If your browser does not open the manager, enter the address shown beside **Open**. Return to Hub to check for **Connected**. The palette-only extension has the same ID and cannot supply selection actions on its own.
+Ryoku combines the desktop palette and Oni Helper in one toolbar menu. Use **Recolor web pages** to opt in to changing page colors. In Zen and Firefox, **Help with selections** requests permission to send selected content and page addresses to the desktop helper. The palette works independently.
 
 The extension reports selections from supported pages so the menu can open automatically. The desktop owns the keyboard shortcuts. The [browser guide](browser/README.md) covers unpacked builds, other browsers, the native messaging host and site exclusions.
 
@@ -50,7 +46,7 @@ Selecting text does not send it to a model. Running an action or submitting a qu
 
 ## Update or remove
 
-Run the installer again after updating the checkout. It checks the previous installation before replacing managed files. Use **Disconnect** in Hub to restore a browser's previous registration, then restart the browser. To uninstall the helper, run `./uninstall.sh`. It restores managed browser registrations and removes the service, launcher, the shortcuts it added, UI and bundled extension files. Settings, saved actions and excerpts stay on disk. Remove any remaining extension entry in the browser.
+Run the installer again after updating the checkout. It checks the previous installation before replacing managed files. Use **Disconnect** in Ryoni or Hub to restore a browser's previous registration, then restart the browser. To uninstall the helper, run `./uninstall.sh`. It restores managed browser registrations and removes the service, launcher, the shortcuts it added, UI and bundled extension files. Settings, saved actions and excerpts stay on disk. Remove any remaining extension entry in the browser.
 
 ## Tests
 

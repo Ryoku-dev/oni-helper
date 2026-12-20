@@ -26,9 +26,9 @@ function themeColors(c) {
     toolbar_top_separator: c.surface_container,
     toolbar_bottom_separator: c.surface,
     tab_selected: c.surface_container,
-    tab_line: c.surface_container,
+    tab_line: c.primary,
     tab_text: c.on_surface,
-    tab_background_text: c.outline,
+    tab_background_text: c.on_surface_variant,
     tab_loading: c.primary,
     icons: c.secondary,
     icons_attention: c.primary,
@@ -51,35 +51,51 @@ function themeColors(c) {
 }
 
 // Firefox only: live chrome recolor. Chromium has no theme.update at runtime.
-function applyFirefoxTheme(msg) {
-  if (!api.theme || !api.theme.update) return;
-  const map = themeColors(msg.colors || {});
+let palette;
+let followTheme = true;
+let themeQueue = Promise.resolve();
+
+// Both the native host and the optional Zen palette stream feed this path.
+// Never interpolate a value from a local process into CSS without validation.
+function receivePalette(msg) {
   const colors = {};
-  for (const k in map) if (map[k]) colors[k] = map[k]; // drop roles the host omits
-  api.theme.update({
-    colors,
-    properties: { color_scheme: msg.mode, content_color_scheme: msg.mode },
-  });
-}
-
-// Keep the last palette so MV3 restarts and content scripts can read it.
-function persist(msg) {
-  api.storage.local.set({ ryokuPalette: { mode: msg.mode, colors: msg.colors } });
-}
-
-// Push the palette to every tab so content scripts recolor live.
-function broadcast(pal) {
-  if (!pal || !pal.colors) return;
-  api.tabs.query({}, (tabs) => {
-    for (const t of tabs) {
-      if (t.id == null) continue;
-      api.tabs.sendMessage(
-        t.id,
-        { type: "ryoku-palette", mode: pal.mode, colors: pal.colors },
-        () => void api.runtime.lastError // swallow "no receiver" on tabs without our script
-      );
+  for (const [role, value] of Object.entries(msg.colors || {})) {
+    if (/^[a-z][a-zA-Z0-9_]{0,63}$/.test(role) && typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)) {
+      colors[role.replace(/[A-Z]/g, c => "_" + c.toLowerCase())] = value;
     }
-  });
+  }
+  if (!colors.surface || !colors.on_surface || !colors.primary) return;
+  const [r, g, b] = colors.surface.slice(1).match(/../g).map(v => parseInt(v, 16));
+  const mode = 299 * r + 587 * g + 114 * b >= 127500 ? "light" : "dark";
+  palette = { colors, mode };
+  // storage.onChanged updates open tabs, including those loaded before us.
+  api.storage.local.set({ ryokuPalette: palette });
+  if (followTheme) applyBrowserTheme();
+}
+
+function applyBrowserTheme() {
+  if (!api.theme?.update) return;
+  themeQueue = themeQueue.then(() => {
+    if (!followTheme) return api.theme.reset();
+    if (!palette) return;
+    const colors = Object.fromEntries(Object.entries(themeColors(palette.colors)).filter(([, value]) => value));
+    return api.theme.update({
+      colors,
+      properties: { color_scheme: palette.mode, content_color_scheme: palette.mode },
+    });
+  }).catch(() => {});
+}
+
+// Palette-only installations can still follow the desktop without a helper.
+// Never send page or selection data to this loopback service.
+let events;
+function paletteFallback() {
+  if (events || !api.theme || typeof EventSource === "undefined") return;
+  events = new EventSource("http://127.0.0.1:47616/v1/events");
+  events.onmessage = event => {
+    try { receivePalette({ colors: JSON.parse(event.data) }); }
+    catch { /* Ignore an incomplete update. */ }
+  };
 }
 
 // --- Oni Helper ------------------------------------------------------------
@@ -94,6 +110,18 @@ function broadcast(pal) {
 const HELPER_FILES = ["src/helper-core.js", "src/helper.js"];
 const HELPER_SCRIPT_ID = "ryoku-helper";
 let helper = { enabled: false, disabledSites: [] };
+let desktop = helper;
+// Some Firefox builds omit browser_specific_settings at runtime.
+const dataTypes = api.runtime.getManifest().manifest_version === 2 ? ["browsingActivity", "websiteContent"] : null;
+let consent = !dataTypes;
+let paused = false;
+let initialized = false;
+function syncHelper() {
+  applyHelperSettings({
+    enabled: initialized && desktop.enabled && consent && !paused,
+    disabledSites: desktop.disabledSites,
+  });
+}
 let registered = null; // Firefox contentScripts handle, or true on Chromium
 let registering = Promise.resolve();
 const selectionFrame = new Map(); // tab id -> frame id holding the selection
@@ -271,7 +299,7 @@ function fromContentHelper(m, sender) {
   if (!helper.enabled || !sender || sender.id !== api.runtime.id || !sender.tab || sender.tab.id == null) return;
   if (sender.tab.incognito) return;
   const url = sender.url || sender.tab.url || "";
-  if (!core.pageAllowed(url) || core.siteOff(core.hostOf(url), helper.disabledSites)) return;
+  if (![url, sender.tab.url].every(page => core.pageAllowed(page) && !core.siteOff(core.hostOf(page), helper.disabledSites))) return;
   const msg = core.fromContent(m);
   if (!msg) return;
   const tab = sender.tab.id;
@@ -285,7 +313,7 @@ function fromContentHelper(m, sender) {
       .catch(() => 1)
       .then((zoom) => {
         msg.zoom = typeof zoom === "number" && isFinite(zoom) && zoom > 0 ? zoom : 1;
-        postHost(msg);
+        if (helper.enabled && selectionFrame.get(tab) === frame) postHost(msg);
       });
     return;
   }
@@ -305,76 +333,126 @@ if (api.tabs.onRemoved) api.tabs.onRemoved.addListener((tab) => selectionFrame.d
 
 // --- Native host ------------------------------------------------------------
 
+let port = null;
+let connected = false;
+let retry = 0;
+let retryTimer;
 function handleMessage(msg) {
   if (!msg || typeof msg !== "object") return;
   if (msg.colors) {
-    applyFirefoxTheme(msg);
-    persist(msg);
-    broadcast(msg);
+    events?.close();
+    events = null;
+    receivePalette(msg);
     return;
   }
   if (msg.type === "settings") {
-    applyHelperSettings(core.settings(msg));
+    if (!palette) paletteFallback();
+    desktop = core.settings(msg);
+    syncHelper();
     return;
   }
   fromHostHelper(msg);
 }
 
-let port = null;
-let retry = 0;
+function disconnected() {
+  port = null;
+  connected = false;
+  desktop = { enabled: false, disabledSites: desktop.disabledSites };
+  syncHelper();
+  paletteFallback();
+  retry = Math.min(retry + 1, 7);
+  retryTimer = setTimeout(connect, Math.min(5000 * 2 ** (retry - 1), 300000));
+}
+
+function hello() {
+  const features = consent && !paused ? ["palette", "helper"] : ["palette"];
+  postHost({ type: "hello", ext: api.runtime.getManifest().version, features });
+}
+
 function connect() {
+  if (port) return;
+  clearTimeout(retryTimer);
   try {
     port = api.runtime.connectNative(HOST);
-  } catch (e) {
-    port = null;
+  } catch {
+    disconnected();
     return;
   }
-  port.onMessage.addListener((m) => {
+  port.onMessage.addListener(m => {
     retry = 0;
+    connected = true;
     handleMessage(m);
   });
   port.onDisconnect.addListener(() => {
-    port = null;
-    // The desktop is unreachable: the helper cannot work, so stand down.
-    applyHelperSettings({ enabled: false, disabledSites: helper.disabledSites });
-    // Back off: 5 s, then up to 5 minutes, so a missing host costs nothing.
-    retry = Math.min(retry + 1, 7);
-    setTimeout(connect, Math.min(5000 * 2 ** (retry - 1), 300000));
+    void api.runtime.lastError;
+    disconnected();
   });
-  try {
-    port.postMessage({ type: "hello", ext: api.runtime.getManifest().version, features: ["palette", "helper"] });
-  } catch (e) {
-    // host may not expect input; harmless
-  }
-}
-function ensureConnected() {
-  if (!port) connect();
+  hello();
 }
 
+async function readConsent() {
+  if (!dataTypes) return true;
+  try {
+    const granted = (await api.permissions.getAll()).data_collection;
+    return dataTypes.every(type => granted.includes(type));
+  } catch {
+    return false;
+  }
+}
+
+async function refreshConsent() {
+  consent = await readConsent();
+  syncHelper();
+  hello();
+}
+
+async function initialize() {
+  const [prefs, allowed] = await Promise.all([
+    call(api.storage.local, "get", ["pauseOni", "followTheme", "ryokuPalette"]).catch(() => ({})),
+    readConsent(),
+  ]);
+  paused = !!prefs.pauseOni;
+  followTheme = prefs.followTheme !== false;
+  if (!palette) palette = prefs.ryokuPalette;
+  consent = allowed;
+  initialized = true;
+  syncHelper();
+  connect();
+}
+
+// Only the packaged toolbar popup may change the desktop exclusions or open
+// a composer. Content scripts always have a tab and go through fromContent.
 api.runtime.onMessage.addListener((m, sender, reply) => {
   if (!m || typeof m !== "object") return;
   if (m.type === "ryoku-helper") {
     fromContentHelper(m.msg, sender);
     return;
   }
-  // The popup is an extension page: no tab, and its url is ours.
-  const fromPopup = sender && sender.id === api.runtime.id && !sender.tab;
-  if (!fromPopup) return;
-  if (m.type === "ryoku-rebroadcast") {
-    // Popup toggled the recolor: rebroadcast the stored palette to refresh tabs.
-    api.storage.local.get("ryokuPalette", (d) => {
-      if (d && d.ryokuPalette) broadcast(d.ryokuPalette);
-    });
-  } else if (m.type === "ryoku-helper-site-off") {
-    siteOffFromPopup(m);
-  } else if (m.type === "ryoku-helper-state") {
-    reply({ enabled: helper.enabled, connected: !!port, disabledSites: helper.disabledSites });
-  }
+  if (!sender || sender.id !== api.runtime.id || sender.tab || sender.url !== api.runtime.getURL("src/popup.html")) return;
+  if (m.type === "ryoku-reconnect") connect();
+  if (m.type === "ryoku-helper-site-off" && helper.enabled) siteOffFromPopup(m);
+  if (m.type === "ryoku-compose" && helper.enabled) postHost({ type: "compose" });
+  reply({ enabled: helper.enabled, connected, desktop: desktop.enabled, consent, paused,
+    disabledSites: helper.disabledSites, streaming: events?.readyState === 1 });
 });
 
-if (api.runtime.onStartup) api.runtime.onStartup.addListener(ensureConnected);
-if (api.runtime.onInstalled) api.runtime.onInstalled.addListener(ensureConnected);
-// A restarted worker starts dormant; registered scripts from a previous run
-// are dropped so nothing runs before the desktop says the helper is on.
+api.storage.onChanged?.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (changes.followTheme) {
+    followTheme = changes.followTheme.newValue !== false;
+    applyBrowserTheme();
+  }
+  if (changes.pauseOni) {
+    paused = !!changes.pauseOni.newValue;
+    syncHelper();
+    hello();
+  }
+});
+if (dataTypes) {
+  api.permissions.onAdded.addListener(refreshConsent);
+  api.permissions.onRemoved.addListener(refreshConsent);
+}
+if (api.runtime.onStartup) api.runtime.onStartup.addListener(() => { if (initialized) connect(); });
+if (api.runtime.onInstalled) api.runtime.onInstalled.addListener(() => { if (initialized) connect(); });
 registering = registering.then(unregisterHelper).then(syncImageMenu).catch(() => {});
-connect();
+initialize();

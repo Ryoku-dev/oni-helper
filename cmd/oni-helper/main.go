@@ -17,7 +17,7 @@ import (
 	"ryoku/oni/internal/engine"
 )
 
-const usage = "Usage: oni-helper serve | toggle | open | summon | dismiss | settings | preferences | configure | status | enable | disable | browser status|enable|disable|list|install <id>|remove <id>|open <id>"
+const usage = "Usage: oni-helper serve | toggle | open | summon | dismiss | settings | preferences | configure | status | enable | disable | shortcuts status|repair | browser status|enable|disable|list|setup|install <id>|remove <id>|open <id>"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -33,6 +33,12 @@ func run(args []string) error {
 	}
 	if args[0] == "browser-host" {
 		return browserHost()
+	}
+	if args[0] == "shortcuts" {
+		if len(args) != 2 || (args[1] != "status" && args[1] != "repair") {
+			return errors.New(usage)
+		}
+		return setupTool("shortcuts.py", args[1:]...)
 	}
 	if args[0] == "browser" {
 		if len(args) == 2 && (args[1] == "status" || args[1] == "enable" || args[1] == "disable") {
@@ -57,6 +63,16 @@ func run(args []string) error {
 		return errors.New(usage)
 	}
 	conn, err := connectHelper()
+	if err != nil && (action == "oni.helper.toggle" || action == "oni.helper.summon" || action == "oni.helper.open" || action == "enable") {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		if exec.CommandContext(ctx, "systemctl", "--user", "start", "oni-helper.service").Run() == nil {
+			for err != nil && ctx.Err() == nil {
+				time.Sleep(50 * time.Millisecond)
+				conn, err = connectHelper()
+			}
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("start oni-helper.service first (%w)", err)
 	}
@@ -80,10 +96,26 @@ func run(args []string) error {
 		return err
 	}
 	if !response.OK {
-		if action == "oni.helper.summon" && response.Error == errOniHelperOff.Error() {
+		if (action == "oni.helper.summon" || action == "oni.helper.toggle" || action == "oni.helper.open") && response.Error == errOniHelperOff.Error() {
 			return openSettings()
 		}
 		return errors.New(response.Error)
+	}
+	if action == "enable" || action == "browser.enable" || action == "configure" {
+		var patch struct{ Enabled, Browser bool }
+		_ = json.Unmarshal(body, &patch)
+		prefs, _ := response.Value.(map[string]any)
+		if prefs["enabled"] == true {
+			if action == "enable" || patch.Enabled {
+				integrate("shortcuts", "repair")
+			}
+			if prefs["browser"] == true && (action != "configure" || patch.Enabled || patch.Browser) {
+				integrate("browser", "setup")
+			}
+		}
+	}
+	if action == "enable" || action == "disable" || action == "browser.enable" || action == "browser.disable" {
+		return nil // preserve the CLI's quiet switch commands
 	}
 	if response.Value != nil {
 		return json.NewEncoder(os.Stdout).Encode(response.Value)
@@ -91,25 +123,45 @@ func run(args []string) error {
 	return nil
 }
 
+// A conflict in one integration should never leave the master switch stuck.
+// Only explicit activation runs these commands. Status reads stay read-only.
+func integrate(args ...string) {
+	self, err := os.Executable()
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, self, args...)
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "Oni Helper could not set up %s. Check Ryoni settings.\n", args[0])
+	}
+}
+
 // Setup is local to this account. It also works while the service is stopped.
 func browserSetup(args []string) error {
-	if !(len(args) == 1 && args[0] == "list" ||
+	if !(len(args) == 1 && (args[0] == "list" || args[0] == "setup") ||
 		len(args) == 2 && (args[0] == "install" || args[0] == "open" || args[0] == "remove") && args[1] != "") {
 		return errors.New(usage)
 	}
+	return setupTool("browser/register.py", append([]string{"hub"}, args...)...)
+}
+
+func setupTool(name string, args ...string) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	script := filepath.Join(home, ".local/share/oni-helper/browser/register.py")
+	script := filepath.Join(home, ".local/share/oni-helper", name)
 	if _, err := os.Stat(script); err != nil {
-		return errors.New("reinstall Oni Helper to add the browser extension files")
+		return errors.New("reinstall Oni Helper to restore desktop integration")
 	}
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		return err
 	}
-	return syscall.Exec(python, append([]string{python, "-I", script, "hub"}, args...), os.Environ())
+	return syscall.Exec(python, append([]string{python, "-I", script}, args...), os.Environ())
 }
 
 func openSettings() error {
@@ -151,7 +203,7 @@ func serve() error {
 		return err
 	}
 	if epoch, err := d.oniHelper.access(); err == nil {
-		d.oniHelper.refreshMenu(epoch)
+		d.oniHelper.background(func() { d.oniHelper.refreshMenu(epoch) })
 	}
 	defer func() {
 		d.oniHelper.configure(false, nil)

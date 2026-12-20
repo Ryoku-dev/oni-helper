@@ -1,11 +1,11 @@
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,9 +44,12 @@ fi""")
         self.binds.write_text('[["SUPER + Z", "kitty"]]')
         self.stub("ryoku-hub", 'exec python3 -I "$HOME/keybind.py" "$@"')
         (self.home / "keybind.py").write_text("""import json, os, sys
-_, _, _, verb, keys, command = sys.argv
 path = os.path.join(os.environ["HOME"], "keybinds.json")
 binds = json.load(open(path))
+if sys.argv[1:] == ["desktop", "get"]:
+    print(json.dumps({"desktop": {"keybinds": [{"keys": k, "action":"exec", "value": v} for k, v in binds]}}))
+    sys.exit(0)
+_, _, _, verb, keys, command = sys.argv
 if verb == "add" and [keys, command] not in binds:
     if keys in os.environ.get("TAKEN", "").split(","):
         sys.exit(f"keybind: {keys} is already used by Pin window")
@@ -55,7 +58,7 @@ elif verb == "remove" and [keys, command] in binds:
     binds.remove([keys, command])
 json.dump(binds, open(path, "w"))
 """)
-        self.toggle = ["SUPER + slash", f"'{self.binary}' toggle"]
+        self.toggle = ["SUPER + ALT + Space", f"'{self.binary}' toggle"]
         self.open = ["SUPER + SHIFT + O", f"'{self.binary}' open"]
 
     def keybinds(self):
@@ -84,7 +87,7 @@ binds {{
 
     def invoke(self, *args, remove=False, fail=False):
         script = ROOT / ("uninstall.sh" if remove else "install.sh")
-        result = subprocess.run([script, *args], cwd=self.home, env=self.env, capture_output=True, text=True)
+        result = subprocess.run([script, *args], cwd=self.home, env=self.env, capture_output=True, text=True, check=False)
         self.assertEqual(bool(result.returncode), fail, result.stderr)
         return result.stderr
 
@@ -123,7 +126,7 @@ binds {{
         (bundle / "bin").mkdir()
         (bundle / "bin/oni-helper").write_bytes(b"bundled-binary")
         self.stub("go", 'echo "go must not run" >&2; exit 1')
-        result = subprocess.run([bundle / "install.sh", "--no-start"], cwd=self.home, env=self.env, capture_output=True, text=True)
+        result = subprocess.run([bundle / "install.sh", "--no-start"], cwd=self.home, env=self.env, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.binary.read_bytes(), b"bundled-binary")
         self.assertTrue(os.access(self.binary, os.X_OK))
@@ -206,6 +209,55 @@ binds {{
         self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
         self.assertFalse(self.niri.exists())
 
+    def shortcuts(self, action):
+        return json.loads(subprocess.check_output(
+            [sys.executable, "-I", self.ui.parents[1] / "shortcuts.py", action], env=self.env))
+
+    def test_migrate_registered_slash_and_repair_when_missing(self):
+        self.invoke("--no-start", "--shortcuts")
+        receipt = self.ui.parents[1] / ".install.json"
+        old = ["SUPER + slash", self.toggle[1]]
+        receipt.write_text(json.dumps(json.loads(receipt.read_bytes()) | {"shortcuts": [old, self.open]}))
+        self.binds.write_text(json.dumps([old, self.open]))
+        self.invoke("--no-start")
+        self.assertCountEqual(self.keybinds(), [self.toggle, self.open])
+        self.assertCountEqual(json.loads(receipt.read_bytes())["shortcuts"], [self.toggle, self.open])
+        self.assertTrue(self.shortcuts("status")["ready"])
+        self.binds.write_text(json.dumps([self.open]))
+        self.assertFalse(self.shortcuts("status")["ready"])
+        self.assertEqual(self.keybinds(), [self.open])
+        for _ in range(2):
+            self.assertTrue(self.shortcuts("repair")["ready"])
+            self.assertCountEqual(self.keybinds(), [self.toggle, self.open])
+        self.invoke("--no-start", remove=True)
+        self.assertEqual(self.keybinds(), [])
+
+    def test_conflict_keeps_owned_slash_until_new_chord_is_available(self):
+        self.invoke("--no-start")
+        receipt = self.ui.parents[1] / ".install.json"
+        old = ["SUPER + slash", self.toggle[1]]
+        self.binds.write_text(json.dumps([old, self.open]))
+        receipt.write_text(json.dumps(json.loads(receipt.read_bytes()) | {"shortcuts": [old, self.open]}))
+        self.env["TAKEN"] = self.toggle[0]
+        self.assertIn(self.toggle[0], self.invoke("--no-start"))
+        self.assertEqual(self.keybinds(), [old, self.open])
+        self.assertIn(old, json.loads(receipt.read_bytes())["shortcuts"])
+        del self.env["TAKEN"]
+        self.assertTrue(self.shortcuts("repair")["ready"])
+        self.assertCountEqual(self.keybinds(), [self.toggle, self.open])
+
+    def test_preserve_chosen_shortcut_and_unrelated_slash(self):
+        self.invoke("--no-start", "--shortcuts")
+        chosen = ["SUPER + ALT + T", self.toggle[1]]
+        other = ["SUPER + slash", "other-app"]
+        self.binds.write_text(json.dumps([chosen, other, self.open]))
+        status = self.shortcuts("repair")
+        self.assertTrue(status["ready"])
+        self.assertEqual(status["keys"], chosen[0])
+        self.assertCountEqual(self.keybinds(), [chosen, other, self.open])
+        self.invoke("--no-start", remove=True)
+        self.assertCountEqual(self.keybinds(), [chosen, other])
+
     def test_upgrade_keeps_niri_shortcuts_on_an_older_desktop(self):
         # A desktop without `desktop keybind` must not break Ryoni's Install button
         self.stub("ryoku-hub", 'echo "ryoku-hub: desktop needs get|defaults" >&2; exit 1')
@@ -218,17 +270,17 @@ binds {{
         self.assertIn("Kept the earlier", self.invoke("--no-start", "--shortcuts"))
 
     def test_taken_keys_finish_the_install_and_report(self):
-        for taken in ("SUPER + slash", "SUPER + SHIFT + O"):
+        for taken in ("SUPER + ALT + Space", "SUPER + SHIFT + O"):
             self.env["TAKEN"] = taken
             stderr = self.invoke("--shortcuts")
             self.assertIn("did not add", stderr)
             self.assertIn(taken, stderr)
             self.assertTrue(self.binary.is_file())
-            kept = self.open if taken == "SUPER + slash" else self.toggle
+            kept = self.open if taken == "SUPER + ALT + Space" else self.toggle
             self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"], kept])
             self.invoke("--no-start", remove=True)
             self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
-        self.env["TAKEN"] = "SUPER + slash,SUPER + SHIFT + O"
+        self.env["TAKEN"] = "SUPER + ALT + Space,SUPER + SHIFT + O"
         self.assertIn("did not add", self.invoke("--shortcuts"))
         self.assertTrue(self.binary.is_file())
         self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
@@ -264,7 +316,7 @@ binds {{
         self.binary.unlink()
         self.invoke("--shortcuts")
         # A shortcut the user changed is theirs: uninstall leaves it
-        edited = ["SUPER + slash", "other"]
+        edited = ["SUPER + ALT + Space", "other"]
         self.binds.write_text(json.dumps([edited, self.open]))
         self.invoke(remove=True)
         self.assertEqual(self.keybinds(), [edited])

@@ -45,7 +45,8 @@ def digest(data):
 
 def revision():
     try:
-        value = ((ROOT / "REVISION").read_text() if PREBUILT.is_file() else subprocess.check_output(
+        packed = ROOT / "REVISION"
+        value = (packed.read_text() if PREBUILT.is_file() and packed.is_file() else subprocess.check_output(
             ["git", "-C", ROOT, "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL, timeout=4)).strip()
     except (OSError, subprocess.SubprocessError):
         return ""

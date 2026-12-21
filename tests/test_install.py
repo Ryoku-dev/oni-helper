@@ -138,6 +138,23 @@ binds {{
         receipt = json.loads((self.ui.parents[1] / ".install.json").read_text())
         self.assertEqual(receipt.get("revision"), revision)
 
+    def test_a_prebuilt_copy_without_a_revision_file_still_names_the_commit(self):
+        # Ryoni compares this record with the bundle it carries. A blank one
+        # makes it run the installer again at every start.
+        sys.path.insert(0, str(ROOT / "packaging"))
+        try:
+            import setup as installer
+            (self.home / "bin").mkdir()
+            prebuilt = self.home / "bin/oni-helper"
+            prebuilt.write_bytes(b"built")
+            head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                                  capture_output=True, text=True).stdout.strip()
+            installer.ROOT, installer.PREBUILT = ROOT, prebuilt
+            self.assertFalse((ROOT / "REVISION").exists())
+            self.assertEqual(installer.revision(), head)
+        finally:
+            sys.path.pop(0)
+
     def test_bundles_both_extensions_and_restores_host_on_uninstall(self):
         self.invoke("--no-start")
         script = self.browser / "register.py"

@@ -50,6 +50,8 @@ When the helper is enabled, the background script registers
 `src/helper-core.js` and `src/helper.js` for supported pages outside
 the exclusion list. It ignores selections in private windows. Turning
 the helper off unregisters these scripts and detaches them from open tabs.
+In a connected browser, the shortcut uses only the extension's active selection;
+it does not read text from accessibility or the last system selection.
 
 With extension 1.2.0 or newer, right-click an image on a web page and
 choose **Ask Oni about this image**. Oni opens the image in the desktop

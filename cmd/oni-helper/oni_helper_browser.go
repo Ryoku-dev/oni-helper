@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -271,7 +270,7 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 	}
 	h.mu.Lock()
 	b.at = h.now()
-	if !h.current(epoch) || !h.settings.browserOn() || slices.Contains(h.settings.DisabledSites, site) {
+	if !h.current(epoch) || !h.settings.browserOn() || h.settings.siteOff(site) {
 		h.mu.Unlock()
 		return nil
 	}
@@ -431,7 +430,7 @@ func (h *oniHelper) writeBack(text string, insert bool) error {
 		return errOniHelperOff
 	}
 	if b := h.selection.browser; b != nil {
-		if !b.editable || slices.Contains(h.settings.DisabledSites, b.host2) {
+		if !b.editable || h.settings.siteOff(b.host2) {
 			h.mu.Unlock()
 			return errOniReplaceUnavailable
 		}
@@ -495,7 +494,7 @@ func (h *oniHelper) undoWrite() error {
 	h.undo = nil
 	h.frame.Undo = false
 	replace := h.replace
-	if undo != nil && undo.browser != nil && !slices.Contains(h.settings.DisabledSites, undo.browser.host2) {
+	if undo != nil && undo.browser != nil && !h.settings.siteOff(undo.browser.host2) {
 		h.sendWriteLocked(undo.browser, "undo", map[string]any{"text": undo.text, "expect": undo.expect}, nil)
 		h.publishLocked()
 		h.mu.Unlock()

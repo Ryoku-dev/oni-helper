@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -15,6 +16,35 @@ type oniFakeAccessible struct {
 	selected, field string
 	fieldReads      int
 	parentNode      oniAccessible
+}
+
+func TestShortcutDoesNotFallBackInConnectedBrowser(t *testing.T) {
+	for _, excluded := range []bool{false, true} {
+		name := "no active browser selection"
+		if excluded {
+			name = "excluded site"
+		}
+		t.Run(name, func(t *testing.T) {
+			newOniHelperFake(t)
+			d, h := newOniHelperTest(t, true)
+			if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","browser":"firefox","msg":{"type":"hello"}}`); err != nil {
+				t.Fatal(err)
+			}
+			if excluded {
+				if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"selection","tab":2,"text":"sample","url":"https://sub.example.org/"}}`); err != nil {
+					t.Fatal(err)
+				}
+				if err := d.settings.patch("oni.helper.disabledSites", json.RawMessage(`["example.org"]`)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.readContext = func() (oniContext, error) { t.Fatal("shortcut fell back to AT-SPI"); return oniContext{}, nil }
+			h.readText = func(bool) (string, error) { t.Fatal("shortcut fell back to PRIMARY"); return "", nil }
+			if sel, _, _, err := h.capture(h.focused()); err != nil || sel.Text != "" {
+				t.Fatalf("expected an empty shortcut capture: %q, %v", sel.Text, err)
+			}
+		})
+	}
 }
 
 func TestOniFocusedPIDDoesNotReadOffWorkspace(t *testing.T) {

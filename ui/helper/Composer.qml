@@ -13,6 +13,7 @@ Bubble {
     property string setup: ""
     property string harness: ""
     property string quote: ""
+    property string quoteSource: ""
     // [{ key, glyph, text, on }]
     property var context: []
     property string modelName: ""
@@ -108,6 +109,7 @@ Bubble {
                 y: x
                 width: parent.width - 2 * x
                 text: root.quote
+                source: root.quoteSource
                 focusShown: root.ring && root.cursor === "@quote"
                 onToggled: expanded = !expanded
             }

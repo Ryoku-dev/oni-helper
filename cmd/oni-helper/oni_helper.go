@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -562,8 +565,12 @@ func (h *oniHelper) present(epoch uint64, sel oniHelperSelection, target *oniRep
 		h.mu.Unlock()
 		return nil
 	}
+	if sel.browser != nil && (sel.browser != h.browser || h.settings.siteOff(sel.Host)) {
+		h.mu.Unlock()
+		return nil
+	}
 	if sel.HasImage || sel.Source == "toolbar" {
-		if !h.settings.browserOn() || slices.Contains(h.settings.DisabledSites, sel.Host) || slices.Contains(h.settings.DisabledApps, sel.App) {
+		if !h.settings.browserOn() || h.settings.siteOff(sel.Host) || slices.Contains(h.settings.DisabledApps, sel.App) {
 			h.mu.Unlock()
 			return nil
 		}
@@ -604,9 +611,11 @@ func (h *oniHelper) present(epoch uint64, sel oniHelperSelection, target *oniRep
 // the PRIMARY selection. Nothing selected is not an error.
 func (h *oniHelper) capture(win oniHelperWindow) (oniHelperSelection, *oniReplaceTarget, oniHelperAnchor, error) {
 	h.mu.Lock()
-	browser := h.browser
+	browser, settings := h.browser, h.settings
+	hosts := slices.Collect(maps.Keys(h.connected))
 	h.mu.Unlock()
-	if browser != nil && win.Pid > 0 && h.now().Sub(browser.at) < oniHelperBrowserFresh && h.hostOwns(browser.hostPID, win.Pid) {
+	ownsWindow := browser != nil && win.Pid > 0 && h.hostOwns(browser.hostPID, win.Pid)
+	if ownsWindow && settings.browserOn() && !settings.siteOff(browser.host2) && h.now().Sub(browser.at) < oniHelperBrowserFresh {
 		sel := oniHelperSelection{
 			Text: browser.text, Mode: browser.mode, Source: "browser", App: win.App,
 			URL: browser.url, Host: browser.host2, Title: browser.title,
@@ -618,7 +627,24 @@ func (h *oniHelper) capture(win oniHelperWindow) (oniHelperSelection, *oniReplac
 		}
 		return sel, nil, anchor, nil
 	}
+	// Only the extension knows which site is active. Do not read around it
+	// through accessibility or PRIMARY when its selection is unavailable.
+	if win.Pid > 0 && !ownsWindow {
+		for _, peer := range hosts {
+			if h.hostOwns(peer, win.Pid) {
+				ownsWindow = true
+				break
+			}
+		}
+		if !ownsWindow && len(settings.DisabledSites) > 0 {
+			exe, _ := os.Readlink(fmt.Sprintf("/proc/%d/exe", win.Pid))
+			ownsWindow = browserExeID(exe) != ""
+		}
+	}
 	app := win.App
+	if ownsWindow {
+		return oniHelperSelection{Mode: "read", App: app}, nil, h.pointerAnchor(), nil
+	}
 	ctxt, err := h.readContext()
 	if err == nil && strings.TrimSpace(ctxt.Text) != "" {
 		text := ctxt.Text
@@ -667,12 +693,15 @@ func (h *oniHelper) appDisabled(app string) bool {
 }
 
 func (h *oniHelper) siteDisabled(host string) bool {
-	if host == "" {
-		return false
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return slices.Contains(h.settings.DisabledSites, host)
+	return h.settings.siteOff(host)
+}
+
+func (s oniHelperSettings) siteOff(host string) bool {
+	return host != "" && slices.ContainsFunc(s.DisabledSites, func(site string) bool {
+		return host == site || strings.HasSuffix(host, "."+site)
+	})
 }
 
 // dismiss closes every helper surface and stops what they ran. The Undo of

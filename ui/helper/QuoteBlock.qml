@@ -25,7 +25,7 @@ Shape {
         NumberAnimation { duration: Look.dur(Look.sizeMs); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.sizeCurve.length === 4 ? Look.sizeCurve.concat([1, 1]) : Look.sizeCurve }
     }
     Accessible.role: Accessible.Button
-    Accessible.name: I18n.tr("Quoted text: %1").arg(root.text)
+    Accessible.name: (root.source ? root.source + ": " : "") + I18n.tr("Quoted text: %1").arg(root.text)
     Accessible.onPressAction: root.toggled()
     MouseArea {
         id: area

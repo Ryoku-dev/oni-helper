@@ -38,6 +38,16 @@ func browserName(args []string) string {
 }
 
 func browserID(exe string, args []string) string {
+	if id := browserExeID(exe); id != "" {
+		return id
+	}
+	if len(args) > 1 && !strings.HasPrefix(args[0], "chrome-extension://") {
+		return "firefox"
+	}
+	return "chromium"
+}
+
+func browserExeID(exe string) string {
 	switch {
 	case strings.Contains(exe, "/vivaldi"):
 		return "vivaldi"
@@ -53,10 +63,10 @@ func browserID(exe string, args []string) string {
 		return "google-chrome"
 	case strings.Contains(exe, "/zen"):
 		return "zen"
-	case len(args) > 1 && !strings.HasPrefix(args[0], "chrome-extension://"):
+	case strings.Contains(exe, "/firefox"):
 		return "firefox"
 	}
-	return "chromium"
+	return ""
 }
 
 type browserBridge struct {

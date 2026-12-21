@@ -77,6 +77,7 @@ PanelWindow {
 
     readonly property var sel: win.helper ? win.helper.selection : ({})
     readonly property string selText: String(win.sel.text || "")
+    readonly property string selSource: win.sel.source === "primary" ? I18n.tr("Last selection") : String(win.sel.host || win.sel.app || "")
     readonly property bool hasSel: win.selText.length > 0
     readonly property var anchor: {
         const a = win.helper ? win.helper.anchor : null;
@@ -998,6 +999,7 @@ PanelWindow {
             bare: true
             lifted: false
             quote: win.selText
+            quoteSource: win.sel.source === "primary" ? win.selSource : ""
             context: win.contextChips
             harness: String(win.helper.frame.harness || "")
             setup: win.helper.status.ready === false ? String(win.helper.status.why || win.modelName) : ""
@@ -1027,7 +1029,7 @@ PanelWindow {
             height: win.winH
             title: win.turns.length ? String(win.turns[0].title || "") : win.pendingTitle
             quote: win.selText
-            source: String(win.sel.host || win.sel.app || "")
+            source: win.selSource
             turns: win.turns
             phase: win.phase
             write: win.sel.mode === "write" && win.sel.replace === true

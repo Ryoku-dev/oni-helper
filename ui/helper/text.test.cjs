@@ -58,9 +58,16 @@ test('code is coloured by its language, and a command guesses shell', () => {
 
 test('links become anchors only for http and https', () => {
     const b = Answer.blocks("see [docs](https://ryoku.dev/x) and javascript:alert(1), https://archlinux.org/news.", ink);
-    assert.ok(b[0].html.includes('href="https://ryoku.dev/x">docs</a>'));
+    assert.ok(b[0].html.includes('href="https://ryoku.dev/x">docs (ryoku.dev)</a>'), 'link text did not show the destination host');
     assert.ok(b[0].html.includes('href="https://archlinux.org/news">'));
     assert.ok(!b[0].html.includes('href="javascript'));
+});
+
+test('answer link formats full hosts without nesting anchors', () => {
+    const [b] = Answer.blocks('[https://example.org](https://docs.example.net:8080/guide?one=1&two=2)', ink);
+    assert.match(b.html, /https:\/\/example\.org \(docs\.example\.net\)/);
+    assert.equal(b.html.match(/href=/g).length, 1);
+    assert.match(b.html, /one=1&amp;two=2/);
 });
 
 test('a dictionary answer reads as translation, phonetic and senses', () => {

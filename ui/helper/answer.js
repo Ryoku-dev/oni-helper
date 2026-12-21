@@ -29,8 +29,14 @@ function inline(text, ink) {
         p = p.replace(/(^|[^_\w])_([^_\s][^_\n]*?)_(?![_\w])/g, "$1<i>$2</i>");
         p = p.replace(/~~([^~\n]+)~~/g, "<s>$1</s>");
         var a = "<a style=\"color:" + ink.link + ";text-decoration:none\" href=\"";
-        p = p.replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, a + "$2\">$1</a>");
-        p = p.replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g, "$1" + a + "$2\">$2</a>");
+        p = p.replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)|(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g,
+            function (match, label, link, prefix, bare) {
+                var href = link || bare;
+                var host = /^https?:\/\/(\[[0-9a-f:.]+\]|[a-z0-9][a-z0-9.-]*)(?::[0-9]+)?(?=[/?#]|$)/i.exec(href);
+                if (!host || /[\\\x00-\x20\x7f<>]/.test(href)) return match;
+                var text = label ? label.replace(/[\u202a-\u202e\u2066-\u2069]/g, "") + " (" + host[1] + ")" : href;
+                return (prefix || "") + a + href + "\">" + text + "</a>";
+            });
         parts[i] = p;
     }
     return parts.join("");

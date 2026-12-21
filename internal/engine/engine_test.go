@@ -30,13 +30,44 @@ func setup(t *testing.T, url, model string) *Engine {
 	return e
 }
 
+func TestEmberStatus(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	script := `#!/bin/sh
+case "$*" in
+  'account ember status') printf '%s\n' "$EMBER" ;;
+  'account status') printf '%s\n' "$ACCOUNT" ;;
+  *) exit 2 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "ryoku-hub"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	e := setup(t, "", "")
+	for _, c := range []struct{ ember, account, why string }{
+		{`{"connected":false}`, `{"state":"signed_out"}`, "Sign in to use Ember"},
+		{`{"connected":false}`, `{"state":"signed_in","ember":{"entitlement":false}}`, "Ember needs a Ryoku Ember plan"},
+		{`{"connected":true,"active":true}`, `{}`, ""},
+		{`{}`, `{"state":"unavailable"}`, "Could not check Ryoku Ember. Try again."},
+	} {
+		t.Setenv("EMBER", c.ember)
+		t.Setenv("ACCOUNT", c.account)
+		out, err := e.Call(t.Context(), nil, "helper", "status")
+		var status wire.HelperStatus
+		if err != nil || json.Unmarshal(out, &status) != nil || status.Ready != (c.why == "") || status.Why != c.why {
+			t.Fatalf("Ember status for %s / %s = %s (%v), want reason %q", c.ember, c.account, out, err, c.why)
+		}
+	}
+}
+
 func TestMenusAndSavedItemsNeedNoModel(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
 	e := setup(t, "", "")
 	ctx := t.Context()
 	var st wire.HelperStatus
 	b, err := e.Call(ctx, nil, "helper", "status")
-	// with nothing chosen and no local model, asks go to Ember
-	if err != nil || json.Unmarshal(b, &st) != nil || !st.Ready || st.Model != "ember" {
+	// No desktop account command is available, but local menus and saving still work.
+	if err != nil || json.Unmarshal(b, &st) != nil || st.Ready || st.Model != "ember" {
 		t.Fatalf("status=%s error=%v", b, err)
 	}
 	var a wire.HelperAction

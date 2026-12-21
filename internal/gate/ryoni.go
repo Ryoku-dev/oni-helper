@@ -54,6 +54,45 @@ func Ryoni(t Target) *Gate {
 	return g
 }
 
+// Account keys can exist without a plan. Use the Hub's public status,
+// never the key command, to tell whether Ember can take a question.
+func (g *Gate) EmberStatus(ctx context.Context) (why, action string) {
+	if (Target{g.harness, g.provider, g.model}) != Ember {
+		return "", ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	read := func(out any, args ...string) bool {
+		data, err := exec.CommandContext(ctx, "ryoku-hub", args...).Output()
+		return err == nil && json.Unmarshal(data, out) == nil
+	}
+	var usage struct {
+		Connected bool
+		Active    bool
+		Reason    string
+	}
+	usageOK := read(&usage, "account", "ember", "status")
+	if usageOK && usage.Connected && usage.Active && usage.Reason != "limit_reached" {
+		return "", ""
+	}
+	if usageOK && usage.Connected && usage.Reason == "limit_reached" {
+		return "Ember’s usage limit has been reached.", "ember-account"
+	}
+	var account struct {
+		State string
+		Ember struct{ Entitlement *bool }
+	}
+	if read(&account, "account", "status") {
+		if account.State == "signed_out" {
+			return "Sign in to use Ember", "ember-sign-in"
+		}
+		if account.State == "signed_in" && account.Ember.Entitlement != nil && !*account.Ember.Entitlement {
+			return "Ember needs a Ryoku Ember plan", "ember-plan"
+		}
+	}
+	return "Could not check Ryoku Ember. Try again.", ""
+}
+
 func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (CompletionResult, error) {
 	var out CompletionResult
 	raw, err := json.Marshal(struct {

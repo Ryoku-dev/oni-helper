@@ -99,11 +99,12 @@ func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte
 	switch args[1] {
 	case "status":
 		st := session.helper.Status(ctx)
-		if !st.Ready {
-			// Setup is one action in the overlay.
-			st.Fix, st.FixAction = "", ""
-		} else {
+		if st.Ready {
 			st.Model, _ = session.gate.Names("")
+			st.Why, st.FixAction = session.gate.EmberStatus(ctx)
+			st.Ready = st.Why == ""
+		} else {
+			st.Fix, st.FixAction = "", ""
 		}
 		return json.Marshal(st)
 	case "actions":

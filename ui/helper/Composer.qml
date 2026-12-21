@@ -141,7 +141,7 @@ Bubble {
                 width: closeButton.x - x - Math.round(6 * root.s)
                 spacing: Math.round(3 * root.s)
                 Text2 { text: I18n.tr("Oni Helper"); w: Font.DemiBold; px: 16 }
-                Text2 { text: I18n.tr("Choose a default model to get started."); color: Lithic.fg2; px: 13; width: parent.width }
+                Text2 { text: root.setup; color: Lithic.fg2; px: 13; width: parent.width; wrapMode: Text.WordWrap }
             }
             TextEdit {
                 id: input
@@ -306,18 +306,12 @@ Bubble {
                 y: Math.round(3 * root.s)
                 spacing: Math.round(14 * root.s)
                 Chip {
-                    text: I18n.tr("Choose model in Ryoni")
+                    text: I18n.tr("Open Oni Helper settings")
                     tier: "accent"
                     trailing: "arrow_outward"
                     lit: root.ring && root.cursor === "@chip"
                     focusShown: lit
                     onClicked: root.settings()
-                }
-                Text2 {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: I18n.tr("Pi recommended")
-                    color: Lithic.fg2
-                    px: 12
                 }
             }
         }

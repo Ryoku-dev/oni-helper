@@ -137,8 +137,19 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 	case "status":
 		h := d.oniHelper
 		h.mu.Lock()
-		defer h.mu.Unlock()
-		return map[string]any{"enabled": h.on, "surface": h.frame.Surface, "seq": h.frame.Seq, "modelReady": h.frame.Status.Ready}, nil
+		on, surface, seq := h.on, h.frame.Surface, h.frame.Seq
+		h.mu.Unlock()
+		status := oniHelperStatus{Why: "Oni Helper is off."}
+		if on {
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			defer cancel()
+			data, err := h.query(ctx, nil, "Could not check the Oni Helper model.", "helper", "status")
+			if err != nil || json.Unmarshal(data, &status) != nil {
+				status = oniHelperStatus{Why: "Could not check the Oni Helper model."}
+			}
+		}
+		return map[string]any{"enabled": on, "surface": surface, "seq": seq, "modelReady": status.Ready,
+			"ready": status.Ready, "why": status.Why, "fixAction": status.FixAction}, nil
 	}
 	lane, fn := d.lanes[r.Method], d.calls[r.Method]
 	if lane == nil || fn == nil {

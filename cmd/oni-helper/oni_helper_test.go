@@ -277,6 +277,7 @@ func TestOniHelperOpenReadsSelectionInOrder(t *testing.T) {
 func TestClipboardOfferWithPasswordHintIsNotRead(t *testing.T) {
 	for _, hint := range []bool{true, false} {
 		t.Run(map[bool]string{true: "marked offer", false: "ordinary text"}[hint], func(t *testing.T) {
+			newOniHelperFake(t)
 			_, h := newOniHelperTest(t, true)
 			bin := t.TempDir()
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -284,13 +285,18 @@ func TestClipboardOfferWithPasswordHintIsNotRead(t *testing.T) {
 			if hint {
 				mime += `\nx-kde-passwordManagerHint`
 			}
-			script := "#!/bin/sh\nif [ \"$1\" = --list-types ]; then printf '" + mime + "\\n'; else printf 'sample clipboard text'; fi\n"
+			read := filepath.Join(bin, "read")
+			t.Setenv("ONI_TEST_PASTE_READ", read)
+			script := "#!/bin/sh\nif [ \"$1\" = --list-types ]; then printf '" + mime + "\\n'; else touch \"$ONI_TEST_PASTE_READ\"; printf 'sample clipboard text'; fi\n"
 			if err := os.WriteFile(filepath.Join(bin, "wl-paste"), []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			h.readText = oniReadSelection
 			if err := h.present(h.epoch, oniHelperSelection{}, nil, oniHelperAnchor{}, true); err != nil {
 				t.Fatal(err)
+			}
+			if _, err := os.Stat(read); hint != errors.Is(err, os.ErrNotExist) {
+				t.Fatal("clipboard was read despite the hint, or ordinary text was not read")
 			}
 			if hint && h.copied != "" || !hint && h.copied != "sample clipboard text" {
 				t.Fatal("clipboard hint did not control whether the composer offered clipboard text")

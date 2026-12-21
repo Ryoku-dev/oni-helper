@@ -18,7 +18,7 @@ import (
 	"ryoku/oni/internal/engine"
 )
 
-const usage = "Usage: oni-helper serve | toggle | open | summon | dismiss | settings | preferences | configure | status | version | enable | disable | shortcuts status|repair | browser status|enable|disable|list|setup|install <id>|remove <id>|open <id>"
+const usage = "Usage: oni-helper serve | toggle | open | summon | dismiss | settings | preferences | configure | exclusions | include | status | version | enable | disable | shortcuts status|repair | browser status|enable|disable|list|setup|install <id>|remove <id>|open <id>"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -70,7 +70,7 @@ func run(args []string) error {
 		return openSettings()
 	case "open", "toggle", "summon", "dismiss":
 		action = "oni.helper." + action
-	case "ui", "preferences", "configure", "status", "enable", "disable", "browser.status", "browser.enable", "browser.disable":
+	case "ui", "preferences", "configure", "exclusions", "include", "status", "enable", "disable", "browser.status", "browser.enable", "browser.disable":
 	default:
 		return errors.New(usage)
 	}
@@ -93,7 +93,7 @@ func run(args []string) error {
 		return uiBridge(conn)
 	}
 	body := json.RawMessage(`{}`)
-	if action == "configure" {
+	if action == "configure" || action == "include" {
 		body, err = io.ReadAll(io.LimitReader(os.Stdin, 4097))
 		if err != nil || len(body) > 4096 || !json.Valid(body) {
 			return errors.New("expected a settings object")

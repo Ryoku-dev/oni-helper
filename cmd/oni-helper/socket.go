@@ -125,6 +125,13 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 		}
 		h.mu.Unlock()
 		return map[string]any{"preferences": prefs, "connected": connected, "states": states, "features": features, "write": write}, nil
+	case "exclusions":
+		return d.settings.exclusions(nil)
+	case "include":
+		if len(r.Args) == 0 {
+			return nil, errors.New("Choose an existing site or app exclusion")
+		}
+		return d.settings.exclusions(r.Args)
 	case "preferences":
 		return d.settings.preferences(nil)
 	case "configure", "enable", "disable", "browser.enable", "browser.disable":

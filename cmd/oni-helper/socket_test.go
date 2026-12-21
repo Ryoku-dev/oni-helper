@@ -338,6 +338,30 @@ func TestBrowserStatusAndSwitches(t *testing.T) {
 	browserState("palette-only")
 }
 
+func TestExclusionsCanBeReadAndRemoved(t *testing.T) {
+	newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true)
+	if err := h.patchSetting("disabledSites", []string{"example.org", "elsewhere.org"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.patchSetting("disabledApps", []string{"editor"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range []string{`{"kind":"sites","value":"example.org"}`, `{"kind":"apps","value":"editor"}`} {
+		if _, err := d.dispatch(1, request{Method: "include", Args: json.RawMessage(edit)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := d.dispatch(1, request{Method: "exclusions"})
+	data, _ := json.Marshal(result)
+	if err != nil || string(data) != `{"sites":["elsewhere.org"],"apps":[]}` {
+		t.Fatalf("exclusions after removal: %s (%v)", data, err)
+	}
+	if h.siteDisabled("example.org") || h.appDisabled("editor") || !h.siteDisabled("elsewhere.org") {
+		t.Fatal("removing exclusions did not update the helper")
+	}
+}
+
 // busyEngine stands in for a cold ryoni engine: every Call waits until the
 // test releases it, like a first start that takes seconds.
 type busyEngine struct {

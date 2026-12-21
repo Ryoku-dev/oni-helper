@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -97,8 +98,65 @@ func (s *settingsStore) patch(path string, raw json.RawMessage) error {
 	return s.apply(body, true)
 }
 
-// Only these preferences cross the Ryoni settings boundary. Site exclusions,
-// saved actions, selected text and credentials stay with the helper.
+// Exclusions have their own read and exact-removal commands. No selection
+// history, actions or other settings cross this boundary.
+func (s *settingsStore) exclusions(patch json.RawMessage) (any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(s.current, &root); err != nil {
+		return nil, err
+	}
+	node := map[string]json.RawMessage{}
+	if raw := root["helper"]; len(raw) != 0 {
+		if err := json.Unmarshal(raw, &node); err != nil {
+			return nil, err
+		}
+	}
+	out := struct {
+		Sites []string `json:"sites"`
+		Apps  []string `json:"apps"`
+	}{Sites: []string{}, Apps: []string{}}
+	for key, list := range map[string]*[]string{"disabledSites": &out.Sites, "disabledApps": &out.Apps} {
+		if raw := node[key]; len(raw) != 0 {
+			if err := json.Unmarshal(raw, list); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if patch == nil {
+		return out, nil
+	}
+	var edit struct{ Kind, Value string }
+	dec := json.NewDecoder(bytes.NewReader(patch))
+	dec.DisallowUnknownFields()
+	if !json.Valid(patch) || dec.Decode(&edit) != nil || edit.Value == "" || len(edit.Value) > 4096 {
+		return nil, errors.New("Choose an existing site or app exclusion")
+	}
+	var key string
+	var list *[]string
+	switch edit.Kind {
+	case "sites":
+		key, list = "disabledSites", &out.Sites
+	case "apps":
+		key, list = "disabledApps", &out.Apps
+	default:
+		return nil, errors.New("Choose an existing site or app exclusion")
+	}
+	if !slices.Contains(*list, edit.Value) {
+		return out, nil
+	}
+	*list = slices.DeleteFunc(*list, func(value string) bool { return value == edit.Value })
+	node[key], _ = json.Marshal(*list)
+	root["helper"], _ = json.Marshal(node)
+	raw, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return out, s.apply(raw, true)
+}
+
+// Only these preferences cross the Ryoni model and switch boundary.
 type preferences struct {
 	Enabled    bool   `json:"enabled"`
 	Browser    bool   `json:"browser"`

@@ -401,8 +401,14 @@
     );
   }
 
+  // The sentence every approval surface repeats, so a person reads the same
+  // words in the browser menu and in the add-on's own listing. The composer
+  // builds its live line from the same text (ui/helper/payload.js).
+  const SELECTION_SENDS = "Sends: your selected text \u00b7 site name";
+
   const api = {
     call,
+    SELECTION_SENDS,
     MAX_IMAGE,
     imagePNG,
     MAX_SELECTION,

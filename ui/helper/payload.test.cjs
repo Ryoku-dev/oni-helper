@@ -1,6 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const Payload = require('./payload.js');
+const core = require('../../browser/src/helper-core.js');
+const read = file => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8');
 
 test("the sends line names only what the helper attaches", () => {
     assert.equal(Payload.sends({ quote: "", browser: false, context: [] }), "Sends: your question");
@@ -18,4 +22,11 @@ test("the chips change the words and a page never implies an address", () => {
 test("retention says how long each kind is kept", () => {
     assert.match(Payload.keeps, /two hours/);
     assert.match(Payload.keeps, /until you remove it/);
+});
+
+test("every approval surface repeats the same words", () => {
+    assert.equal(core.SELECTION_SENDS, Payload.approval);
+    assert.match(read('browser/src/popup.js'), /core\.SELECTION_SENDS/);
+    for (const engine of ['firefox', 'chromium'])
+        assert.ok(JSON.parse(read(`browser/manifest.${engine}.json`)).description.includes(Payload.approval), engine);
 });

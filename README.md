@@ -42,7 +42,7 @@ The extension reports selections from supported pages so the menu can open autom
 
 Ryoni uses the account for your selected harness and provider. Opening the helper does not ask a model anything. If you prefer a standalone OpenAI-compatible endpoint, the [model and speech guide](docs/engine.md) covers that setup; setting `ONI_HELPER_MODEL` replaces the Ember default. An explicit choice in Ryoni takes precedence over both.
 
-Selecting text does not send it to a model. Running an action or submitting a question sends the relevant text, the site host for browser selections, and any context you add. Turn on **Page** in the composer to add the page title and address (without the query or fragment). Oni does not attach desktop window titles. Follow-ups include the previous turns. Conversations stay in memory. Saved actions and kept excerpts are local. Review sensitive text before sending or saving it.
+Selecting text does not send it to a model. Running an action or submitting a question sends the relevant text, the site host for browser selections, and any context you add. Turn on **Page** in the composer to add the page title and address (without the query or fragment). Oni does not attach desktop window titles. Follow-ups include the previous turns. Answers stay in memory for two hours after their last use. Text you keep is saved on this computer until you remove it. Review sensitive text before sending or saving it.
 
 ## Update or remove
 

@@ -4,6 +4,11 @@
 // browser selection the site name, with the title and address only when the Page
 // chip is on.
 
+// The selection half of the sentence, repeated verbatim by the extension's own
+// approval text. A question adds "your question" in front of it.
+var selection = "your selected text \u00b7 site name";
+var approval = "Sends: " + selection;
+
 function sends(state) {
     var context = state.context || [];
     var on = function (key) {
@@ -14,9 +19,7 @@ function sends(state) {
     };
     var parts = ["your question"];
     if (state.quote)
-        parts.push("your selected text");
-    if (state.quote && state.browser)
-        parts.push("site name");
+        parts.push(state.browser ? selection : "your selected text");
     if (on("page"))
         parts.push("page title and address");
     if (on("image"))
@@ -35,4 +38,4 @@ function sends(state) {
 var keeps = "Answers stay in memory for two hours after their last use. Text you keep is saved on this computer until you remove it.";
 
 if (typeof module !== "undefined")
-    module.exports = { sends: sends, keeps: keeps };
+    module.exports = { sends: sends, keeps: keeps, approval: approval };

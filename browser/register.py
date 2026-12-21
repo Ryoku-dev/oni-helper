@@ -291,17 +291,37 @@ def gecko_policy(browser):
     return path, data, settings
 
 
-def system_gecko(browser, action="status"):
-    binary = find_binary(browser)
-    if browser not in ("firefox", "zen") or not binary or Path(binary).resolve().is_relative_to(Path.home().resolve()):
-        return False, False
+def system_status(browser):
+    """Ask Ryoku what a system browser holds right now. It never waits on anyone."""
     try:
-        result = subprocess.run(["ryoku", "browser", action, browser], capture_output=True, text=True,
-                                timeout=45 if action == "install" else 2, check=True)
+        result = subprocess.run(["ryoku", "browser", "status", browser], capture_output=True, text=True,
+                                timeout=2, check=True)
         data = json.loads(result.stdout)
         return data.get("available") is True, data.get("installed") is True
     except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
         return False, False
+
+
+# A system install or removal opens a polkit prompt that waits for a typed
+# password. Cutting it short can leave the policy on disk while the caller is
+# told nothing happened, so the verb is waited for and the answer comes from a
+# status read afterwards. The bound stays under Ryoni's own, which is 120 s.
+SYSTEM_BOUND = 90
+
+
+def system_gecko(browser, action="status"):
+    binary = find_binary(browser)
+    if browser not in ("firefox", "zen") or not binary or Path(binary).resolve().is_relative_to(Path.home().resolve()):
+        return False, False
+    if action != "status":
+        try:
+            subprocess.run(["ryoku", "browser", action, browser], capture_output=True, text=True,
+                           timeout=SYSTEM_BOUND, check=True)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+        # Ryoku answers with the state it wrote; only the read is the truth here.
+        return system_status(browser)
+    return system_status(browser)
 
 
 def gecko_entry():
@@ -393,7 +413,8 @@ def install(browser, row, owned_only=False):
         register("install", browser, BINARY)
         if row["system"] and not row["installed"] and not owned_only and not os.environ.get("ONI_HELPER_NO_SYSTEM_SETUP"):
             if not system_gecko(browser, "install")[1]:
-                raise SystemExit(f"Ryoku could not install the signed extension in {row['name']}. Allow installation or open the signed extension yourself.")
+                raise SystemExit(f"Ryoku did not install the signed extension in {row['name']}. "
+                                 "Press Connect again and allow the administrator prompt, or open the signed extension yourself.")
         elif row["automatic"] and gecko_status(browser) == (True, False):
             change_policy(browser, owned_only=owned_only)
     elif row["automatic"] and external_status() == (True, False):
@@ -409,13 +430,20 @@ def install(browser, row, owned_only=False):
 
 def cleanup():
     # A source checkout may have a separate registration for its own binary.
+    left = []
     for browser in BROWSERS:
         if gecko(browser):
             change_policy(browser, remove=True)
+            if system_gecko(browser)[1] and system_gecko(browser, "remove")[1]:
+                left.append(browser)
         root = native_dir(browser)
         if matches(root / "oni-helper-browser-host", command(BINARY)):
             register("remove", browser, BINARY)
     remove_external()
+    for browser in left:
+        # An unrecorded policy keeps force-offering an XPI that left with Ryoni.
+        print(f"{BROWSERS[browser].name} still holds the Ryoku extension that Ryoku's system setup added. "
+              f"Run ryoku browser remove {browser} to take it back.", file=sys.stderr)
 
 
 # Sandboxed builds keep their profile and native-host lookup inside a Flatpak
@@ -617,15 +645,19 @@ def hub(args):
                 message = connect(browser)
             else:
                 register("remove", browser, BINARY)
+                name = ""
                 if gecko(browser):
                     change_policy(browser, remove=True)
-                    if row["system"]:
-                        system_gecko(browser, "remove")
-                        row = status(browser)
+                    if row["system"] and system_gecko(browser, "remove")[1]:
+                        name = row["name"]
+                    row = status(browser)
                 write(disconnected(browser), b"disconnected\n", 0o600)
                 if browser == "chromium":
                     remove_external()
-                message = "Oni reads nothing more from this browser. Restart it to finish disconnecting. Remove the extension in the browser if you no longer need it."
+                message = (f"{name} still holds the Ryoku extension that Ryoku's system setup added. "
+                           f"Press Disconnect again and allow the administrator prompt, or run ryoku browser remove {browser}."
+                           if name else
+                           "Oni reads nothing more from this browser. Restart it to finish disconnecting. Remove the extension in the browser if you no longer need it.")
             if action != "open" and gecko(browser):
                 message += " Firefox, Zen and LibreWolf share this connection."
         rows = [dict(status(browser), default=browser == default) for browser in BROWSERS]

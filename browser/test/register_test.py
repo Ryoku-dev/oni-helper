@@ -10,6 +10,9 @@ import zipfile
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "register.py"
+sys.path.insert(0, str(SCRIPT.parent))
+
+import register
 
 
 class SignedReleases(unittest.TestCase):
@@ -533,6 +536,121 @@ fi
         rows = self.hub("install", "chromium", signed=True)
         self.assertFalse(rows["chromium"]["automatic"])
         self.assertEqual(self.external.read_text(), "other owner")
+
+
+    # --- the root-owned system policy -------------------------------------------
+    # A Firefox or Zen from the distribution is set up by `ryoku browser`, which
+    # waits for a typed administrator password. The uninstaller, the Disconnect row
+    # and the report of what is left all have to survive that.
+
+    SYSTEM_STUB = """#!/bin/sh
+name=$3
+case "$1$2" in
+  browserinstall) echo "$*" >> "$HOME/requests"; : > "$HOME/$name-on";;
+  browserremove) echo "$*" >> "$HOME/requests"
+      [ "${ONI_REFUSE_REMOVE:-}" = 1 ] && exit 1
+      : > "$HOME/$name-off";;
+  browserstatus) :;;
+  *) exit 4;;
+esac
+if [ -e "$HOME/$name-on" ] && [ ! -e "$HOME/$name-off" ]; then
+  echo '{"available":true,"installed":true}'
+else
+  echo '{"available":true,"installed":false}'
+fi
+"""
+
+    def system_ryoku(self, **env):
+        ryoku = self.bin / "ryoku"
+        ryoku.write_text(self.SYSTEM_STUB)
+        ryoku.chmod(0o755)
+        self.env.update(env)
+
+    def system_browser(self, browser="firefox"):
+        self.signed_packages()
+        self.default(browser)
+        (self.bin / browser).symlink_to("/usr/bin/false")
+
+    def requests(self):
+        return (self.home / "requests").read_text().splitlines()
+
+    def hub_message(self, *args):
+        command = [sys.executable, "-I", "register.py", "hub", *args]
+        result = subprocess.run(command, cwd=self.base, env=self.env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result)
+        return json.loads(result.stdout)["message"]
+
+    def cleanup(self, ok=True):
+        result = subprocess.run([sys.executable, "-I", "register.py", "cleanup"], cwd=self.base,
+                                env=self.env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode == 0, ok, result)
+        self.assertNotIn("Traceback", result.stderr)
+        return result
+
+    def test_uninstall_takes_back_the_recorded_system_policy(self):
+        self.system_browser()
+        self.system_ryoku()
+        self.assertTrue(self.hub("setup")["firefox"]["installed"])
+        self.cleanup()
+        self.assertIn("browser remove firefox", self.requests())
+        self.assertFalse(self.hub("list")["firefox"]["installed"])
+
+    def test_a_refused_system_removal_says_what_remains(self):
+        self.system_browser()
+        self.system_ryoku(ONI_REFUSE_REMOVE="1")
+        self.hub("setup")
+        self.assertTrue(self.hub("remove", "firefox")["firefox"]["installed"])
+        message = self.hub_message("remove", "firefox")
+        self.assertNotIn("reads nothing more", message)
+        self.assertIn("still holds the Ryoku extension", message)
+        self.assertIn("ryoku browser remove firefox", message)
+
+    def test_uninstall_reports_a_system_policy_it_could_not_take_back(self):
+        self.system_browser()
+        self.system_ryoku(ONI_REFUSE_REMOVE="1")
+        self.hub("setup")
+        note = self.cleanup().stderr
+        self.assertIn("Firefox still holds the Ryoku extension", note)
+        self.assertIn("ryoku browser remove firefox", note)
+
+
+
+class SystemGeckoBound(unittest.TestCase):
+    """`ryoku browser install|remove` waits for a typed password, so it is never
+    cut short, and what the person is told comes from a status read after it."""
+
+    def setUp(self):
+        self.calls = []
+        self.answers = []
+        register.find_binary = lambda browser: "/usr/lib/firefox/firefox"
+        self.addCleanup(delattr, register, "find_binary")
+
+        def run(command, **kwargs):
+            self.calls.append((command[2], kwargs.get("timeout")))
+            answer = self.answers.pop(0) if self.answers else '{"available":true,"installed":true}'
+            if isinstance(answer, Exception):
+                raise answer
+            return subprocess.CompletedProcess(command, 0, answer, "")
+
+        register.subprocess.run = run
+        self.addCleanup(delattr, register.subprocess, "run")
+
+    def test_a_privileged_verb_waits_and_is_answered_by_the_read(self):
+        self.assertEqual(register.system_gecko("firefox", "remove"), (True, True))
+        self.assertEqual(self.calls[0][0], "remove")
+        self.assertGreaterEqual(self.calls[0][1], 60, "a password prompt must not be killed on a read timer")
+        self.assertEqual(self.calls[-1][0], "status", "the answer is the state the read confirms")
+
+    def test_a_refused_prompt_still_answers_with_the_real_state(self):
+        # pkexec exits non-zero when the prompt is dismissed; the policy is still there.
+        self.answers = [subprocess.CalledProcessError(1, ["ryoku"]), '{"available":true,"installed":true}']
+        self.assertEqual(register.system_gecko("firefox", "remove"), (True, True))
+        self.assertEqual([call[0] for call in self.calls], ["remove", "status"])
+
+    def test_a_home_browser_never_asks_root(self):
+        register.find_binary = lambda browser: str(Path.home() / ".local/firefox/firefox")
+        self.assertEqual(register.system_gecko("firefox", "install"), (False, False))
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":

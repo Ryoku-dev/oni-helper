@@ -1028,6 +1028,7 @@ PanelWindow {
             quote: win.selText
             quoteSource: win.sel.source === "primary" ? win.selSource : ""
             browserQuote: win.sel.source === "browser"
+            voice: String(win.helper.speak.voice || "")
             context: win.contextChips
             harness: String(win.helper.frame.harness || "")
             setup: win.helper.status.ready === false ? String(win.helper.status.why || win.modelName) : ""

@@ -17,6 +17,8 @@ Bubble {
     property string quoteSource: ""
     // a browser selection also carries its site name, so the sends line says so
     property bool browserQuote: false
+    // The chosen read-aloud voice, so the line names a cloud one (payload.js).
+    property string voice: ""
     // [{ key, glyph, text, on }]
     property var context: []
     property string modelName: ""
@@ -36,7 +38,7 @@ Bubble {
 
     readonly property bool onboarding: root.setup !== ""
     readonly property string sendsLine: Payload.sends({
-        quote: root.quote, browser: root.browserQuote, context: root.context
+        quote: root.quote, browser: root.browserQuote, context: root.context, voice: root.voice
     })
     readonly property string modelLabel: (root.harness === "pi" ? "Pi · " : root.harness === "omp" ? "OMP · " : "") + root.modelName
     readonly property var order: {

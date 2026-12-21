@@ -25,9 +25,25 @@ test("an image-only browser ask names the site it sends", () => {
     assert.equal(Payload.sends({ quote: "", browser: false, context: [] }), "Sends: your question");
 });
 
+test("a cloud voice is named where it sends", () => {
+    assert.equal(Payload.sends({ quote: "a", browser: false, context: [], voice: "piper:en-us" }),
+        "Sends: your question \u00b7 your selected text");
+    assert.equal(Payload.sends({ quote: "a", browser: false, context: [], voice: "local:my-voice" }),
+        "Sends: your question \u00b7 your selected text");
+    assert.equal(Payload.sends({ quote: "a", browser: false, context: [], voice: "elevenlabs:21m0" }),
+        "Sends: your question \u00b7 your selected text \u00b7 read-aloud text to ElevenLabs");
+    assert.equal(Payload.sends({ quote: "", browser: true, context: [], voice: "openai:alloy" }),
+        "Sends: your question \u00b7 site name \u00b7 read-aloud text to OpenAI");
+    // The pill reads the same line the composer builds, with the voice it holds.
+    assert.match(read('ui/helper/Composer.qml'), /voice: root\.voice/);
+    assert.match(read('ui/helper/HelperHost.qml'), /voice: String\(win\.helper\.speak\.voice/);
+});
+
 test("retention says how long each kind is kept", () => {
     assert.match(Payload.keeps, /two hours/);
     assert.match(Payload.keeps, /next time you ask/, "threads are dropped on the next ask, not on a timer");
+    assert.match(Payload.keeps, /newest 32/, "run.go keeps 32 threads and drops the oldest");
+    assert.match(Payload.keeps, /until Oni Helper restarts/, "an idle thread can stay in memory until the daemon restarts");
     assert.match(Payload.keeps, /newest 500/, "excerpts.json keeps 500 and drops the oldest");
     assert.match(Payload.keeps, /page title and address/);
     assert.match(Payload.keeps, /until you remove it/);

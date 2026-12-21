@@ -85,6 +85,7 @@ function page(settings) {
     window,
     location: { href: "https://example.org/post?token=secret#x", hostname: "example.org" },
     getComputedStyle: (el) => ({ getPropertyValue: () => (el.attrs && el.attrs.style) || "" }),
+    NodeFilter: { SHOW_TEXT: 4 },
     InputEvent: class {
       constructor(type) {
         this.type = type;
@@ -107,6 +108,7 @@ function page(settings) {
     ctx,
     document,
     sent,
+    field: (tag, attrs) => Object.assign(new Field(tag, attrs), { ownerDocument: document }),
     fire: (type, ev = {}) => listeners.has(type) && listeners.get(type)(Object.assign({ isTrusted: true, button: 0, target: document.activeElement }, ev)),
     listening: () => listeners.size,
     deliver: (...args) => onMessage(...args),
@@ -121,6 +123,18 @@ const ready = async (settings) => {
   return p;
 };
 
+function drag(p, field, start, end, event) {
+  p.fire("mousedown");
+  p.document.activeElement = field;
+  field.setSelectionRange(start, end);
+  p.fire("mouseup", event);
+}
+
+function edit(p, field, type, text, expect) {
+  p.deliver({ type: "ryoku-helper", msg: { type, frame: 0, field, text, expect, req: "edit" } });
+  return p.sent.at(-1);
+}
+
 test("selection needs a trusted gesture and clears when the page hides", async () => {
   const p = await ready({ enabled: true, disabledSites: [] });
   const area = new Field("textarea", { value: "sample" });
@@ -132,7 +146,8 @@ test("selection needs a trusted gesture and clears when the page hides", async (
   p.fire("mouseup", { isTrusted: false });
   await settle();
   assert.equal(p.sent.length, 0, "untrusted mouseup was accepted");
-  p.fire("mouseup");
+  area.setSelectionRange(0, 0);
+  drag(p, area, 0, 6);
   await settle();
   p.document.visibilityState = "hidden";
   p.fire("visibilitychange");
@@ -141,25 +156,20 @@ test("selection needs a trusted gesture and clears when the page hides", async (
 
 test("selection clears when the page loses focus but remains visible", async () => {
   const p = await ready({ enabled: true, disabledSites: [] });
-  const area = new Field("textarea", { value: "example" });
-  p.document.activeElement = area;
-  area.setSelectionRange(0, 7);
-  p.fire("mouseup");
+  const area = p.field("textarea", { value: "example" });
+  drag(p, area, 0, 7);
   await settle();
   p.document.hasFocus = () => false;
   p.fire("blur");
   assert.deepEqual(p.sent.map(m => m.type), ["selection", "clear"], "focus loss did not clear the selection");
+  assert.equal(p.sent[1].reason, "focus", "focus handoff did not survive blur");
 });
 
 test("a selection in a text field is reported in write mode, and written back", async () => {
   const p = await ready({ enabled: true, disabledSites: [] });
   assert.ok(p.listening() > 0, "listens while on");
-  const area = new Field("textarea", { value: "" });
-  area.value = "the quick brown fox";
-  area.setSelectionRange(4, 9);
-  p.document.activeElement = area;
-  p.fire("focusin");
-  p.fire("mouseup", { clientX: 120, clientY: 44 });
+  const area = p.field("textarea", { value: "the quick brown fox" });
+  drag(p, area, 4, 9, { clientX: 120, clientY: 44 });
   await settle();
   const sel = p.sent.find((m) => m.type === "selection");
   assert.ok(sel, "selection sent");
@@ -170,10 +180,8 @@ test("a selection in a text field is reported in write mode, and written back", 
   assert.equal(sel.dpr, 1.5);
 
   assert.ok(sel.field, "selection has a field identity");
-  const other = new Field("textarea", { value: "notes" });
-  p.document.activeElement = other;
-  other.setSelectionRange(0, 5);
-  p.fire("mouseup");
+  const other = p.field("textarea", { value: "notes" });
+  drag(p, other, 0, 5);
   await settle();
   p.deliver({ type: "ryoku-helper", msg: { type: "replace", frame: 0, field: sel.field, text: "slow", expect: "quick", req: "r1" } });
   assert.equal(other.value, "notes");
@@ -187,6 +195,189 @@ test("a selection in a text field is reported in write mode, and written back", 
   assert.equal(area.value, "the quick brown fox");
 });
 
+test("a shifted textarea selection survives unrelated page changes", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const area = p.field("textarea", { value: "the quick brown fox" });
+  drag(p, area, 4, 9);
+  await settle();
+  const { field } = p.sent[0];
+  area.value = "A note: the quick brown fox";
+  p.ctx.location.href = "https://example.org/post?view=compact#draft";
+  p.document.body = { textContent: "New sidebar" };
+  assert.equal(edit(p, field, "replace", "slow", "quick").ok, true, "same-document edits lost the original field");
+  assert.equal(area.value, "A note: the slow brown fox");
+  assert.equal(edit(p, field, "undo", "quick", "slow").ok, true);
+  assert.equal(area.value, "A note: the quick brown fox");
+});
+
+test("a changed field does not use ambiguous selection context", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const sentence = "a".repeat(48) + "quick" + "b".repeat(48);
+  const area = p.field("textarea", { value: sentence });
+  drag(p, area, 48, 53);
+  await settle();
+  const { field } = p.sent[0];
+  area.value = sentence + sentence;
+  assert.equal(edit(p, field, "replace", "slow", "quick").reason, "changed", "ambiguous context was accepted");
+  assert.equal(area.value, sentence + sentence);
+});
+
+test("a field ID cannot cross documents or paths", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const area = p.field("textarea", { value: "quick" });
+  drag(p, area, 0, 5);
+  await settle();
+  const { field } = p.sent[0];
+  area.ownerDocument = {};
+  assert.equal(edit(p, field, "replace", "slow", "quick").reason, "nofield", "a field moved to another document was writable");
+  area.ownerDocument = p.document;
+  p.ctx.location.href = "https://example.org/other";
+  assert.equal(edit(p, field, "replace", "slow", "quick").reason, "nofield");
+  assert.equal(area.value, "quick");
+});
+
+test("an active text input uses native insertion before falling back", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const input = p.field("input", { type: "text", value: "the quick fox" });
+  drag(p, input, 4, 9);
+  await settle();
+  const { field } = p.sent[0];
+  const commands = [];
+  p.document.execCommand = (command, _ui, text) => {
+    commands.push([command, p.document.activeElement, input.selectionStart, input.selectionEnd, text]);
+    input.setRangeText(text, input.selectionStart, input.selectionEnd);
+    return true;
+  };
+  assert.equal(edit(p, field, "insert", " and slow", "quick").ok, true);
+  assert.deepEqual(commands, [["insertText", input, 9, 9, " and slow"]], "active input did not use native insertion");
+  assert.equal(input.value, "the quick and slow fox");
+  assert.deepEqual(input.events, []);
+  p.document.execCommand = () => false;
+  assert.equal(edit(p, field, "undo", "", " and slow").ok, true);
+  assert.equal(input.value, "the quick fox");
+  assert.deepEqual(input.events, ["input"]);
+});
+
+test("focus changes do not retarget an input write", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const input = p.field("input", { type: "text", value: "quick" });
+  const other = p.field("input", { type: "text", value: "notes" });
+  drag(p, input, 0, 5);
+  await settle();
+  const { field } = p.sent[0];
+  p.document.activeElement = other;
+  let focused = 0;
+  input.focus = () => { focused++; p.document.activeElement = other; };
+  p.document.execCommand = () => assert.fail("native editing ran on another field");
+  assert.equal(edit(p, field, "replace", "slow", "quick").ok, true);
+  assert.equal(focused, 1, "the original field was not offered focus");
+  assert.equal(input.value, "slow");
+  assert.equal(other.value, "notes");
+  assert.deepEqual(input.events, ["input"]);
+
+  input.value = "quick";
+  input.focus = () => { p.document.activeElement = input; input.value = "new draft"; };
+  assert.equal(edit(p, field, "replace", "slow", "quick").reason, "changed");
+  assert.equal(input.value, "new draft");
+});
+
+test("contenteditable Undo follows its live range after an ordinary edit", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const editor = p.field("div");
+  const node = { nodeType: 3, parentElement: editor, nodeValue: "A quick note." };
+  const ranges = [];
+  function makeRange(start = 0, end = 0) {
+    const range = {
+      commonAncestorContainer: node, startContainer: node, endContainer: node,
+      startOffset: start, endOffset: end,
+      get collapsed() { return this.startOffset === this.endOffset; },
+      cloneRange() { return makeRange(this.startOffset, this.endOffset); },
+      selectNodeContents() { this.startOffset = 0; this.endOffset = node.nodeValue.length; },
+      setStart(_node, offset) { this.startOffset = offset; },
+      setEnd(_node, offset) { this.endOffset = offset; },
+      toString() { return node.nodeValue.slice(this.startOffset, this.endOffset); },
+      getBoundingClientRect: () => editor.getBoundingClientRect(),
+    };
+    ranges.push(range);
+    return range;
+  }
+  editor.isContentEditable = true;
+  editor.contains = (el) => el === node || el === editor;
+  Object.defineProperty(editor, "textContent", { get: () => node.nodeValue });
+  p.document.activeElement = editor;
+  let current = makeRange();
+  const selected = {
+    get isCollapsed() { return current.collapsed; },
+    rangeCount: 1,
+    getRangeAt: () => current,
+    removeAllRanges() {},
+    addRange: (range) => { current = range; },
+    toString: () => current.toString(),
+  };
+  p.ctx.window.getSelection = () => selected;
+  p.document.createRange = () => makeRange();
+  let walks = 0;
+  p.document.createTreeWalker = () => {
+    let next = node;
+    walks++;
+    return { nextNode() { const item = next; next = null; return item; } };
+  };
+  p.document.execCommand = (_command, _ui, text) => {
+    const { startOffset, endOffset } = current;
+    node.nodeValue = node.nodeValue.slice(0, startOffset) + text + node.nodeValue.slice(endOffset);
+    current = makeRange(startOffset + text.length, startOffset + text.length);
+    return true;
+  };
+  p.fire("mousedown");
+  current = makeRange(2, 7);
+  p.fire("mouseup");
+  await settle();
+  const { field } = p.sent[0];
+  assert.equal(edit(p, field, "replace", "brief", "quick").ok, true);
+  assert.equal(node.nodeValue, "A brief note.");
+
+  // Inserting text before a range moves both of its boundaries.
+  node.nodeValue = "Draft: " + node.nodeValue;
+  for (const range of ranges) {
+    if (range.startOffset > 0) range.startOffset += 7;
+    if (range.endOffset > 0) range.endOffset += 7;
+  }
+  const walksBeforeUndo = walks;
+  assert.equal(edit(p, field, "undo", "quick", "brief").ok, true);
+  assert.equal(node.nodeValue, "Draft: A quick note.");
+  assert.equal(walks, walksBeforeUndo, "undo searched the editor instead of using the live range");
+
+  assert.equal(edit(p, field, "replace", "brief", "quick").ok, true);
+  node.nodeValue = "Draft: A short note.";
+  assert.equal(edit(p, field, "undo", "quick", "brief").reason, "changed");
+  assert.equal(node.nodeValue, "Draft: A short note.");
+});
+
+test("a mouse selection must change during the gesture and stay stable until reporting", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const area = p.field("textarea", { value: "quick brown fox" });
+  p.document.activeElement = area;
+  area.setSelectionRange(0, 5);
+  p.fire("mousedown");
+  p.fire("mouseup");
+  await settle();
+  const unchanged = p.sent.length;
+
+  drag(p, area, 6, 11);
+  area.setSelectionRange(12, 15);
+  await settle();
+  const changedAfterUp = p.sent.length - unchanged;
+
+  drag(p, area, 6, 11);
+  area.setSelectionRange(12, 15);
+  p.fire("selectionchange");
+  area.setSelectionRange(6, 11);
+  p.fire("selectionchange");
+  await settle();
+  assert.deepEqual([unchanged, changedAfterUp, p.sent.length - unchanged - changedAfterUp],
+    [0, 0, 0], "unchanged or later selections were reported");
+});
+
 test("the first page press clears the pill even if the page retains the selection", async () => {
   const p = await ready({ enabled: true, disabledSites: [] });
   const node = { nodeType: 3, parentElement: new Field("p"), textContent: "same same" };
@@ -196,9 +387,12 @@ test("the first page press clears the pill even if the page retains the selectio
     getBoundingClientRect: () => node.parentElement.getBoundingClientRect(),
   };
   p.ctx.window.getSelection = () => ({
-    isCollapsed: false, rangeCount: 1, getRangeAt: () => range,
+    isCollapsed: range.startOffset < 0, rangeCount: 1, getRangeAt: () => range,
     toString: () => node.textContent.slice(range.startOffset, range.startOffset + 4),
   });
+  range.startOffset = -1;
+  p.fire("mousedown");
+  range.startOffset = 0;
   p.fire("mouseup");
   await settle();
   p.fire("mousedown");
@@ -218,10 +412,8 @@ test("the first page press clears the pill even if the page retains the selectio
 
 test("a desktop dismissal survives delayed selection events until a fresh selection", async () => {
   const p = await ready({ enabled: true, disabledSites: [] });
-  const area = new Field("textarea", { value: "example" });
-  p.document.activeElement = area;
-  area.setSelectionRange(0, 7);
-  p.fire("mouseup");
+  const area = p.field("textarea", { value: "example" });
+  drag(p, area, 0, 7);
   await settle();
   p.deliver({ type: "ryoku-helper", msg: { type: "dismiss" } });
   p.fire("selectionchange");
@@ -263,9 +455,7 @@ test("a password field is never read", async () => {
   assert.ok(p.listening() > 0);
   for (const field of [new Field("input", { type: "password" }), new Field("input", { type: "text", autocomplete: "one-time-code" }), new Field("input", { type: "text", style: "disc" })]) {
     field.value = "hunter2";
-    field.setSelectionRange(0, 7);
-    p.document.activeElement = field;
-    p.fire("mouseup", { clientX: 1, clientY: 1 });
+    drag(p, field, 0, 7, { clientX: 1, clientY: 1 });
     await settle();
   }
   assert.equal(p.sent.filter((m) => m.type === "selection").length, 0);

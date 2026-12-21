@@ -27,13 +27,15 @@
   let disabledSites = [];
   let lastUp = null; // {x, y, t}: the last pointer-up, viewport CSS px
   let dragging = false;
+  let beforeDrag = null;
+  let afterDrag = null;
   let gesture = 0;
   let selectAll = false; // Ctrl/Cmd+A made the selection: no pill for it
   let timer = 0;
   let reported = false; // whether the desktop still owns this selection
   let sel = null; // {text, range, field, start, end, kind}
   const writeSources = new Map();
-  let lastEdit = null; // {field, start}
+  let lastEdit = null;
   let hlRanges = []; // ranges painted with the Highlight API
   let hlMarks = []; // <mark> elements when the API is missing
   let hlSheet = null;
@@ -159,12 +161,26 @@
     return {
       text,
       range: range.cloneRange(),
+      bounds: rangeBounds(range),
       field: ownerKind === "contenteditable" ? owner : null,
       start: 0,
       end: 0,
       kind: ownerKind === "contenteditable" ? ownerKind : "none",
       rect: range.getBoundingClientRect(),
     };
+  }
+
+  function rangeBounds(range) {
+    return [range.startContainer, range.startOffset, range.endContainer, range.endOffset];
+  }
+
+  function sameBounds(a = [], b = []) {
+    return a.length === b.length && a.every((value, i) => value === b[i]);
+  }
+
+  function sameSelection(a, b) {
+    return !!a && !!b && a.text === b.text && a.field === b.field &&
+      a.start === b.start && a.end === b.end && sameBounds(a.bounds, b.bounds);
   }
 
   // A page press can leave the selection intact. Keep its position until
@@ -178,18 +194,19 @@
   function report() {
     timer = 0;
     if (!active || dragging || document.visibilityState === "hidden" || !document.hasFocus()) return;
-    const allowed = Date.now() - gesture < POINT_FRESH_MS;
+    const freshGesture = Date.now() - gesture < POINT_FRESH_MS;
     gesture = 0;
-    if (!allowed && !reported) return;
+    const mouse = afterDrag;
+    afterDrag = null;
+    if (!freshGesture && !reported) return;
     const now = readSelection();
+    const allowed = freshGesture && (!mouse || sameSelection(mouse, now));
     if (!now) {
       clearReported();
       sel = null;
       return;
     }
-    if (sel && sel.text === now.text && sel.field === now.field && sel.start === now.start && sel.end === now.end &&
-        sel.range?.startContainer === now.range?.startContainer && sel.range?.startOffset === now.range?.startOffset &&
-        sel.range?.endContainer === now.range?.endContainer && sel.range?.endOffset === now.range?.endOffset) return;
+    if (sameSelection(sel, now)) return;
     if (!allowed || selectAll) {
       sel = null;
       return clearReported();
@@ -199,7 +216,7 @@
     let field = "";
     if (core.writable(now.kind)) {
       field = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
-      writeSources.set(field, { ...now, url: location.href });
+      writeSources.set(field, { ...now, page: core.scrubURL(location.href), value: now.range ? undefined : now.field.value });
       if (writeSources.size > 32) writeSources.delete(writeSources.keys().next().value);
     }
     const off = frameOffset();
@@ -229,14 +246,29 @@
     clearReported();
     if (e.button === 0) {
       dragging = true;
+      gesture = 0;
+      lastUp = afterDrag = null;
+      beforeDrag = readSelection();
       selectAll = false;
     }
   }
   function onUp(e) {
-    if (!e.isTrusted || e.button !== 0) return;
+    if (!e.isTrusted || e.button !== 0 || !dragging) return;
     dragging = false;
+    const now = readSelection();
+    const changed = now && !sameSelection(beforeDrag, now);
+    beforeDrag = null;
+    if (!changed) return;
+    afterDrag = now;
     gesture = Date.now();
     lastUp = { x: e.clientX, y: e.clientY, t: gesture };
+    schedule();
+  }
+  function onSelectionChange() {
+    if (afterDrag && !sameSelection(afterDrag, readSelection())) {
+      afterDrag = null;
+      gesture = 0;
+    }
     schedule();
   }
   function onKeyDown(e) {
@@ -245,7 +277,7 @@
     else if (e.shiftKey && /^(Arrow(Left|Right|Up|Down)|Home|End|Page(Up|Down))$/.test(e.key)) {
       selectAll = false;
       gesture = Date.now();
-      lastUp = null;
+      lastUp = afterDrag = null;
       schedule();
     } else if (e.key === "Escape") {
       clearReported();
@@ -255,7 +287,7 @@
   function clearVisibleSelection(focus = false) {
     clearTimeout(timer);
     gesture = 0;
-    lastUp = null;
+    lastUp = beforeDrag = afterDrag = null;
     dragging = false;
     sel = null;
     if (focus) {
@@ -274,8 +306,8 @@
   const listeners = [
     ["mousedown", onDown],
     ["mouseup", onUp],
-    ["selectionchange", schedule],
-    ["select", schedule],
+    ["selectionchange", onSelectionChange],
+    ["select", onSelectionChange],
     ["keydown", onKeyDown],
     ["visibilitychange", onVisibility],
   ];
@@ -318,35 +350,106 @@
     return false;
   }
 
-  function editField(source, msg) {
-    const { field: el, kind } = source;
-    const undo = msg.type === "undo";
-    if (undo && lastEdit?.field !== msg.field) return "changed";
-    if (kind === "input" || kind === "textarea") {
-      const start = undo ? lastEdit.start : source.start;
-      const end = undo ? start + msg.expect.length : source.end;
-      if (el.value.slice(start, end) !== msg.expect) return "changed";
-      const at = msg.type === "insert" ? end : start;
-      el.setRangeText(msg.text, at, end, "end");
-      el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: msg.text }));
-      lastEdit = { field: msg.field, start: at };
-      return "";
+  function uniqueIndex(value, text) {
+    const at = value.indexOf(text);
+    return at === value.lastIndexOf(text) ? at : -1;
+  }
+
+  function fieldStart(source, value) {
+    if (value === source.value) return source.start;
+    const { exact, prefix, suffix } = core.quoteAnchor(source.value, source.start, source.end);
+    const context = prefix + exact + suffix;
+    // An offset alone is not enough after the field changes. Require the same
+    // context to identify exactly one occurrence before and after the change.
+    if ((!prefix && !suffix) || uniqueIndex(source.value, context) < 0) return -1;
+    const at = uniqueIndex(value, context);
+    return at < 0 ? -1 : at + prefix.length;
+  }
+
+  function notifyInput(el, text) {
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+  }
+
+  function editTextField(source, msg, undo) {
+    const el = source.field;
+    const value = el.value;
+    const start = undo ? lastEdit.start : fieldStart(source, value);
+    const end = start + msg.expect.length;
+    if (start < 0 || value.slice(start, end) !== msg.expect || (undo && value !== lastEdit.value)) return "changed";
+    const at = msg.type === "insert" ? end : start;
+    if (document.activeElement !== el) el.focus();
+    const reason = fieldProblem(source);
+    if (reason) return reason;
+    if (el.value !== value) return "changed";
+
+    let native = false;
+    if (document.activeElement === el) {
+      el.setSelectionRange(at, end);
+      if (el.selectionStart === at && el.selectionEnd === end && document.activeElement === el) native = execInsert(msg.text);
     }
+    if (!native) {
+      if (el.value !== value) return "changed";
+      const reason = fieldProblem(source);
+      if (reason) return reason;
+      el.setRangeText(msg.text, at, end, "end");
+    }
+    // Native editing can run synchronous input handlers. Only remember Undo
+    // when the value contains exactly the edit Oni requested.
+    const edited = value.slice(0, at) + msg.text + value.slice(end);
+    lastEdit = !undo && el.value === edited ? { field: msg.field, start: at, text: msg.text, value: edited } : null;
+    if (!native) notifyInput(el, msg.text);
+    return "";
+  }
+
+  function rangeBeforeCaret(el, selection, start, text) {
+    if (!selection.isCollapsed || selection.rangeCount !== 1) return null;
+    const range = selection.getRangeAt(0).cloneRange();
+    const { startContainer: node, startOffset: end } = range;
+    if (node.nodeType !== 3 || end < text.length || !el.contains(node)) return null;
+    range.setStart(node, end - text.length);
+    return range.toString() === text && offsetIn(el, range) === start ? range : null;
+  }
+
+  function editContent(source, msg, undo) {
+    const el = source.field;
     el.focus();
-    if (editableRoot(document.activeElement) !== el || kindOf(el) !== kind) return "nofield";
-    const range = undo ? locateText(el, msg.expect, lastEdit.start) : source.range.cloneRange();
+    const reason = fieldProblem(source);
+    if (reason) return reason;
+    if (editableRoot(document.activeElement) !== el) return "nofield";
+    const original = undo ? lastEdit.range : source.range;
+    const range = original?.cloneRange();
     if (!range || !el.contains(range.commonAncestorContainer) || range.toString() !== msg.expect || secretInside(range)) return "changed";
     if (msg.type === "insert") range.collapse(false);
-    const start = offsetIn(el, range);
+    const start = undo ? 0 : offsetIn(el, range);
+    const before = undo ? "" : el.textContent;
+    const expected = range.toString();
+    const bounds = rangeBounds(range);
     const s = window.getSelection();
     s.removeAllRanges();
     s.addRange(range);
-    if (!execInsert(msg.text)) {
+    const canEdit = () => !fieldProblem(source) && editableRoot(document.activeElement) === el &&
+      s.rangeCount === 1 && sameBounds(bounds, rangeBounds(s.getRangeAt(0))) &&
+      range.toString() === expected && !secretInside(range);
+    if (!canEdit()) return "changed";
+
+    let inserted = null;
+    const native = execInsert(msg.text);
+    if (native) {
+      // A flat offset could include unrelated markup between text nodes.
+      // Bind Undo to the text at the native caret, or leave it unavailable.
+      if (!undo && el.textContent === before.slice(0, start) + msg.text + before.slice(start + expected.length)) {
+        inserted = rangeBeforeCaret(el, s, start, msg.text);
+      }
+    } else {
+      if (!canEdit()) return "changed";
+      const node = document.createTextNode(msg.text);
       range.deleteContents();
-      range.insertNode(document.createTextNode(msg.text));
-      el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: msg.text }));
+      range.insertNode(node);
+      inserted = document.createRange();
+      inserted.selectNodeContents(node);
     }
-    lastEdit = { field: msg.field, start };
+    lastEdit = !undo && inserted ? { field: msg.field, text: msg.text, range: inserted } : null;
+    if (!native) notifyInput(el, msg.text);
     return "";
   }
 
@@ -381,12 +484,6 @@
     return set === 3 ? r : null;
   }
 
-  function locateText(root, text, hint) {
-    const { nodes, flat } = textNodes(root);
-    const at = core.findNear(flat, text, hint);
-    return at < 0 ? null : rangeAt(nodes, at, at + text.length);
-  }
-
   function offsetIn(root, range) {
     const pre = document.createRange();
     pre.selectNodeContents(root);
@@ -398,13 +495,22 @@
     return pre.toString().length;
   }
 
+  function fieldProblem(source) {
+    const el = source?.field;
+    if (!el?.isConnected || el.ownerDocument !== document || source.page !== core.scrubURL(location.href)) return "nofield";
+    const kind = kindOf(el);
+    if (kind === "secret") return "secret";
+    if (kind !== source.kind || el.disabled || el.readOnly) return "nofield";
+    return kind !== "contenteditable" && typeof el.selectionStart !== "number" ? "nofield" : "";
+  }
+
   function write(msg) {
     const source = writeSources.get(msg.field);
-    if (!source || !source.field.isConnected || source.url !== location.href) return "nofield";
-    const kind = kindOf(source.field);
-    if (kind === "secret") return "secret";
-    if (kind !== source.kind || source.field.disabled || source.field.readOnly) return "nofield";
-    return editField(source, msg);
+    const reason = fieldProblem(source);
+    if (reason) return reason;
+    const undo = msg.type === "undo";
+    if (undo ? lastEdit?.field !== msg.field || lastEdit.text !== msg.expect : source.text !== msg.expect) return "changed";
+    return source.kind === "contenteditable" ? editContent(source, msg, undo) : editTextField(source, msg, undo);
   }
 
   // --- highlights ---------------------------------------------------------
@@ -604,6 +710,7 @@
       case "dismiss":
         clearTimeout(timer);
         gesture = 0;
+        afterDrag = null;
         reported = false;
         break;
     }

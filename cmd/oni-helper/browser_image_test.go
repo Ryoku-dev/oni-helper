@@ -25,7 +25,7 @@ func imageMessage(t *testing.T) string {
 
 func TestBrowserImageNeedsExplicitSend(t *testing.T) {
 	fake := newOniHelperFake(t)
-	d, h := newOniHelperTest(t, true)
+	d, h := newOniHelperTest(t, true, fake)
 	h.readText = func(bool) (string, error) { t.Fatal("read clipboard for image"); return "", nil }
 	capable := true
 	event := browserEvent(json.RawMessage(imageMessage(t)), &capable)

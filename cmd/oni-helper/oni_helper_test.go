@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -90,8 +91,14 @@ func (f *oniHelperFake) input(t *testing.T, n int) oniHelperRunArgs {
 
 // newOniHelperTest is a daemon with Oni and the helper on, the selection
 // readers and the pointer replaced.
-func newOniHelperTest(t *testing.T, helperOn bool) (*daemon, *oniHelper) {
+func newOniHelperTest(t *testing.T, helperOn bool, fake ...*oniHelperFake) (*daemon, *oniHelper) {
 	t.Helper()
+	if len(fake) == 0 {
+		fake = []*oniHelperFake{newOniHelperFake(t)}
+	}
+	if path, err := exec.LookPath("ryoni"); err != nil || path != filepath.Join(fake[0].dir, "ryoni") {
+		t.Fatalf("PATH did not find the fixture ryoni: %q, %v", path, err)
+	}
 	h := &oniHelper{
 		now:         time.Now,
 		locate:      func() (oniHelperAnchor, float64, bool) { return oniHelperAnchor{}, 0, false },
@@ -144,9 +151,22 @@ func oniHelperCall(t *testing.T, d *daemon, method, args string) (any, error) {
 	return handler(json.RawMessage(args))
 }
 
+func TestOniHelperUsesFakeRyoni(t *testing.T) {
+	t.Setenv("PATH", "/usr/bin:/bin")
+	newOniHelperTest(t, true)
+	path, err := exec.LookPath("ryoni")
+	if err != nil {
+		t.Fatalf("fixture ryoni is missing from PATH: %v", err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil || string(body) != oniHelperFakeScript {
+		t.Fatal("PATH did not find the fixture ryoni")
+	}
+}
+
 func TestOniHelperOffDoesNothing(t *testing.T) {
 	fake := newOniHelperFake(t)
-	d, h := newOniHelperTest(t, false)
+	d, h := newOniHelperTest(t, false, fake)
 	for _, method := range []string{"toggle", "open", "summon", "pointer", "dismiss", "run", "followup", "regenerate", "cancel", "page",
 		"keep", "saveAction", "removeAction", "pin", "setLanguage", "speak", "speakStop", "voices", "replace", "insert",
 		"undo", "copy", "disable", "refresh"} {
@@ -171,7 +191,7 @@ func TestOniHelperOffDoesNothing(t *testing.T) {
 
 func TestOniHelperSwitchOffStopsRun(t *testing.T) {
 	fake := newOniHelperFake(t)
-	d, h := newOniHelperTest(t, true)
+	d, h := newOniHelperTest(t, true, fake)
 	h.readContext = func() (oniContext, error) { return oniContext{Text: "some text", Source: "selection"}, nil }
 	if err := h.open(); err != nil {
 		t.Fatal(err)
@@ -321,7 +341,7 @@ func TestOniHelperDisabledAppRefuses(t *testing.T) {
 
 func TestBrowserPageContextIsExplicit(t *testing.T) {
 	fake := newOniHelperFake(t)
-	d, h := newOniHelperTest(t, true)
+	d, h := newOniHelperTest(t, true, fake)
 	show := func() uint64 {
 		t.Helper()
 		if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"selection","tab":5,"text":"sample","url":"https://example.org/page","title":"Example title"}}`); err != nil {
@@ -353,7 +373,7 @@ func TestBrowserPageContextIsExplicit(t *testing.T) {
 
 func TestOniHelperRunStreamsAnswer(t *testing.T) {
 	fake := newOniHelperFake(t)
-	d, h := newOniHelperTest(t, true)
+	d, h := newOniHelperTest(t, true, fake)
 	h.readContext = func() (oniContext, error) { return oniContext{Text: "Bonjour", Source: "selection"}, nil }
 	if err := h.open(); err != nil {
 		t.Fatal(err)
@@ -402,7 +422,7 @@ func TestOniHelperRunStreamsAnswer(t *testing.T) {
 // first question asks it again on the same selection.
 func TestOniHelperThreadTurnsAndEdit(t *testing.T) {
 	fake := newOniHelperFake(t)
-	d, h := newOniHelperTest(t, true)
+	d, h := newOniHelperTest(t, true, fake)
 	h.readContext = func() (oniContext, error) { return oniContext{Text: "Bonjour", Source: "selection"}, nil }
 	if err := h.open(); err != nil {
 		t.Fatal(err)
@@ -471,7 +491,7 @@ func TestOniHelperThreadTurnsAndEdit(t *testing.T) {
 
 func TestOniHelperRunFailures(t *testing.T) {
 	fake := newOniHelperFake(t)
-	d, h := newOniHelperTest(t, true)
+	d, h := newOniHelperTest(t, true, fake)
 	h.readContext = func() (oniContext, error) { return oniContext{Text: "text", Source: "selection"}, nil }
 	if err := h.open(); err != nil {
 		t.Fatal(err)
@@ -547,7 +567,7 @@ func TestOniHelperRunNeedsText(t *testing.T) {
 
 func TestOniHelperScreenChipSendsPicture(t *testing.T) {
 	fake := newOniHelperFake(t)
-	d, h := newOniHelperTest(t, true)
+	d, h := newOniHelperTest(t, true, fake)
 	h.captureScreen = func(string) (string, error) { return "cGljdHVyZQ==", nil }
 	h.readText = func(primary bool) (string, error) {
 		if primary {
@@ -654,7 +674,7 @@ func TestOniHelperPrimarySelectionCannotReplace(t *testing.T) {
 
 func TestOniHelperSpeakRelaysReading(t *testing.T) {
 	fake := newOniHelperFake(t)
-	d, h := newOniHelperTest(t, true)
+	d, h := newOniHelperTest(t, true, fake)
 	if _, err := oniHelperCall(t, d, "speak", `{}`); !errors.Is(err, errOniHelperNoAnswer) {
 		t.Fatalf("speak without text: %v", err)
 	}
@@ -746,7 +766,7 @@ func TestOniHelperPinsLanguagesAndDisable(t *testing.T) {
 
 func TestOniHelperKeepAndMenu(t *testing.T) {
 	fake := newOniHelperFake(t)
-	d, h := newOniHelperTest(t, true)
+	d, h := newOniHelperTest(t, true, fake)
 	h.readContext = func() (oniContext, error) { return oniContext{Text: "keep me", Source: "selection"}, nil }
 	if err := h.open(); err != nil {
 		t.Fatal(err)

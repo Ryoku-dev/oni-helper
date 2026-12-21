@@ -31,9 +31,10 @@ const oniHelperBrowserFresh = 10 * time.Minute
 const browserWriteUpdate = "Update the Ryoku browser extension to write here."
 
 type browserConnection struct {
-	name    string
-	helper  bool
-	fieldID bool
+	name     string
+	helper   bool
+	fieldID  bool
+	selected bool
 }
 
 type oniHelperBrowserMessage struct {
@@ -94,7 +95,9 @@ func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 		}
 		// Older native hosts sent a bare hello only for selection-capable tabs.
 		helper := m.Features == nil || slices.Contains(m.Features, "helper")
-		h.connected[peer] = browserConnection{name: call.Browser, helper: helper, fieldID: slices.Contains(m.Features, "field-id")}
+		previous := h.connected[peer]
+		h.connected[peer] = browserConnection{name: call.Browser, helper: helper, fieldID: slices.Contains(m.Features, "field-id"),
+			selected: helper && previous.name == call.Browser && previous.selected}
 		if !helper {
 			h.clearPeerSelectionLocked(peer)
 		}
@@ -297,6 +300,10 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 	if !h.current(epoch) || !h.settings.browserOn() || h.settings.siteOff(site) {
 		h.mu.Unlock()
 		return nil
+	}
+	if connection, ok := h.connected[peer]; ok && connection.helper {
+		connection.selected = true
+		h.connected[peer] = connection
 	}
 	if h.frame.Surface == "window" || h.frame.Surface == "composer" {
 		h.mu.Unlock()

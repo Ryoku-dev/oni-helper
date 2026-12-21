@@ -296,12 +296,29 @@ func TestBrowserStatusAndSwitches(t *testing.T) {
 	}
 	h.browserDisconnected(77)
 	check(true, true, true)
+	browserState := func(want string) {
+		t.Helper()
+		state, err := d.dispatch(1, request{Method: "browser.status"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		states, _ := state.(map[string]any)["states"].(map[string]string)
+		if states["firefox"] != want {
+			t.Fatalf("Firefox state = %q, want %q", states["firefox"], want)
+		}
+	}
+	browserState("awaiting-selection")
+	if _, err := oniHelperBrowser(t, d, 78, `{"host":"firefox-78","browser":"firefox","msg":{"type":"selection","tab":2,"text":"ordinary text","url":"https://example.test"}}`); err != nil {
+		t.Fatal(err)
+	}
+	browserState("ready")
 	h.browserDisconnected(78)
 	check(false, true, true)
 	if _, err := oniHelperBrowser(t, d, 78, `{"host":"firefox-78","browser":"firefox","msg":{"type":"hello","features":["palette"]}}`); err != nil {
 		t.Fatal(err)
 	}
 	check(false, true, true)
+	browserState("palette-only")
 	state, err := d.dispatch(1, request{Method: "browser.status"})
 	if err != nil {
 		t.Fatal(err)
@@ -309,13 +326,16 @@ func TestBrowserStatusAndSwitches(t *testing.T) {
 	if got := state.(map[string]any)["features"].(map[string][]string)["firefox"]; len(got) != 1 || got[0] != "palette" {
 		t.Fatalf("palette-only connection lost from status: %v", got)
 	}
-	h.browserDisconnected(78)
 	for _, method := range []string{"browser.disable", "disable", "enable", "browser.enable"} {
 		if _, err := d.dispatch(1, request{Method: method}); err != nil {
 			t.Fatal(err)
 		}
 		check(false, method != "disable", method == "browser.enable")
+		if method != "browser.enable" {
+			browserState("helper-off")
+		}
 	}
+	browserState("palette-only")
 }
 
 // busyEngine stands in for a cold ryoni engine: every Call waits until the

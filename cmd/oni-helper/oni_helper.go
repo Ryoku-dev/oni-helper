@@ -379,6 +379,12 @@ func (h *oniHelper) configure(oniOn bool, raw json.RawMessage) {
 		}
 		h.clearLocked()
 	}
+	if !on || browserOff {
+		for pid, connection := range h.connected {
+			connection.selected = false
+			h.connected[pid] = connection
+		}
+	}
 	if !on || changed || browserOff {
 		h.browser = nil
 		h.pending = nil

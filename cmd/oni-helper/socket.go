@@ -98,8 +98,20 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 		h.mu.Lock()
 		features := map[string][]string{}
 		write := map[string]string{}
+		states := map[string]string{}
 		for _, host := range h.connected {
-			connected[host.name] = connected[host.name] || host.helper && prefs.Enabled && prefs.Browser
+			active := prefs.Enabled && prefs.Browser
+			connected[host.name] = connected[host.name] || host.helper && active
+			switch {
+			case !active:
+				states[host.name] = "helper-off"
+			case host.helper && host.selected:
+				states[host.name] = "ready"
+			case host.helper && states[host.name] != "ready":
+				states[host.name] = "awaiting-selection"
+			case states[host.name] == "":
+				states[host.name] = "palette-only"
+			}
 			if host.helper {
 				features[host.name] = []string{"palette", "helper"}
 				if !host.fieldID {
@@ -112,7 +124,7 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 			}
 		}
 		h.mu.Unlock()
-		return map[string]any{"preferences": prefs, "connected": connected, "features": features, "write": write}, nil
+		return map[string]any{"preferences": prefs, "connected": connected, "states": states, "features": features, "write": write}, nil
 	case "preferences":
 		return d.settings.preferences(nil)
 	case "configure", "enable", "disable", "browser.enable", "browser.disable":

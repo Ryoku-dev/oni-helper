@@ -211,6 +211,18 @@ func TestOniHelperBrowserSelectionPlacesPill(t *testing.T) {
 	}
 }
 
+func TestOniHelperBrowserRequiresFocusedOwner(t *testing.T) {
+	newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true)
+	h.hostOwns = func(peer, window int) bool { return peer == 77 && window == 500 }
+	if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"selection","tab":3,"text":"sample","url":"https://example.org/"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if f := oniHelperTopicFrame(t, h); f.Surface != "none" {
+		t.Fatal("selection accepted without a focused browser owner")
+	}
+}
+
 func TestOniHelperBrowserProbeAnchor(t *testing.T) {
 	newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)

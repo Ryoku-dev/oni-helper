@@ -51,6 +51,8 @@ function page(settings) {
   let onMessage = null;
   const document = {
     activeElement: null,
+    visibilityState: "visible",
+    hasFocus: () => true,
     title: "Draft",
     documentElement: { lang: "en" },
     body: null,
@@ -61,7 +63,8 @@ function page(settings) {
     execCommand: () => false,
     querySelectorAll: () => [],
   };
-  const window = { devicePixelRatio: 1.5, getSelection: document.getSelection };
+  const window = { devicePixelRatio: 1.5, getSelection: document.getSelection,
+    addEventListener: document.addEventListener, removeEventListener: document.removeEventListener };
   window.top = window;
   const chrome = {
     runtime: {
@@ -104,7 +107,7 @@ function page(settings) {
     ctx,
     document,
     sent,
-    fire: (type, ev = {}) => listeners.has(type) && listeners.get(type)(Object.assign({ button: 0, target: document.activeElement }, ev)),
+    fire: (type, ev = {}) => listeners.has(type) && listeners.get(type)(Object.assign({ isTrusted: true, button: 0, target: document.activeElement }, ev)),
     listening: () => listeners.size,
     deliver: (...args) => onMessage(...args),
   };
@@ -117,6 +120,24 @@ const ready = async (settings) => {
   await new Promise((r) => setTimeout(r, 0));
   return p;
 };
+
+test("selection needs a trusted gesture and clears when the page hides", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const area = new Field("textarea", { value: "sample" });
+  p.document.activeElement = area;
+  area.setSelectionRange(0, 6);
+  p.fire("select");
+  await settle();
+  assert.equal(p.sent.length, 0, "selection without a gesture was reported");
+  p.fire("mouseup", { isTrusted: false });
+  await settle();
+  assert.equal(p.sent.length, 0, "untrusted mouseup was accepted");
+  p.fire("mouseup");
+  await settle();
+  p.document.visibilityState = "hidden";
+  p.fire("visibilitychange");
+  assert.deepEqual(p.sent.map(m => m.type), ["selection", "clear"]);
+});
 
 test("a selection in a text field is reported in write mode, and written back", async () => {
   const p = await ready({ enabled: true, disabledSites: [] });
@@ -197,8 +218,8 @@ test("a desktop dismissal survives delayed selection events until a fresh select
   area.setSelectionRange(0, 0);
   p.fire("selectionchange");
   await settle();
-  area.setSelectionRange(0, 7);
-  p.fire("selectionchange");
+  area.setSelectionRange(1, 7);
+  p.fire("keydown", { key: "ArrowRight", shiftKey: true });
   await settle();
   assert.deepEqual(p.sent.map((m) => m.type), ["selection", "selection"]);
 });

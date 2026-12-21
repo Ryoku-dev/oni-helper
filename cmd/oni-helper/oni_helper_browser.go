@@ -243,7 +243,7 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 		return nil
 	}
 	win := h.focused()
-	if h.appDisabled(win.App) {
+	if win.Pid <= 0 || !h.hostOwns(peer, win.Pid) || h.appDisabled(win.App) {
 		return nil
 	}
 	b := &oniHelperBrowserSelection{
@@ -271,7 +271,7 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 	}
 	h.mu.Lock()
 	b.at = h.now()
-	if !h.current(epoch) || !h.settings.browserOn() {
+	if !h.current(epoch) || !h.settings.browserOn() || slices.Contains(h.settings.DisabledSites, site) {
 		h.mu.Unlock()
 		return nil
 	}

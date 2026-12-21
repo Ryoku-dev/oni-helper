@@ -27,6 +27,7 @@
   let disabledSites = [];
   let lastUp = null; // {x, y, t}: the last pointer-up, viewport CSS px
   let dragging = false;
+  let gesture = 0;
   let selectAll = false; // Ctrl/Cmd+A made the selection: no pill for it
   let timer = 0;
   let reported = false; // whether the desktop still owns this selection
@@ -176,20 +177,24 @@
 
   function report() {
     timer = 0;
-    if (!active || dragging) return;
+    if (!active || dragging || document.visibilityState === "hidden" || !document.hasFocus()) return;
+    const allowed = Date.now() - gesture < POINT_FRESH_MS;
+    gesture = 0;
+    if (!allowed && !reported) return;
     const now = readSelection();
     if (!now) {
       clearReported();
       sel = null;
       return;
     }
-    if (sel && sel.text === now.text && sel.field === now.field && sel.start === now.start &&
-        sel.range?.startContainer === now.range?.startContainer && sel.range?.startOffset === now.range?.startOffset) {
-      sel = now;
-      return;
+    if (sel && sel.text === now.text && sel.field === now.field && sel.start === now.start && sel.end === now.end &&
+        sel.range?.startContainer === now.range?.startContainer && sel.range?.startOffset === now.range?.startOffset &&
+        sel.range?.endContainer === now.range?.endContainer && sel.range?.endOffset === now.range?.endOffset) return;
+    if (!allowed || selectAll) {
+      sel = null;
+      return clearReported();
     }
     sel = now;
-    if (selectAll) return clearReported();
     reported = true;
     let field = "";
     if (core.writable(now.kind)) {
@@ -220,6 +225,7 @@
   }
 
   function onDown(e) {
+    if (!e.isTrusted) return;
     clearReported();
     if (e.button === 0) {
       dragging = true;
@@ -227,18 +233,36 @@
     }
   }
   function onUp(e) {
-    if (e.button !== 0) return;
+    if (!e.isTrusted || e.button !== 0) return;
     dragging = false;
-    lastUp = { x: e.clientX, y: e.clientY, t: Date.now() };
+    gesture = Date.now();
+    lastUp = { x: e.clientX, y: e.clientY, t: gesture };
     schedule();
   }
   function onKeyDown(e) {
-    // Ctrl/Cmd+A selects everything: no pill for that.
+    if (!e.isTrusted) return;
     if ((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A")) selectAll = true;
-    else if (e.shiftKey && !e.ctrlKey && !e.metaKey) selectAll = false;
+    else if (e.shiftKey && /^(Arrow(Left|Right|Up|Down)|Home|End|Page(Up|Down))$/.test(e.key)) {
+      selectAll = false;
+      gesture = Date.now();
+      lastUp = null;
+      schedule();
+    } else if (e.key === "Escape") {
+      clearReported();
+    }
   }
-  function onKey(e) {
-    if (e.shiftKey || e.key === "Escape") schedule();
+
+  function clearVisibleSelection() {
+    clearTimeout(timer);
+    gesture = 0;
+    lastUp = null;
+    dragging = false;
+    sel = null;
+    clearReported();
+  }
+
+  function onVisibility() {
+    if (document.visibilityState === "hidden") clearVisibleSelection();
   }
   const listeners = [
     ["mousedown", onDown],
@@ -246,23 +270,23 @@
     ["selectionchange", schedule],
     ["select", schedule],
     ["keydown", onKeyDown],
-    ["keyup", onKey],
+    ["visibilitychange", onVisibility],
   ];
 
   function attach() {
     if (active) return;
     active = true;
     for (const [t, f] of listeners) document.addEventListener(t, f, { capture: true, passive: true });
+    window.addEventListener("pagehide", clearVisibleSelection);
     restoreHighlights();
   }
 
   function detach() {
     if (!active) return;
     active = false;
-    clearTimeout(timer);
     for (const [t, f] of listeners) document.removeEventListener(t, f, { capture: true });
-    clearReported();
-    sel = null;
+    window.removeEventListener("pagehide", clearVisibleSelection);
+    clearVisibleSelection();
     writeSources.clear();
     lastEdit = null;
     paintClear(false);
@@ -569,6 +593,8 @@
         break;
       }
       case "dismiss":
+        clearTimeout(timer);
+        gesture = 0;
         reported = false;
         break;
     }

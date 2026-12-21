@@ -124,7 +124,8 @@ function syncHelper() {
 }
 let registered = null; // Firefox contentScripts handle, or true on Chromium
 let registering = Promise.resolve();
-const selectionFrame = new Map(); // tab id -> frame id holding the selection
+let pendingSelection;
+let selected;
 const allow = core.limiter(20, 1000);
 
 function postHost(msg) {
@@ -270,6 +271,7 @@ function applyHelperSettings(next) {
   api.storage.local.set({ ryokuHelper: helper });
   const changed = was.enabled !== helper.enabled || was.disabledSites.join(",") !== helper.disabledSites.join(",");
   if (!changed) return;
+  clearSelections(() => true);
   registering = registering.then(async () => {
     if (was.enabled !== helper.enabled) await syncImageMenu().catch(() => {});
     if (helper.enabled) {
@@ -277,7 +279,6 @@ function applyHelperSettings(next) {
       if (!was.enabled) injectOpenTabs();
     } else {
       await unregisterHelper();
-      selectionFrame.clear();
     }
   });
   // Scripts already in pages follow the new settings at once.
@@ -289,10 +290,36 @@ function fromHostHelper(m) {
   if (!helper.enabled || typeof m.tab !== "number") return;
   const msg = core.fromHost(m);
   if (!msg) return;
-  const frame = msg.type === "dismiss" ? undefined : (msg.frame ?? selectionFrame.get(m.tab));
+  const frame = msg.type === "dismiss" ? undefined : (msg.frame ?? (selected?.tab === m.tab ? selected.frame : undefined));
   if (msg.type === "collect") sendTab(m.tab, { type: "ryoku-helper", msg }, 0);
   else sendTab(m.tab, { type: "ryoku-helper", msg }, frame);
-  if (msg.type === "dismiss") selectionFrame.delete(m.tab);
+  if (msg.type === "dismiss") clearSelections(s => s.tab === m.tab);
+}
+
+function clearSelections(matches) {
+  if (pendingSelection && matches(pendingSelection)) pendingSelection = null;
+  if (!selected || !matches(selected)) return;
+  postHost({ type: "clear", tab: selected.tab, frame: selected.frame });
+  selected = null;
+}
+
+async function forwardSelection(msg, senderTab) {
+  const pending = { tab: msg.tab, frame: msg.frame, windowId: senderTab.windowId };
+  pendingSelection = pending;
+  try {
+    const tab = await call(api.tabs, "get", pending.tab);
+    if (!tab.active || tab.incognito || tab.windowId !== pending.windowId || tab.url !== senderTab.url) return;
+    const zoom = await call(api.tabs, "getZoom", pending.tab).catch(() => 1);
+    const win = await call(api.windows, "get", pending.windowId);
+    if (pendingSelection !== pending || !helper.enabled || !win.focused) return;
+    selected = pending;
+    msg.zoom = typeof zoom === "number" && isFinite(zoom) && zoom > 0 ? zoom : 1;
+    postHost(msg);
+  } catch {
+    // The tab or window can disappear between the event and the live lookup.
+  } finally {
+    if (pendingSelection === pending) pendingSelection = null;
+  }
 }
 
 function fromContentHelper(m, sender) {
@@ -304,22 +331,12 @@ function fromContentHelper(m, sender) {
   if (!msg) return;
   const tab = sender.tab.id;
   const frame = typeof sender.frameId === "number" ? sender.frameId : 0;
-  if (msg.type === "selection" && !allow(tab)) return;
   msg.tab = tab;
   msg.frame = frame;
-  if (msg.type === "selection") {
-    selectionFrame.set(tab, frame);
-    call(api.tabs, "getZoom", tab)
-      .catch(() => 1)
-      .then((zoom) => {
-        msg.zoom = typeof zoom === "number" && isFinite(zoom) && zoom > 0 ? zoom : 1;
-        if (helper.enabled && selectionFrame.get(tab) === frame) postHost(msg);
-      });
-    return;
-  }
-  if (msg.type === "clear" && selectionFrame.get(tab) !== frame) return;
-  if (msg.type === "clear") selectionFrame.delete(tab);
-  postHost(msg);
+  if (msg.type === "clear") clearSelections(s => s.tab === tab && s.frame === frame);
+  else if (msg.type === "selection") {
+    if (sender.tab.active && allow(tab)) forwardSelection(msg, sender.tab);
+  } else postHost(msg);
 }
 
 // The popup's "off on this site" goes to the desktop, which owns the list, so
@@ -329,7 +346,12 @@ function siteOffFromPopup(m) {
   if (host) postHost({ type: "site", origin: host, off: true });
 }
 
-if (api.tabs.onRemoved) api.tabs.onRemoved.addListener((tab) => selectionFrame.delete(tab));
+api.tabs.onRemoved?.addListener(tab => clearSelections(s => s.tab === tab));
+api.tabs.onUpdated?.addListener((tab, change) => {
+  if (change.url || change.status === "loading") clearSelections(s => s.tab === tab);
+});
+api.tabs.onActivated?.addListener(({ tabId, windowId }) => clearSelections(s => s.windowId === windowId && s.tab !== tabId));
+api.windows.onFocusChanged?.addListener(windowId => clearSelections(s => s.windowId !== windowId));
 
 // --- Native host ------------------------------------------------------------
 

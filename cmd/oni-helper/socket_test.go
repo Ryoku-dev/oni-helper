@@ -55,7 +55,8 @@ func TestNativeSelectionReachesUIAndRespectsDisable(t *testing.T) {
 	e := engine.New()
 	t.Cleanup(e.Close)
 	d := &daemon{engine: e, oniHelper: &oniHelper{
-		focused: func() oniHelperWindow { return oniHelperWindow{App: "chromium", Output: "winit"} },
+		focused:  func() oniHelperWindow { return oniHelperWindow{App: "chromium", Pid: 500, Output: "winit"} },
+		hostOwns: func(peer, window int) bool { return peer == os.Getpid() && window == 500 },
 		locate: func() (oniHelperAnchor, float64, bool) {
 			return oniHelperAnchor{Output: "winit", Kind: "pointer", X: 42, Y: 80}, 1, true
 		},

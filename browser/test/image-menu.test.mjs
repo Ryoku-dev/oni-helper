@@ -12,7 +12,8 @@ const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVQYV2P4DwQACfs
 // Drive the shipped background with Chromium callbacks and Firefox promises.
 async function extension(firefox = false, withMenus = true, permissions) {
   const posted = [], menus = [], requests = [], sent = [];
-  const tab = { id: 7, active: true, url, title: "Article" };
+  const tab = { id: 7, windowId: 1, active: true, url, title: "Article" };
+  const win = { id: 1, focused: true };
   const event = () => ({ addListener(fn) { this.emit = fn; } });
   const method = fn => firefox ? async (...args) => fn(...args) : (...args) => {
     const cb = args.pop();
@@ -27,7 +28,9 @@ async function extension(firefox = false, withMenus = true, permissions) {
     storage: { onChanged: event(), local: { get: method(() => storage), set(data) { Object.assign(storage, data); } } },
     theme: firefox ? { update: async data => themes.push(data), reset: async () => themes.push(null) } : undefined,
     contextMenus: { onClicked: event(), removeAll: method(() => menus.splice(0)), create: m => menus.push(m) },
+    windows: { get: method(() => win), onFocusChanged: event() },
     tabs: {
+      onActivated: event(), onRemoved: event(), onUpdated: event(), getZoom: method(() => 1),
       query: method(() => []), get: method(() => tab),
       sendMessage: method((id, msg, frame) => { sent.push({ id, msg, frame }); return context.pixels; }),
     },
@@ -74,7 +77,7 @@ async function extension(firefox = false, withMenus = true, permissions) {
     api.runtime.onMessage.emit({ type, ...extra }, { id: "oni", url: api.runtime.getURL("src/popup.html"), ...sender }, value => {result = value});
     return result;
   };
-  return { tab, api, context, popup, port, posted, storage, themes, settings, click, menus, requests, sent, images: () => posted.filter(m => m.type === "image") };
+  return { tab, win, api, context, popup, port, posted, storage, themes, settings, click, menus, requests, sent, images: () => posted.filter(m => m.type === "image") };
 }
 
 for (const family of ["chromium", "firefox"]) {
@@ -102,6 +105,33 @@ test("Firefox page images encode without accessing a wrapped buffer's constructo
   const ext = await extension(true);
   const result = await ext.context.RyokuHelperCore.imagePNG({ naturalWidth: 100, naturalHeight: 100 });
   assert.equal(result, png);
+});
+
+test("selection routing follows the active tab and focused window", async () => {
+  const { api, tab, win, posted } = await extension();
+  const select = async () => {
+    api.runtime.onMessage.emit({ type: "ryoku-helper", msg: { type: "selection", text: "sample", url } }, { id: "oni", tab, url });
+    await settle();
+  };
+  const selections = () => posted.filter(m => m.type === "selection");
+  tab.active = false;
+  await select();
+  assert.equal(selections().length, 0, "inactive tab selection was relayed");
+  tab.active = true;
+  win.focused = false;
+  await select();
+  assert.equal(selections().length, 0, "unfocused window selection was relayed");
+  win.focused = true;
+  await select();
+  assert.equal(selections().length, 1);
+  api.tabs.onActivated.emit({ tabId: tab.id + 1, windowId: win.id });
+  assert.equal(posted.at(-1).type, "clear");
+  await select();
+  api.windows.onFocusChanged.emit(-1);
+  assert.equal(posted.at(-1).type, "clear");
+  await select();
+  api.tabs.onRemoved.emit(tab.id);
+  assert.equal(posted.at(-1).type, "clear");
 });
 
 test("missing menu permission leaves the helper settings relay intact", async () => {

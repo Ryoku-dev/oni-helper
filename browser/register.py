@@ -291,6 +291,19 @@ def gecko_policy(browser):
     return path, data, settings
 
 
+def system_gecko(browser, action="status"):
+    binary = find_binary(browser)
+    if browser not in ("firefox", "zen") or not binary or Path(binary).resolve().is_relative_to(Path.home().resolve()):
+        return False, False
+    try:
+        result = subprocess.run(["ryoku", "browser", action, browser], capture_output=True, text=True,
+                                timeout=45 if action == "install" else 2, check=True)
+        data = json.loads(result.stdout)
+        return data.get("available") is True, data.get("installed") is True
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return False, False
+
+
 def gecko_entry():
     entry = {"installation_mode": "normal_installed", "install_url": XPI.as_uri()}
     # Released 1.3.0 installers only remove the exact entry they know.
@@ -378,7 +391,10 @@ def change_policy(browser, remove=False, owned_only=False):
 def install(browser, row, owned_only=False):
     if gecko(browser):
         register("install", browser, BINARY)
-        if row["automatic"] and gecko_status(browser) == (True, False):
+        if row["system"] and not row["installed"] and not owned_only and not os.environ.get("ONI_HELPER_NO_SYSTEM_SETUP"):
+            if not system_gecko(browser, "install")[1]:
+                raise SystemExit(f"Ryoku could not install the signed extension in {row['name']}. Allow installation or open the signed extension yourself.")
+        elif row["automatic"] and gecko_status(browser) == (True, False):
             change_policy(browser, owned_only=owned_only)
     elif row["automatic"] and external_status() == (True, False):
         install_external()
@@ -443,12 +459,15 @@ def status(browser):
     registered = (executable(BINARY) and executable(launcher) and matches(launcher, command(BINARY))
                   and matches(root / "ryoku_theme.json", host_data(browser)))
     automatic, external = external_status() if browser == "chromium" else (False, False)
-    signed = False
+    signed = system = False
     if gecko(browser):
         signed = known_xpi()
         if signed:
             path = XPI
         automatic, external = gecko_status(browser)
+        if signed and not automatic and gecko_policy(browser) is None:
+            system, external = system_gecko(browser)
+            automatic = system
     elif browser == "chromium":
         signed = known_crx() is not None
     required = VERSION if external and (gecko(browser) or (known_crx() or {}).get("external_version") == VERSION) else None
@@ -456,7 +475,7 @@ def status(browser):
     return {"id": browser, "name": info.name, "family": family, "page": info.page, "path": str(path),
             "available": bool(find_binary(browser)) or any(p.is_dir() for p in profiles),
             "registered": registered, "installed": installed or external,
-            "pending": external and not installed, "automatic": automatic, "signed": signed}
+            "pending": external and not installed, "automatic": automatic, "signed": signed, "system": system}
 
 
 def open_manager(browser):
@@ -515,9 +534,11 @@ def connect(browser, owned_only=False):
     row = status(browser)
     if row["pending"]:
         return (f"Restart {row['name']} to load Ryoku. " +
-                ("Allow selections in the Ryoku menu." if gecko(browser) else "Confirm the extension when prompted."))
+                (f"Then open the Ryoku menu in {row['name']} and turn on Help with selections."
+                 if gecko(browser) else "Confirm the extension when prompted."))
     if row["installed"]:
-        return f"Reload Ryoku or restart {row['name']} to connect."
+        return (f"Open the Ryoku menu in {row['name']} and check Help with selections."
+                if gecko(browser) else f"Reload Ryoku or restart {row['name']} to connect.")
     if gecko(browser):
         if row["signed"]:
             return f"Open the signed Ryoku extension in {row['name']} to approve it."

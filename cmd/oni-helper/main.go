@@ -146,6 +146,11 @@ func integrate(args ...string) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, self, args...)
 	cmd.Stderr = os.Stderr
+	if args[0] == "browser" {
+		// The settings switch has a short deadline. A system install may
+		// need an administrator; leave it to the installer or Connect button.
+		cmd.Env = append(os.Environ(), "ONI_HELPER_NO_SYSTEM_SETUP=1")
+	}
 	if err := cmd.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "Oni Helper could not set up %s. Check Ryoni settings.\n", args[0])
 	}

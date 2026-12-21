@@ -160,6 +160,32 @@ class HubTest(unittest.TestCase):
         xdg.write_text(f"#!/bin/sh\necho {browser}.desktop\n")
         xdg.chmod(0o755)
 
+    def test_default_system_gecko_asks_ryoku_for_the_signed_policy(self):
+        self.signed_packages()
+        ryoku = self.bin / "ryoku"
+        ryoku.write_text('''#!/bin/sh
+case "$*" in
+  "browser status firefox"|"browser status zen")
+    if [ -f "$HOME/$3-installed" ]; then echo '{"available":true,"installed":true}';
+    else echo '{"available":true,"installed":false}'; fi ;;
+  "browser install firefox"|"browser install zen")
+    printf '%s\\n' "$*" >> "$HOME/requests"
+    : > "$HOME/$3-installed"
+    echo '{"available":true,"installed":true}' ;;
+  *) exit 4 ;;
+esac
+''')
+        ryoku.chmod(0o755)
+        for browser in ("firefox", "zen"):
+            with self.subTest(browser=browser):
+                self.default(browser)
+                (self.bin / browser).symlink_to("/usr/bin/false")
+                self.assertTrue(self.hub("list")[browser]["automatic"])
+                row = self.hub("setup")[browser]
+                self.assertTrue(row["pending"] and row["registered"])
+                self.hub("setup")
+        self.assertEqual((self.home / "requests").read_text().splitlines(), ["browser install firefox", "browser install zen"])
+
     def test_default_zen_signed_policy_is_reversible_and_never_launches_a_browser(self):
         self.signed_packages()
         policy = self.desktop("zen")

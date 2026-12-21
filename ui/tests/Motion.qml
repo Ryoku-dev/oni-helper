@@ -9,8 +9,9 @@ ShellRoot {
     id: test
     OniHelper { id: oni }
 
-    function frame(seq, surface, state, selection) {
+    function frame(seq, surface, state, selection, status) {
         oni.take({ on: true, seq, surface, keyboard: true, selection: selection || {},
+            status: status || { ready: true },
             anchor: { kind: "pointer", x: 310, y: 200 },
             copied: surface === "composer" ? "private sample" : "",
             pages: state ? [{ turn: 0, action: "ask", prompt: "Hello", state, text: "A reply" }] : [] });
@@ -172,6 +173,12 @@ ShellRoot {
                 break;
             case 12:
                 if (oni.up) return;
+                test.frame(7, "composer", "", {}, { ready: false, why: "Sign in to use Ember" });
+                break;
+            case 13:
+                if (!win || win.view !== "composer") return;
+                test.check(win.setupLine === "Sign in to use Ember",
+                    "the composer hid the reason Oni cannot answer: " + win.setupLine);
                 console.log("Oni motion passed", Lithic.design);
                 Qt.quit();
                 break;

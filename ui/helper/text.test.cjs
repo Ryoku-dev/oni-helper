@@ -70,6 +70,21 @@ test('answer link formats full hosts without nesting anchors', () => {
     assert.match(b.html, /one=1&amp;two=2/);
 });
 
+test('the answer strips bidi controls from prose and links without stripping letters', () => {
+    const [b] = Answer.blocks('مرحبًا\u061c\u200e\u200f [Guide\u2066](https://docs.example.net/guide\u2069) or https://example.org/docs\u202c.', ink);
+    assert.doesNotMatch(b.html, /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/, 'bidi controls remained in the rendered answer');
+    assert.match(b.html, /^مرحبًا /);
+    assert.match(b.html, /href="https:\/\/docs\.example\.net\/guide">Guide \(docs\.example\.net\)<\/a>/);
+    assert.match(b.html, /href="https:\/\/example\.org\/docs">https:\/\/example\.org\/docs<\/a>\.$/);
+});
+
+test('emphasis in and around a link leaves the host unformatted', () => {
+    const html = Answer.inline('__Read [*Guide*](https://docs.example.net/guide) today__ and ~~done~~', ink);
+    assert.equal(html,
+        '__Read <a style="color:#0a0;text-decoration:none" href="https://docs.example.net/guide"><i>Guide</i> (docs.example.net)</a> today__ and <s>done</s>',
+        'the generated host was not isolated from model emphasis');
+});
+
 test('a dictionary answer reads as translation, phonetic and senses', () => {
     const e = Dictionary.parse("efímero · pasajero\n/ɪˈfɛm(ə)rəl/\nadjective: Que dura poco.\n> Ephemeral state.\nnoun: Algo breve.\n> An ephemeral.");
     assert.equal(e.translation, "efímero · pasajero");

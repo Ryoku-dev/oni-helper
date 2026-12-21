@@ -1,13 +1,14 @@
 // Recolor is opt-in. Keep the rest of the desktop palette in extension storage.
 // Runs at document_start so opted-in pages can be colored before they paint.
 const api = globalThis.browser || globalThis.chrome;
-const STYLE_ID = "ryoku-recolor";
-
 let current = null; // last palette colors {role: "#rrggbb"}
 let recolorOn = false;
 let style;
 
 function apply() {
+  const legacy = document.getElementById("ryoku-recolor");
+  if (legacy?.localName === "style") legacy.remove();
+
   const { surface, on_surface, primary } = current || {};
   if (!recolorOn || ![surface, on_surface, primary].every(value => typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value))) {
     style?.remove();
@@ -18,11 +19,14 @@ function apply() {
   if (!root) return;
   if (!style) {
     style = document.createElement("style");
-    style.id = STYLE_ID;
+    style.id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
     root.appendChild(style);
   }
-  style.textContent = `html,body{background-color:${surface}!important;color:${on_surface}!important;}` +
-    `a,a:link,a:visited{color:${primary}!important;}`;
+  const sheet = style.sheet;
+  if (!sheet) return;
+  while (sheet.cssRules.length) sheet.deleteRule(0);
+  sheet.insertRule(`html,body{background-color:${surface}!important;color:${on_surface}!important;}`, 0);
+  sheet.insertRule(`a,a:link,a:visited{color:${primary}!important;}`, 1);
 }
 
 function init() {

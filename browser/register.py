@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from collections import namedtuple
 from pathlib import Path
@@ -306,12 +307,22 @@ System = namedtuple("System", "managed state current")
 # status read afterwards. Both bounds stay under the callers that wait on this
 # script: Ryoni gives a browser verb 100 s and the installer 120 s, the Hub 120 s.
 SYSTEM_BOUND = 90
+# One budget for every browser in a single uninstall, so two prompts cannot run
+# past the caller and be killed with a password dialog still open.
+CLEANUP_BOUND = 100
 SYSTEM_READ = 5
 
 
-def system_status(browser):
+def bound(until, seconds):
+    """How long to wait, cut short by the deadline this run shares."""
+    return seconds if until is None else max(0, min(seconds, until - time.monotonic()))
+
+
+def system_status(browser, until=None):
     """Ask Ryoku what a system browser holds. A read that did not answer is
     unknown, so no caller may tell the person the browser is clear of it."""
+    if (wait := bound(until, SYSTEM_READ)) <= 0:
+        return System(False, UNKNOWN, False)
     # With no Ryoku command here there is no root half either, so nothing of ours
     # can be waiting in a system browser. A read that fails with the tool present
     # stays unknown.
@@ -319,7 +330,7 @@ def system_status(browser):
         return System(False, ABSENT, False)
     try:
         result = subprocess.run(["ryoku", "browser", "status", browser], capture_output=True, text=True,
-                                timeout=SYSTEM_READ, check=True)
+                                timeout=wait, check=True)
         data = json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
         return System(False, UNKNOWN, False)
@@ -330,18 +341,18 @@ def system_status(browser):
     return System(True, INSTALLED if held else ABSENT, data.get("installed") is True)
 
 
-def system_gecko(browser, action="status"):
+def system_gecko(browser, action="status", until=None):
     binary = find_binary(browser)
     if browser not in ("firefox", "zen") or not binary or Path(binary).resolve().is_relative_to(Path.home().resolve()):
         return System(False, ABSENT, False)
-    if action != "status":
+    if action != "status" and (wait := bound(until, SYSTEM_BOUND)) > 0:
         try:
             subprocess.run(["ryoku", "browser", action, browser], capture_output=True, text=True,
-                           timeout=SYSTEM_BOUND, check=True)
+                           timeout=wait, check=True)
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
     # Ryoku answers with the state it wrote; only the read is the truth here.
-    return system_status(browser)
+    return system_status(browser, until)
 
 
 def gecko_entry():
@@ -466,15 +477,17 @@ def leftover_note(browser, may, action):
 
 def cleanup():
     # A source checkout may have a separate registration for its own binary.
-    left = []
+    # Every browser shares one deadline, so the caller that waits on this always
+    # outlives it and reads the state instead of killing a password prompt.
+    left, until = [], time.monotonic() + CLEANUP_BOUND
     for browser in BROWSERS:
         if gecko(browser):
             change_policy(browser, remove=True)
             # Ask root whenever the read is not clear of us, unknown included: a
             # silence must not read as "nothing was left behind".
-            if system_status(browser).state == ABSENT:
+            if system_status(browser, until).state == ABSENT:
                 continue
-            after = system_gecko(browser, "remove").state
+            after = system_gecko(browser, "remove", until).state
             if after != ABSENT:
                 left.append((browser, after == UNKNOWN))
         root = native_dir(browser)

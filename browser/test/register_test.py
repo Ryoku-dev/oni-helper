@@ -718,5 +718,46 @@ class SystemGeckoBound(unittest.TestCase):
         self.assertEqual(register.system_gecko("firefox"), register.System(True, register.INSTALLED, False))
 
 
+class CleanupBudget(unittest.TestCase):
+    """Firefox and Zen share one time budget in a single uninstall. Two prompts
+    of 90 s each run past every caller that waits on the uninstaller, which then
+    kills the shell with a password dialog still open."""
+
+    SCRIPT = """
+import json, subprocess, sys, time, types
+sys.path.insert(0, sys.argv[1])
+import register
+register.CLEANUP_BOUND = 2
+register.SYSTEM_BOUND = 1.5
+register.find_binary = lambda browser: {"firefox": "/usr/lib/firefox/firefox",
+                                        "zen": "/usr/lib/zen/zen"}.get(browser)
+calls = []
+def run(command, **kwargs):
+    verb = command[2]
+    calls.append([verb, kwargs["timeout"]])
+    if verb in ("install", "remove"):
+        time.sleep(kwargs["timeout"])
+    return subprocess.CompletedProcess(command, 0,
+        '{"available":true,"installed":true,"held":true}', "")
+register.subprocess.run = run
+started = time.monotonic()
+register.cleanup()
+print(json.dumps({"took": time.monotonic() - started, "calls": calls}))
+"""
+
+    def test_two_prompts_share_the_runs_deadline(self):
+        home = self.enterContext(tempfile.TemporaryDirectory(prefix="oni budget "))
+        env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=str(Path(home) / "config"))
+        result = subprocess.run([sys.executable, "-B", "-c", self.SCRIPT, str(SCRIPT.parent)],
+                                env=env, capture_output=True, text=True, check=False, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        answer = json.loads(result.stdout)
+        removals = [wait for verb, wait in answer["calls"] if verb == "remove"]
+        self.assertEqual(len(removals), 2, "the uninstall never asked root for both browsers")
+        self.assertLessEqual(answer["took"], 2 + 0.6,
+                             f"the two prompts took {answer['took']:.1f} s over one bound of 2 s")
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,11 @@
 var selection = "your selected text \u00b7 site name";
 var approval = "Sends: " + selection;
 
+// A pill action (Translate, Explain, the numbered rows) sends the selection and
+// the site name on the click, so pressing Send is not the only gate. The add-on
+// and Ryoni repeat this line word for word.
+var carries = "Nothing leaves this computer until you press Send or pick an action.";
+
 function sends(state) {
     var context = state.context || [];
     var on = function (key) {
@@ -38,4 +43,4 @@ function sends(state) {
 var keeps = "Answers stay in memory for two hours after their last use. Text you keep is saved on this computer until you remove it.";
 
 if (typeof module !== "undefined")
-    module.exports = { sends: sends, keeps: keeps, approval: approval };
+    module.exports = { sends: sends, keeps: keeps, approval: approval, carries: carries };

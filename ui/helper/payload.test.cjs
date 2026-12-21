@@ -34,6 +34,12 @@ test("closing the pill says it hides, not that it disconnects", () => {
     assert.ok(!/Uninstall|Disconnect/.test(menu), "hiding must not read as removing the connection");
 });
 
+test("a Send is not the only thing that lets text out", () => {
+    assert.equal(Payload.carries, core.CARRIES);
+    assert.match(Payload.carries, /press Send or pick an action/);
+    assert.match(read('browser/src/popup.js'), /core\.CARRIES/, "the add-on must not promise a Send-only gate");
+});
+
 test("every approval surface repeats the same words", () => {
     assert.equal(core.SELECTION_SENDS, Payload.approval);
     assert.match(read('browser/src/popup.js'), /core\.SELECTION_SENDS/);

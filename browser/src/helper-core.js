@@ -405,10 +405,14 @@
   // words in the browser menu and in the add-on's own listing. The composer
   // builds its live line from the same text (ui/helper/payload.js).
   const SELECTION_SENDS = "Sends: your selected text \u00b7 site name";
+  // A pill action sends on the click, so Send is not the only thing that lets
+  // text out of this computer. Every copy of this line says so (payload.js).
+  const CARRIES = "Nothing leaves this computer until you press Send or pick an action.";
 
   const api = {
     call,
     SELECTION_SENDS,
+    CARRIES,
     MAX_IMAGE,
     imagePNG,
     MAX_SELECTION,

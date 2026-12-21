@@ -129,6 +129,11 @@ ShellRoot {
                 const attachedPage = win.contextChips.find(chip => chip.key === "page");
                 test.check(attachedPage.on && attachedPage.text === "Page: notes.example", "Page did not name its host");
                 test.check(attachedPage.tip === "Draft notes\nhttps://notes.example/draft", "Page did not preview its title and address");
+                test.check(win.sendsLine === "Sends: your question \u00b7 your selected text \u00b7 site name \u00b7 page title and address",
+                    "the composer did not state what it sends: " + win.sendsLine);
+                win.toggleContext("page");
+                test.check(win.sendsLine === "Sends: your question \u00b7 your selected text \u00b7 site name",
+                    "the sends line ignored the Page chip: " + win.sendsLine);
                 break;
             case 7:
                 if (win.stageT !== 1) return;

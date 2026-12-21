@@ -713,6 +713,8 @@ PanelWindow {
         next[key] = !next[key];
         win.context = next;
     }
+    // What one Send carries, in the composer's own words.
+    readonly property string sendsLine: String(stageLoader.item && stageLoader.item.sendsLine || "")
     readonly property var contextChips: {
         const out = [];
         if (win.sel.source === "browser" && win.sel.url) {
@@ -1023,6 +1025,7 @@ PanelWindow {
             lifted: false
             quote: win.selText
             quoteSource: win.sel.source === "primary" ? win.selSource : ""
+            browserQuote: win.sel.source === "browser"
             context: win.contextChips
             harness: String(win.helper.frame.harness || "")
             setup: win.helper.status.ready === false ? String(win.helper.status.why || win.modelName) : ""

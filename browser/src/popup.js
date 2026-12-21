@@ -49,7 +49,7 @@ function render() {
   let hint;
   if (!connected) hint = "Connect this browser in Ryoni settings, then reconnect here.";
   else if (!desktop) hint = "Turn on Oni Helper and browser access in Ryoni settings.";
-  else if (!enabled) hint = "Allow selected text, images and page addresses to reach Oni Helper on this computer.";
+  else if (!enabled) hint = "Turning this on lets Oni read your selection here. A question sends: your selected text \u00b7 site name. Nothing leaves until you press Send.";
   else if (excluded) hint = excluded === host ? "This site is excluded from Oni in all connected browsers."
     : `This site is covered by the exclusion for ${excluded}. Include again removes that exclusion.`;
   else if (!host) hint = "Selections work on regular web pages. You can still open Oni here.";

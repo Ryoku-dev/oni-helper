@@ -14,11 +14,13 @@ Bubble {
     property bool ring: false
     signal pick(string scope)
     readonly property var rows: {
-        const out = [{ key: "here", glyph: "visibility_off", text: I18n.tr("Hide for now"), note: I18n.tr("Shows again on your next selection") }];
+        const out = [{ key: "here", glyph: "visibility_off", text: I18n.tr("Hide this time"), note: I18n.tr("Shows again on your next selection") }];
         if (root.site !== "")
-            out.push({ key: "site", glyph: "public_off", text: I18n.tr("Off on %1").arg(root.site), note: I18n.tr("This site only") });
+            out.push({ key: "site", glyph: "public_off", text: I18n.tr("Off on %1").arg(root.site),
+                note: I18n.tr("Oni reads nothing on this site until you turn it back on") });
         if (root.app !== "")
-            out.push({ key: "app", glyph: "web_asset_off", text: I18n.tr("Off in %1").arg(root.app), note: I18n.tr("Every page and window of this app") });
+            out.push({ key: "app", glyph: "web_asset_off", text: I18n.tr("Off in %1").arg(root.app),
+                note: I18n.tr("Oni reads nothing in this app until you turn it back on") });
         out.push({ key: "everywhere", glyph: "block", text: I18n.tr("Off everywhere"), note: I18n.tr("Turn back on in Ryoni settings") });
         return out;
     }

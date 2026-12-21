@@ -4,6 +4,7 @@ import QtQuick
 import Lithic
 import Ryoku.Ui.Singletons
 import "look"
+import "payload.js" as Payload
 
 // The prompt owns focus immediately. Tab walks the visible attachments,
 // model settings and send button. The selection can be inspected in place.
@@ -14,6 +15,8 @@ Bubble {
     property string harness: ""
     property string quote: ""
     property string quoteSource: ""
+    // a browser selection also carries its site name, so the sends line says so
+    property bool browserQuote: false
     // [{ key, glyph, text, on }]
     property var context: []
     property string modelName: ""
@@ -32,6 +35,9 @@ Bubble {
     height: col.implicitHeight
 
     readonly property bool onboarding: root.setup !== ""
+    readonly property string sendsLine: Payload.sends({
+        quote: root.quote, browser: root.browserQuote, context: root.context
+    })
     readonly property string modelLabel: (root.harness === "pi" ? "Pi · " : root.harness === "omp" ? "OMP · " : "") + root.modelName
     readonly property var order: {
         if (root.onboarding) return ["@chip", "@close"];
@@ -270,6 +276,7 @@ Bubble {
                 glyph: "arrow_upward"
                 glyphSize: 21
                 label: I18n.tr("Send")
+                Accessible.description: sendsLine
                 tier: root.hasText ? "accent" : "tonal"
                 enabled: root.hasText
                 lit: root.ring && root.cursor === "@send"
@@ -314,6 +321,15 @@ Bubble {
                     onClicked: root.settings()
                 }
             }
+        }
+        Text2 {
+            visible: !root.onboarding
+            x: Math.round(14 * root.s)
+            width: parent.width - 2 * x
+            text: root.sendsLine
+            px: 11
+            color: Lithic.fg2
+            elide: Text.ElideRight
         }
     }
 }

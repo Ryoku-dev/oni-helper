@@ -18,6 +18,7 @@ Shape {
     property bool chosen: false
     property bool focusShown: false
     property real px: 13
+    property real maxTextWidth: Infinity
     readonly property bool hovered: area.containsMouse || root.lit
     readonly property bool pressed: area.pressed
     readonly property real inset: Math.round((root.text.length > 0 ? 12 : 8) * root.s)
@@ -62,6 +63,8 @@ Shape {
         Text2 {
             anchors.verticalCenter: parent.verticalCenter
             visible: root.text.length > 0
+            width: Math.min(implicitWidth, root.maxTextWidth)
+            elide: Text.ElideRight
             text: root.text; px: root.px; w: Font.Medium; color: root.ink
         }
         KeyCap {

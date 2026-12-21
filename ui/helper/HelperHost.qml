@@ -530,12 +530,8 @@ PanelWindow {
     }
     function daemonClosed() {
         if (win.closing) return;
-        // Losing a browser selection must not discard a local draft.
-        if (win.view === "composer" && stageLoader.item && stageLoader.item.hasText && win.origin === "pill" && win.helper.surface === "pill") {
-            win.hidePill();
-            win.closeMenu();
-            return;
-        }
+        // Keep the draft, not the composer tied to a selection that went away.
+        if (win.origin === "pill" && win.sel.source === "browser") win.rememberDraft();
         win.closeLocal();
     }
     Connections {
@@ -719,8 +715,13 @@ PanelWindow {
     }
     readonly property var contextChips: {
         const out = [];
-        if (win.sel.source === "browser" && win.sel.url)
-            out.push({ key: "page", glyph: "language", text: I18n.tr("Page"), on: !!win.context.page });
+        if (win.sel.source === "browser" && win.sel.url) {
+            const on = !!win.context.page;
+            const host = String(win.sel.host || "");
+            out.push({ key: "page", glyph: "language", on,
+                text: on ? I18n.tr("Page: %1").arg(host) : I18n.tr("Page"),
+                tip: [win.sel.title, win.sel.url].filter(Boolean).join("\n") });
+        }
         if (win.hasSel) return out;
         if (win.sel.hasImage) {
             out.push({ key: "image", glyph: "image", text: I18n.tr("Image"), on: win.context.image });

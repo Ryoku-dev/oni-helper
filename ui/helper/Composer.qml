@@ -220,7 +220,12 @@ Bubble {
                 Repeater {
                     model: root.context
                     delegate: Chip {
+                        id: attachment
                         required property var modelData
+                        readonly property string details: modelData.tip || ""
+                        z: details !== "" ? 1 : 0
+                        maxTextWidth: details !== "" ? Math.round(150 * root.s) : Infinity
+                        Accessible.description: details
                         h: 32
                         px: 12
                         glyph: modelData.on ? "check" : modelData.glyph
@@ -229,6 +234,19 @@ Bubble {
                         lit: root.ring && root.cursor === modelData.key
                         focusShown: lit
                         onClicked: root.toggleContext(modelData.key)
+                        onHoveredChanged: {
+                            pageTip.visible = false;
+                            if (hovered && details) tipDelay.restart();
+                            else tipDelay.stop();
+                        }
+                        Timer { id: tipDelay; interval: Look.tipDelay; onTriggered: pageTip.visible = true }
+                        Tip {
+                            id: pageTip
+                            visible: false
+                            y: -height - Math.round(6 * root.s)
+                            text: attachment.details
+                            maxTextWidth: Math.round(300 * root.s)
+                        }
                     }
                 }
                 Chip {

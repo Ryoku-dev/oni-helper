@@ -9,8 +9,8 @@ ShellRoot {
     id: test
     OniHelper { id: oni }
 
-    function frame(seq, surface, state) {
-        oni.take({ on: true, seq, surface, keyboard: true,
+    function frame(seq, surface, state, selection) {
+        oni.take({ on: true, seq, surface, keyboard: true, selection: selection || {},
             anchor: { kind: "pointer", x: 310, y: 200 },
             copied: surface === "composer" ? "private sample" : "",
             pages: state ? [{ turn: 0, action: "ask", prompt: "Hello", state, text: "A reply" }] : [] });
@@ -120,8 +120,15 @@ ShellRoot {
             case 6:
                 if (win.stageOpacity === 1) return;
                 opacity = win.stageOpacity;
-                test.frame(3, "composer");
+                test.frame(3, "composer", "", { source: "browser", text: "Quoted line", host: "notes.example",
+                    title: "Draft notes", url: "https://notes.example/draft" });
                 test.check(win.view === "composer" && win.stageOpacity === opacity, "reopen jumped");
+                const page = win.contextChips.find(chip => chip.key === "page");
+                test.check(page && !page.on && page.text === "Page", "Page must start off");
+                win.toggleContext("page");
+                const attachedPage = win.contextChips.find(chip => chip.key === "page");
+                test.check(attachedPage.on && attachedPage.text === "Page: notes.example", "Page did not name its host");
+                test.check(attachedPage.tip === "Draft notes\nhttps://notes.example/draft", "Page did not preview its title and address");
                 break;
             case 7:
                 if (win.stageT !== 1) return;
@@ -148,10 +155,11 @@ ShellRoot {
                 break;
             case 10:
                 if (oni.up) return;
-                test.frame(6, "pill");
+                test.frame(6, "pill", "", { source: "primary", text: "Old selection", app: "Writer" });
                 break;
             case 11:
                 if (!win || !win.pillUp) return;
+                test.check(win.selSource === "Last selection", "PRIMARY quote claimed to come from the focused app");
                 win.openMenu("more", "pill");
                 win.openSub("translate");
                 win.backdropPress(1, 1);

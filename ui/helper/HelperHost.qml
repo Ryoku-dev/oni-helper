@@ -709,8 +709,12 @@ PanelWindow {
             return out;
         }
         out.push({ key: "screen", glyph: "desktop_windows", text: I18n.tr("Screen"), on: win.context.screen });
-        if (win.helper && win.helper.frame.copied)
-            out.push({ key: "copied", glyph: "content_paste", text: I18n.tr("Clipboard"), on: win.context.copied });
+        if (win.helper && win.helper.frame.copied) {
+            const chars = Array.from(String(win.helper.frame.copied).replace(/\s+/g, " ").trim());
+            const preview = chars.slice(0, 16).join("") + (chars.length > 16 ? "…" : "");
+            const label = win.context.copied ? I18n.tr("Clipboard: %1").arg(preview) : I18n.tr("Clipboard");
+            out.push({ key: "copied", glyph: "content_paste", text: label, on: win.context.copied });
+        }
         return out;
     }
 

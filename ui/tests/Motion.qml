@@ -49,6 +49,10 @@ ShellRoot {
                 test.checkFocus(win);
                 const clipboard = win.contextChips.find(chip => chip.key === "copied");
                 test.check(clipboard && !clipboard.on && !clipboard.text.includes("private sample"), "private clipboard preview");
+                win.toggleContext("copied");
+                const attached = win.contextChips.find(chip => chip.key === "copied");
+                test.check(attached.on && attached.text.includes("private sample"), "attached clipboard preview missing");
+                win.toggleContext("copied");
                 win.openWindow(win.stageTo, "Hello");
                 test.frame(1, "window", "writing");
                 break;

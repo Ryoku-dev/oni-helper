@@ -33,7 +33,7 @@ var (
 const (
 	oniHelperTextMax   = 64 << 10  // selection and typed text
 	oniHelperAnswerMax = 256 << 10 // one page's answer
-	oniHelperCopiedMax = 4 << 10   // the Copied chip's preview
+	oniHelperCopiedMax = 128       // the Clipboard chip's preview
 	oniHelperPagesMax  = 16
 )
 

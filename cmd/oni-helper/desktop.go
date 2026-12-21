@@ -39,7 +39,16 @@ func oniReadSelection(primary bool) (string, error) {
 	args := []string{"--no-newline", "--type", "text/plain"}
 	if primary {
 		args = append(args, "--primary")
+	} else {
+		types, err := oniPaste(ctx, "--list-types")
+		if err != nil || strings.Contains(strings.ToLower(types), "x-kde-passwordmanagerhint") {
+			return "", errors.New("Clipboard text is unavailable")
+		}
 	}
+	return oniPaste(ctx, args...)
+}
+
+func oniPaste(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "wl-paste", args...)
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {

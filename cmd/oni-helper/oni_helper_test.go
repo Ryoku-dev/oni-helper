@@ -274,6 +274,31 @@ func TestOniHelperOpenReadsSelectionInOrder(t *testing.T) {
 	}
 }
 
+func TestClipboardOfferWithPasswordHintIsNotRead(t *testing.T) {
+	for _, hint := range []bool{true, false} {
+		t.Run(map[bool]string{true: "marked offer", false: "ordinary text"}[hint], func(t *testing.T) {
+			_, h := newOniHelperTest(t, true)
+			bin := t.TempDir()
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			mime := "text/plain"
+			if hint {
+				mime += `\nx-kde-passwordManagerHint`
+			}
+			script := "#!/bin/sh\nif [ \"$1\" = --list-types ]; then printf '" + mime + "\\n'; else printf 'sample clipboard text'; fi\n"
+			if err := os.WriteFile(filepath.Join(bin, "wl-paste"), []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			h.readText = oniReadSelection
+			if err := h.present(h.epoch, oniHelperSelection{}, nil, oniHelperAnchor{}, true); err != nil {
+				t.Fatal(err)
+			}
+			if hint && h.copied != "" || !hint && h.copied != "sample clipboard text" {
+				t.Fatal("clipboard hint did not control whether the composer offered clipboard text")
+			}
+		})
+	}
+}
+
 func TestOniHelperDisabledAppRefuses(t *testing.T) {
 	newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)

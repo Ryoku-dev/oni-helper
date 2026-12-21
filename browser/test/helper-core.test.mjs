@@ -68,7 +68,9 @@ test("content messages are rebuilt and capped", () => {
 });
 
 test("desktop messages are rebuilt", () => {
-  assert.deepEqual(core.fromHost({ type: "replace", text: "b", expect: "a", req: 3, tab: 1 }), { type: "replace", text: "b", expect: "a", req: 3 });
+  assert.deepEqual(core.fromHost({ type: "replace", text: "b", expect: "a", req: 3, tab: 1, frame: 2, field: "original" }),
+    { type: "replace", text: "b", expect: "a", req: 3, frame: 2, field: "original" });
+  assert.equal(core.fromHost({ type: "insert", text: "b", frame: 2 }), null);
   assert.deepEqual(core.fromHost({ type: "highlight", clear: 1 }), { type: "highlight", clear: true, req: "" });
   assert.equal(core.fromHost({ type: "collect", what: "cookies" }), null);
   assert.equal(core.fromHost({ type: "script" }), null);

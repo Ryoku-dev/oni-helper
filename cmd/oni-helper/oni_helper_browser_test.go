@@ -221,7 +221,7 @@ func TestOniHelperBrowserProbeAnchor(t *testing.T) {
 		return 1
 	}
 	// The compositor cannot say where the pointer is: QML probes.
-	sel := `{"host":"chromium-90","msg":{"type":"selection","tab":1,"text":"word","rect":{"x":10,"y":10,"w":40,"h":16},"point":{"x":50,"y":26},"dpr":2,"zoom":1,"mode":"write","editable":true,"url":"https://mail.example.com/x"}}`
+	sel := `{"host":"chromium-90","msg":{"type":"selection","tab":1,"field":"test-field","text":"word","rect":{"x":10,"y":10,"w":40,"h":16},"point":{"x":50,"y":26},"dpr":2,"zoom":1,"mode":"write","editable":true,"url":"https://mail.example.com/x"}}`
 	if _, err := oniHelperBrowser(t, d, 90, sel); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestOniHelperBrowserReplaceAndUndo(t *testing.T) {
 	d, h := newOniHelperTest(t, true)
 	h.focused = func() oniHelperWindow { return oniHelperWindow{App: "firefox", Pid: 500, Output: "DP-1"} }
 	next := oniHelperOutbound(t, h)
-	if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"selection","tab":5,"text":"teh cat","point":null,"mode":"write","editable":true,"url":"https://example.org/"}}`); err != nil {
+	if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"selection","tab":5,"field":"test-field-a","point":null,"text":"teh cat","mode":"write","editable":true,"url":"https://example.org/"}}`); err != nil {
 		t.Fatal(err)
 	}
 	// Super+Shift+O on the browser reaches the tab's selection.
@@ -258,6 +258,12 @@ func TestOniHelperBrowserReplaceAndUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 	oniHelperWaitFrame(t, h, "answer", func(f oniHelperFrame) bool { return len(f.Pages) == 1 && f.Pages[0].State == "done" })
+	if _, err := oniHelperBrowser(t, d, 88, `{"host":"chromium-88","msg":{"type":"selection","tab":9,"field":"test-field-b","text":"notes","mode":"write","editable":true,"url":"https://example.net/"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"clear","tab":5}}`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := oniHelperCall(t, d, "replace", `{}`); err != nil {
 		t.Fatal(err)
 	}
@@ -265,6 +271,9 @@ func TestOniHelperBrowserReplaceAndUndo(t *testing.T) {
 	msg := event["msg"].(map[string]any)
 	if event["host"] != "firefox-77" || event["tab"].(float64) != 5 || msg["type"] != "replace" || msg["text"] != "Hello there" || msg["expect"] != "teh cat" {
 		t.Fatalf("replace event: %v", event)
+	}
+	if msg["field"] != "test-field-a" {
+		t.Fatal("replace did not carry the thread's field identity")
 	}
 	req := msg["req"].(float64)
 	if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"done","tab":5,"req":`+jsonNumber(req)+`,"op":"replace","ok":true}}`); err != nil {
@@ -286,7 +295,7 @@ func TestOniHelperBrowserReplaceAndUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 	msg = next()["msg"].(map[string]any)
-	if msg["type"] != "insert" || msg["text"] != "more" {
+	if msg["type"] != "insert" || msg["text"] != "more" || msg["field"] != "test-field-a" {
 		t.Fatalf("insert event: %v", msg)
 	}
 	if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"done","tab":5,"req":`+jsonNumber(msg["req"].(float64))+`,"op":"insert","ok":false,"reason":"changed"}}`); err != nil {

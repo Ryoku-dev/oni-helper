@@ -289,7 +289,7 @@ function fromHostHelper(m) {
   if (!helper.enabled || typeof m.tab !== "number") return;
   const msg = core.fromHost(m);
   if (!msg) return;
-  const frame = msg.type === "dismiss" ? undefined : selectionFrame.get(m.tab);
+  const frame = msg.type === "dismiss" ? undefined : (msg.frame ?? selectionFrame.get(m.tab));
   if (msg.type === "collect") sendTab(m.tab, { type: "ryoku-helper", msg }, 0);
   else sendTab(m.tab, { type: "ryoku-helper", msg }, frame);
   if (msg.type === "dismiss") selectionFrame.delete(m.tab);

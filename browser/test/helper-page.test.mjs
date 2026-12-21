@@ -3,6 +3,7 @@
 // chosen field, and that it detaches when the desktop turns it off.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
@@ -76,6 +77,7 @@ function page(settings) {
   };
   const ctx = {
     chrome,
+    crypto: webcrypto,
     document,
     window,
     location: { href: "https://example.org/post?token=secret#x", hostname: "example.org" },
@@ -134,16 +136,21 @@ test("a selection in a text field is reported in write mode, and written back", 
   assert.deepEqual([sel.point.x, sel.point.y], [120, 44]);
   assert.equal(sel.dpr, 1.5);
 
-  // The person moved the caret meanwhile; replace still finds the text.
-  area.setSelectionRange(0, 0);
-  p.deliver({ type: "ryoku-helper", msg: { type: "replace", text: "slow", expect: "quick", req: "r1" } });
+  assert.ok(sel.field, "selection has a field identity");
+  const other = new Field("textarea", { value: "notes" });
+  p.document.activeElement = other;
+  other.setSelectionRange(0, 5);
+  p.fire("mouseup");
+  await settle();
+  p.deliver({ type: "ryoku-helper", msg: { type: "replace", frame: 0, field: sel.field, text: "slow", expect: "quick", req: "r1" } });
+  assert.equal(other.value, "notes");
   assert.equal(area.value, "the slow brown fox");
   assert.ok(area.events.includes("input"), "the page hears an input event");
   const done = p.sent.find((m) => m.type === "done");
   assert.deepEqual({ ok: done.ok, op: done.op, req: done.req }, { ok: true, op: "replace", req: "r1" });
 
   // Undo puts the original back.
-  p.deliver({ type: "ryoku-helper", msg: { type: "undo", text: "quick", expect: "slow", req: "r2" } });
+  p.deliver({ type: "ryoku-helper", msg: { type: "undo", frame: 0, field: sel.field, text: "quick", expect: "slow", req: "r2" } });
   assert.equal(area.value, "the quick brown fox");
 });
 
@@ -230,7 +237,7 @@ test("a password field is never read", async () => {
   }
   assert.equal(p.sent.filter((m) => m.type === "selection").length, 0);
   // Nor written into.
-  p.deliver({ type: "ryoku-helper", msg: { type: "insert", text: "x", req: "r" } });
+  p.deliver({ type: "ryoku-helper", msg: { type: "insert", frame: 0, field: "unknown", text: "x", expect: "", req: "r" } });
   const done = p.sent.find((m) => m.type === "done");
   assert.equal(done.ok, false);
   assert.equal(p.document.activeElement.value, "hunter2");

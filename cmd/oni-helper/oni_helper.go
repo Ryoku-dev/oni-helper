@@ -62,6 +62,7 @@ type oniHelperAnchor struct {
 type oniHelperSelection struct {
 	HasImage bool   `json:"hasImage,omitempty"`
 	image    string // Private to the daemon, never part of a UI frame.
+	browser  *oniHelperBrowserSelection
 	Text     string `json:"text"`
 	Mode     string `json:"mode"`
 	Source   string `json:"source"`
@@ -176,6 +177,7 @@ type oniHelperBrowserSelection struct {
 	hostPID  int
 	tab      int64
 	frame    int64
+	field    string
 	text     string
 	mode     string
 	editable bool
@@ -200,10 +202,8 @@ type oniHelperPoint struct {
 type oniHelperUndo struct {
 	target  *oniReplaceTarget // AT-SPI: the field as Oni left it
 	text    string            // what to put back
-	host    string            // browser
-	tab     int64
+	browser *oniHelperBrowserSelection
 	expect  string
-	browser bool
 }
 
 type oniHelper struct {
@@ -574,8 +574,8 @@ func (h *oniHelper) present(epoch uint64, sel oniHelperSelection, target *oniRep
 	h.selection = sel
 	h.target = target
 	h.copied = copied
-	if sel.Source == "browser" && anchor.Kind == "probe" && h.browser != nil && h.browser.point != nil {
-		h.pending = h.browser
+	if anchor.Kind == "probe" && sel.browser != nil && sel.browser == h.browser && sel.browser.point != nil {
+		h.pending = sel.browser
 	}
 	h.frame.Seq++
 	h.frame.Keyboard = true
@@ -610,7 +610,7 @@ func (h *oniHelper) capture(win oniHelperWindow) (oniHelperSelection, *oniReplac
 		sel := oniHelperSelection{
 			Text: browser.text, Mode: browser.mode, Source: "browser", App: win.App,
 			URL: browser.url, Host: browser.host2, Title: browser.title,
-			Replace: browser.editable, Chars: utf8.RuneCountInString(browser.text),
+			Replace: browser.editable, Chars: utf8.RuneCountInString(browser.text), browser: browser,
 		}
 		anchor := browser.anchor
 		if anchor.Kind == "" || anchor.Kind == "probe" && browser.point == nil {
@@ -680,10 +680,11 @@ func (h *oniHelper) siteDisabled(host string) bool {
 func (h *oniHelper) dismiss() {
 	h.mu.Lock()
 	stopRun, stopSpeak := h.runStop, h.speakStop
-	if b := h.browserSourceLocked(); b != nil {
+	if b := h.selection.browser; b != nil {
 		h.publishOutboundLocked(b.host, b.tab, map[string]any{"type": "dismiss"})
 	}
 	undo := h.undo
+	h.browser = nil
 	h.clearLocked()
 	h.undo = undo
 	h.frame.Undo = undo != nil
@@ -696,14 +697,6 @@ func (h *oniHelper) dismiss() {
 		stopSpeak()
 	}
 
-}
-
-// browserSourceLocked is the browser selection the shown surface works on.
-func (h *oniHelper) browserSourceLocked() *oniHelperBrowserSelection {
-	if h.selection.Source != "browser" || h.browser == nil {
-		return nil
-	}
-	return h.browser
 }
 
 // noticeLocked sets the one-line result QML shows in a placard.

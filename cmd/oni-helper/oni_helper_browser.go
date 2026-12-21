@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ type oniHelperBrowserMessage struct {
 	Type     string          `json:"type"`
 	Tab      int64           `json:"tab"`
 	Frame    int64           `json:"frame"`
+	Field    string          `json:"field"`
 	Text     string          `json:"text"`
 	Rect     *oniHelperRectF `json:"rect"`
 	Point    *oniHelperPoint `json:"point"`
@@ -237,7 +239,7 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 		return errors.New("Could not read the selection")
 	}
 	site := oniHelperSiteHost(m.URL)
-	if h.siteDisabled(site) {
+	if site == "" || m.Tab < 0 || m.Frame < 0 || h.siteDisabled(site) {
 		return nil
 	}
 	win := h.focused()
@@ -246,7 +248,8 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 	}
 	b := &oniHelperBrowserSelection{
 		host: host, hostPID: peer, tab: m.Tab, frame: m.Frame, text: m.Text, mode: oniHelperMode(m.Mode),
-		editable: m.Editable && m.Mode == "write", url: m.URL, host2: site, title: m.Title,
+		field: m.Field, editable: m.Editable && m.Mode == "write" && m.Field != "" && len(m.Field) <= 80,
+		url: m.URL, host2: site, title: m.Title,
 		dpr: m.DPR, zoom: m.Zoom, point: m.Point,
 	}
 	if m.Rect != nil && m.Rect.W >= 0 && m.Rect.H >= 0 {
@@ -272,14 +275,14 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 		h.mu.Unlock()
 		return nil
 	}
-	h.browser = b
 	if h.frame.Surface == "window" || h.frame.Surface == "composer" {
 		h.mu.Unlock()
 		return nil
 	}
 	sel := oniHelperSelection{Text: b.text, Mode: b.mode, Source: "browser", App: win.App, URL: b.url, Host: site,
-		Title: b.title, Replace: b.editable, Chars: utf8.RuneCountInString(b.text)}
+		Title: b.title, Replace: b.editable, Chars: utf8.RuneCountInString(b.text), browser: b}
 	h.clearLocked()
+	h.browser = b
 	h.selection = sel
 	if !located && b.point != nil {
 		h.pending = b
@@ -330,7 +333,7 @@ func (h *oniHelper) browserDone(epoch uint64, host string, m oniHelperBrowserMes
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	pending := h.writes[m.Req]
-	if pending == nil || pending.host != host || !h.current(epoch) {
+	if pending == nil || pending.browser.host != host || pending.browser.tab != m.Tab || pending.browser.frame != m.Frame || !h.current(epoch) {
 		return
 	}
 	delete(h.writes, m.Req)
@@ -376,6 +379,8 @@ func (h *oniHelper) sendWriteLocked(b *oniHelperBrowserSelection, op string, msg
 	h.req++
 	msg["type"] = op
 	msg["req"] = h.req
+	msg["frame"] = b.frame
+	msg["field"] = b.field
 	if h.writes == nil {
 		h.writes = map[uint64]*oniHelperUndo{}
 	}
@@ -385,7 +390,7 @@ func (h *oniHelper) sendWriteLocked(b *oniHelperBrowserSelection, op string, msg
 	if undo == nil {
 		undo = &oniHelperUndo{}
 	}
-	undo.host, undo.tab, undo.browser = b.host, b.tab, true
+	undo.browser = b
 	h.writes[h.req] = undo
 	h.publishOutboundLocked(b.host, b.tab, msg)
 }
@@ -425,13 +430,13 @@ func (h *oniHelper) writeBack(text string, insert bool) error {
 		h.mu.Unlock()
 		return errOniHelperOff
 	}
-	if b := h.browserSourceLocked(); b != nil {
-		if !b.editable {
+	if b := h.selection.browser; b != nil {
+		if !b.editable || slices.Contains(h.settings.DisabledSites, b.host2) {
 			h.mu.Unlock()
 			return errOniReplaceUnavailable
 		}
 		if insert {
-			h.sendWriteLocked(b, "insert", map[string]any{"text": text}, nil)
+			h.sendWriteLocked(b, "insert", map[string]any{"text": text, "expect": b.text}, nil)
 		} else {
 			h.sendWriteLocked(b, "replace", map[string]any{"text": text, "expect": b.text},
 				&oniHelperUndo{text: b.text, expect: text})
@@ -490,9 +495,8 @@ func (h *oniHelper) undoWrite() error {
 	h.undo = nil
 	h.frame.Undo = false
 	replace := h.replace
-	if undo != nil && undo.browser {
-		b := &oniHelperBrowserSelection{host: undo.host, tab: undo.tab}
-		h.sendWriteLocked(b, "undo", map[string]any{"text": undo.text, "expect": undo.expect}, nil)
+	if undo != nil && undo.browser != nil && !slices.Contains(h.settings.DisabledSites, undo.browser.host2) {
+		h.sendWriteLocked(undo.browser, "undo", map[string]any{"text": undo.text, "expect": undo.expect}, nil)
 		h.publishLocked()
 		h.mu.Unlock()
 		return nil

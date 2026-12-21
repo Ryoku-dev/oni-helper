@@ -189,6 +189,7 @@
           dpr: num(m.dpr) || 1,
           mode: m.mode === "write" ? "write" : "read",
           editable: !!m.editable,
+          field: clampText(m.field, 80),
           url: scrubURL(m.url),
           title: clampText(m.title, MAX_TITLE),
         };
@@ -223,10 +224,11 @@
     if (!m || typeof m !== "object") return null;
     switch (m.type) {
       case "insert":
-        return { type: "insert", text: clampText(m.text, MAX_WRITE), req: reqID(m.req) };
       case "replace":
       case "undo":
-        return { type: m.type, text: clampText(m.text, MAX_WRITE), expect: clampText(m.expect, MAX_WRITE), req: reqID(m.req) };
+        if (!m.field || !Number.isSafeInteger(m.frame) || m.frame < 0) return null;
+        return { type: m.type, field: clampText(m.field, 80), frame: m.frame,
+          text: clampText(m.text, MAX_WRITE), expect: clampText(m.expect, MAX_WRITE), req: reqID(m.req) };
       case "highlight":
         return m.clear ? { type: "highlight", clear: true, req: reqID(m.req) } : { type: "highlight", req: reqID(m.req) };
       case "collect":

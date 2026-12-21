@@ -31,8 +31,8 @@
   let timer = 0;
   let reported = false; // whether the desktop still owns this selection
   let sel = null; // {text, range, field, start, end, kind}
-  let lastField = null; // the last editable non-secret element focused
-  let lastEdit = null; // {el, start}
+  const writeSources = new Map();
+  let lastEdit = null; // {field, start}
   let hlRanges = []; // ranges painted with the Highlight API
   let hlMarks = []; // <mark> elements when the API is missing
   let hlSheet = null;
@@ -191,6 +191,12 @@
     sel = now;
     if (selectAll) return clearReported();
     reported = true;
+    let field = "";
+    if (core.writable(now.kind)) {
+      field = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+      writeSources.set(field, { ...now, url: location.href });
+      if (writeSources.size > 32) writeSources.delete(writeSources.keys().next().value);
+    }
     const off = frameOffset();
     const fresh = lastUp && Date.now() - lastUp.t < POINT_FRESH_MS;
     send({
@@ -200,7 +206,8 @@
       point: fresh ? { x: lastUp.x + off.x, y: lastUp.y + off.y } : null,
       dpr: window.devicePixelRatio || 1,
       mode: core.writable(now.kind) ? "write" : "read",
-      editable: core.writable(now.kind),
+      editable: !!field,
+      field,
       url: location.href,
       title: document.title,
     });
@@ -233,11 +240,6 @@
   function onKey(e) {
     if (e.shiftKey || e.key === "Escape") schedule();
   }
-  function onFocus(e) {
-    const f = editableRoot(e.target);
-    if (f && core.writable(kindOf(f))) lastField = f;
-  }
-
   const listeners = [
     ["mousedown", onDown],
     ["mouseup", onUp],
@@ -245,7 +247,6 @@
     ["select", schedule],
     ["keydown", onKeyDown],
     ["keyup", onKey],
-    ["focusin", onFocus],
   ];
 
   function attach() {
@@ -262,7 +263,7 @@
     for (const [t, f] of listeners) document.removeEventListener(t, f, { capture: true });
     clearReported();
     sel = null;
-    lastField = null;
+    writeSources.clear();
     lastEdit = null;
     paintClear(false);
   }
@@ -284,50 +285,26 @@
     return false;
   }
 
-  function editField(el, kind, msg) {
-    if (!el || !el.isConnected || core.fieldKind(describe(el)) !== kind) return "nofield";
+  function editField(source, msg) {
+    const { field: el, kind } = source;
+    const undo = msg.type === "undo";
+    if (undo && lastEdit?.field !== msg.field) return "changed";
     if (kind === "input" || kind === "textarea") {
-      const field = { value: el.value, selStart: el.selectionStart, selEnd: el.selectionEnd };
-      if (sel && sel.field === el && msg.type === "replace") {
-        field.selStart = sel.start;
-        field.selEnd = sel.end;
-      }
-      const plan = core.planEdit(field, msg, lastEdit && lastEdit.el === el ? lastEdit : null);
-      if (plan.error) return plan.error;
-      el.focus();
-      el.setSelectionRange(plan.start, plan.end);
-      if (!execInsert(plan.text)) {
-        el.setRangeText(plan.text, plan.start, plan.end, "end");
-        el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: plan.text }));
-      }
-      lastEdit = { el, start: plan.start };
+      const start = undo ? lastEdit.start : source.start;
+      const end = undo ? start + msg.expect.length : source.end;
+      if (el.value.slice(start, end) !== msg.expect) return "changed";
+      const at = msg.type === "insert" ? end : start;
+      el.setRangeText(msg.text, at, end, "end");
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: msg.text }));
+      lastEdit = { field: msg.field, start: at };
       return "";
     }
-    // contenteditable: select the target span, then insert through the
-    // browser's own editing so the page's undo and input events follow.
-    let range = null;
-    if (msg.type === "undo") {
-      range = locateText(el, msg.expect, lastEdit && lastEdit.el === el ? lastEdit.start : 0);
-      if (!range) return "changed";
-    } else if (sel && sel.field === el && sel.range) {
-      range = sel.range.cloneRange();
-      if (msg.type === "replace" && msg.expect && range.toString() !== msg.expect) {
-        range = locateText(el, msg.expect, 0);
-        if (!range) return "changed";
-      }
-      if (msg.type === "insert") range.collapse(false);
-    } else {
-      const s = window.getSelection();
-      if (s && s.rangeCount && el.contains(s.getRangeAt(0).commonAncestorContainer)) range = s.getRangeAt(0).cloneRange();
-      else {
-        range = document.createRange();
-        range.selectNodeContents(el);
-        range.collapse(false);
-      }
-      if (msg.type === "replace" && msg.expect && range.toString() !== msg.expect) return "changed";
-    }
-    const start = offsetIn(el, range);
     el.focus();
+    if (editableRoot(document.activeElement) !== el || kindOf(el) !== kind) return "nofield";
+    const range = undo ? locateText(el, msg.expect, lastEdit.start) : source.range.cloneRange();
+    if (!range || !el.contains(range.commonAncestorContainer) || range.toString() !== msg.expect || secretInside(range)) return "changed";
+    if (msg.type === "insert") range.collapse(false);
+    const start = offsetIn(el, range);
     const s = window.getSelection();
     s.removeAllRanges();
     s.addRange(range);
@@ -336,7 +313,7 @@
       range.insertNode(document.createTextNode(msg.text));
       el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: msg.text }));
     }
-    lastEdit = { el, start };
+    lastEdit = { field: msg.field, start };
     return "";
   }
 
@@ -389,25 +366,12 @@
   }
 
   function write(msg) {
-    let el = null;
-    let kind = "none";
-    if (sel && sel.field) {
-      el = sel.field;
-      kind = sel.kind;
-    } else if (msg.type !== "replace") {
-      const f = editableRoot(document.activeElement) || lastField;
-      if (f) {
-        el = f;
-        kind = kindOf(f);
-      }
-    }
-    if (msg.type === "undo" && lastEdit && lastEdit.el) {
-      el = lastEdit.el;
-      kind = kindOf(el);
-    }
+    const source = writeSources.get(msg.field);
+    if (!source || !source.field.isConnected || source.url !== location.href) return "nofield";
+    const kind = kindOf(source.field);
     if (kind === "secret") return "secret";
-    if (!el || !core.writable(kind)) return "nofield";
-    return editField(el, kind, msg);
+    if (kind !== source.kind || source.field.disabled || source.field.readOnly) return "nofield";
+    return editField(source, msg);
   }
 
   // --- highlights ---------------------------------------------------------

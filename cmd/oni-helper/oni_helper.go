@@ -539,7 +539,7 @@ func (h *oniHelper) region(output string, x, y, w, hgt int) error {
 	}
 	rect := &oniHelperRect{X: x, Y: y, W: w, H: hgt}
 	anchor := oniHelperAnchor{Output: output, X: x + w/2, Y: y + hgt, Rect: rect, Kind: "selection"}
-	sel := oniHelperSelection{Mode: "read", App: win.App, Title: win.Title}
+	sel := oniHelperSelection{Mode: "read", App: win.App}
 	return h.present(epoch, sel, nil, anchor, true)
 }
 
@@ -618,7 +618,7 @@ func (h *oniHelper) capture(win oniHelperWindow) (oniHelperSelection, *oniReplac
 		}
 		return sel, nil, anchor, nil
 	}
-	app, title := win.App, win.Title
+	app := win.App
 	ctxt, err := h.readContext()
 	if err == nil && strings.TrimSpace(ctxt.Text) != "" {
 		text := ctxt.Text
@@ -629,7 +629,7 @@ func (h *oniHelper) capture(win oniHelperWindow) (oniHelperSelection, *oniReplac
 		if ctxt.target != nil {
 			mode = "write"
 		}
-		sel := oniHelperSelection{Text: text, Mode: mode, Source: "atspi", App: app, Title: title,
+		sel := oniHelperSelection{Text: text, Mode: mode, Source: "atspi", App: app,
 			Replace: ctxt.target != nil, Chars: utf8.RuneCountInString(text)}
 		anchor := h.extentsAnchor(win, ctxt.extents)
 		return sel, ctxt.target, anchor, nil
@@ -639,11 +639,11 @@ func (h *oniHelper) capture(win oniHelperWindow) (oniHelperSelection, *oniReplac
 	}
 	anchor := h.pointerAnchor()
 	if text, err := h.readText(true); err == nil {
-		sel := oniHelperSelection{Text: text, Mode: "read", Source: "primary", App: app, Title: title,
+		sel := oniHelperSelection{Text: text, Mode: "read", Source: "primary", App: app,
 			Chars: utf8.RuneCountInString(text)}
 		return sel, nil, anchor, nil
 	}
-	return oniHelperSelection{Mode: "read", App: app, Title: title}, nil, anchor, nil
+	return oniHelperSelection{Mode: "read", App: app}, nil, anchor, nil
 }
 
 func oniHelperPreview(text string, max int) string {

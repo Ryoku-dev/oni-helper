@@ -685,6 +685,7 @@ PanelWindow {
         if (win.context.copied) args.copied = true;
         if (win.context.screen) args.context = ["screen"];
         if (win.context.image) args.imageSeq = win.seenSeq;
+        if (win.context.page) args.pageSeq = win.seenSeq;
         if (!win.sel.hasImage) {
             const drafts = Object.assign({}, win.helper.drafts);
             delete drafts[win.selText];
@@ -698,10 +699,15 @@ PanelWindow {
         win.context = next;
     }
     readonly property var contextChips: {
-        if (win.hasSel) return [];
-        if (win.sel.hasImage)
-            return [{ key: "image", glyph: "image", text: I18n.tr("Image"), on: win.context.image }];
-        const out = [{ key: "screen", glyph: "desktop_windows", text: I18n.tr("Screen"), on: win.context.screen }];
+        const out = [];
+        if (win.sel.source === "browser" && win.sel.url)
+            out.push({ key: "page", glyph: "language", text: I18n.tr("Page"), on: !!win.context.page });
+        if (win.hasSel) return out;
+        if (win.sel.hasImage) {
+            out.push({ key: "image", glyph: "image", text: I18n.tr("Image"), on: win.context.image });
+            return out;
+        }
+        out.push({ key: "screen", glyph: "desktop_windows", text: I18n.tr("Screen"), on: win.context.screen });
         if (win.helper && win.helper.frame.copied)
             out.push({ key: "copied", glyph: "content_paste", text: I18n.tr("Clipboard"), on: win.context.copied });
         return out;

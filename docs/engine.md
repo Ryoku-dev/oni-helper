@@ -26,7 +26,7 @@ The engine appends `/chat/completions` to the API base URL. Opening the menu mak
 
 ### Remote servers
 
-A remote model receives your question, the selection and its context, including any supplied page title, address and images. Follow-ups send the previous turns. To opt in, set an HTTPS API base URL, the model ID and `ONI_HELPER_ALLOW_REMOTE=1`. This also applies to servers on your LAN. If your server requires a bearer token, supply it through `ONI_HELPER_API_KEY` in the private environment file. Keep it out of the URL, shell history and Git. Use file mode `0600`.
+A remote model receives your question, the selection and its site host for browser selections. The **Page** chip adds the page title and address without the query or fragment. Oni never attaches a desktop window title. Images are included only when attached. Follow-ups send the previous turns. To opt in, set an HTTPS API base URL, the model ID and `ONI_HELPER_ALLOW_REMOTE=1`. This also applies to servers on your LAN. If your server requires a bearer token, supply it through `ONI_HELPER_API_KEY` in the private environment file. Keep it out of the URL, shell history and Git. Use file mode `0600`.
 
 The helper uses one endpoint, refuses redirects, skips proxy environment variables and makes no tool calls. Chat history lives in the running service. Only the actions and excerpts you explicitly save go to `$XDG_DATA_HOME/oni-helper/` (normally `~/.local/share/oni-helper/`). Excerpts can contain sensitive text.
 

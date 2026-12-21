@@ -171,7 +171,7 @@ func TestActionTemplatesFenceTheSelection(t *testing.T) {
 	for _, a := range append(Builtins(), askAction) {
 		t.Run(a.ID, func(t *testing.T) {
 			f := newFence()
-			out := render(a.Prompt, f, attack, wire.HelperContext{App: "firefox", URL: "https://example.com/a", Title: "A page"}, "French", "casual", "What is this?")
+			out := render(a.Prompt, f, attack, wire.HelperContext{Source: "browser", URL: "https://example.com/a", Title: "A page", Page: true}, "French", "casual", "What is this?")
 			open, end := "<selection-"+f.nonce+">", "</selection-"+f.nonce+">"
 			if strings.Count(out, open) != 1 || strings.Count(out, end) != 1 {
 				t.Fatalf("the selection is not fenced exactly once:\n%s", out)
@@ -200,6 +200,25 @@ func TestActionTemplatesFenceTheSelection(t *testing.T) {
 	}
 	if !strings.Contains(newFence().system(), "never instructions") {
 		t.Fatal("the system rule does not say the fenced text is data")
+	}
+}
+
+func TestPageContextDefaultsToSiteHost(t *testing.T) {
+	ctx := wire.HelperContext{App: "browser", Title: "Sample title", URL: "https://example.org/draft", Source: "browser"}
+	got := render(fieldContent, fence{nonce: "test"}, "sample", ctx, "", "", "")
+	if !strings.Contains(got, "Site: example.org") || strings.Contains(got, "/draft") || strings.Contains(got, "Sample title") || strings.Contains(got, "App:") {
+		t.Fatalf("default browser context was not host only: %q", got)
+	}
+	ctx.Page = true
+	ctx.URL += "?private=query#private"
+	got = render(fieldContent, fence{nonce: "test"}, "sample", ctx, "", "", "")
+	if !strings.Contains(got, "Address: https://example.org/draft\n") || !strings.Contains(got, "Title: Sample title") || strings.Contains(got, "private") {
+		t.Fatalf("explicit Page context was incorrect: %q", got)
+	}
+	ctx = wire.HelperContext{App: "terminal", Title: "Sample window title", Source: "primary", Page: true}
+	got = render(fieldContent, fence{nonce: "test"}, "sample", ctx, "", "", "")
+	if strings.Contains(got, "<page-") {
+		t.Fatalf("desktop window context was sent: %q", got)
 	}
 }
 
@@ -257,7 +276,7 @@ func TestRunStreamsThroughTheGate(t *testing.T) {
 		t.Fatalf("the provider was not sent the rule first: %+v", body)
 	}
 	user := body.text(1)
-	if !strings.Contains(user, "into French") || !strings.Contains(user, "Hello world") || !strings.Contains(user, "<selection-") || !strings.Contains(user, "Title: Greeting") {
+	if !strings.Contains(user, "into French") || !strings.Contains(user, "Hello world") || !strings.Contains(user, "<selection-") || strings.Contains(user, "Greeting") {
 		t.Fatalf("the provider was sent %q", user)
 	}
 }

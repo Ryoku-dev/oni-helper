@@ -3,11 +3,13 @@ package helper
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"net/url"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"ryoku/oni/internal/redact"
 	"ryoku/oni/wire"
 )
 
@@ -264,15 +266,27 @@ func render(tmpl string, f fence, text string, ctx wire.HelperContext, lang, ton
 }
 
 func pageLines(ctx wire.HelperContext) string {
+	if ctx.Source != "browser" {
+		return ""
+	}
+	u, err := url.Parse(ctx.URL)
+	validURL := err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""
+	host := ctx.Host
+	if validURL {
+		host = u.Hostname()
+	}
 	var lines []string
 	add := func(label, v string) {
-		if v = oneLine(v, contextMax); v != "" {
+		if v = oneLine(redact.Text(v), contextMax); v != "" {
 			lines = append(lines, label+": "+v)
 		}
 	}
-	add("App", ctx.App)
-	add("Title", ctx.Title)
-	add("Address", ctx.URL)
+	add("Site", host)
+	if ctx.Page && validURL {
+		u.User, u.RawQuery, u.Fragment, u.RawFragment, u.ForceQuery = nil, "", "", "", false
+		add("Title", ctx.Title)
+		add("Address", u.String())
+	}
 	return strings.Join(lines, "\n")
 }
 

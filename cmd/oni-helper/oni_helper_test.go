@@ -288,6 +288,38 @@ func TestOniHelperDisabledAppRefuses(t *testing.T) {
 	}
 }
 
+func TestBrowserPageContextIsExplicit(t *testing.T) {
+	fake := newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true)
+	show := func() uint64 {
+		t.Helper()
+		if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"selection","tab":5,"text":"sample","url":"https://example.org/page","title":"Example title"}}`); err != nil {
+			t.Fatal(err)
+		}
+		return oniHelperTopicFrame(t, h).Seq
+	}
+	seq := show()
+	if _, err := h.startRun(oniHelperRunRequest{Prompt: "sample", PageSeq: seq + 1}); err == nil {
+		t.Fatal("a stale Page chip was accepted")
+	}
+	if _, err := h.startRun(oniHelperRunRequest{Prompt: "sample"}); err != nil {
+		t.Fatal(err)
+	}
+	done := func(f oniHelperFrame) bool { return len(f.Pages) == 1 && f.Pages[0].State == "done" }
+	oniHelperWaitFrame(t, h, "host-only answer", done)
+	if ctx := fake.input(t, 0).Context; ctx.Host != "example.org" || ctx.Page || ctx.URL != "" || ctx.Title != "" {
+		t.Fatalf("unexpected default context: %+v", ctx)
+	}
+	h.dismiss()
+	if _, err := h.startRun(oniHelperRunRequest{Prompt: "sample", PageSeq: show()}); err != nil {
+		t.Fatal(err)
+	}
+	oniHelperWaitFrame(t, h, "Page answer", done)
+	if ctx := fake.input(t, 1).Context; !ctx.Page || ctx.URL != "https://example.org/page" || ctx.Title != "Example title" {
+		t.Fatalf("unexpected Page context: %+v", ctx)
+	}
+}
+
 func TestOniHelperRunStreamsAnswer(t *testing.T) {
 	fake := newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)
@@ -306,7 +338,7 @@ func TestOniHelperRunStreamsAnswer(t *testing.T) {
 	}
 	args := fake.input(t, 0)
 	if args.Action != "translate" || args.Text != "Bonjour" || args.Language != "English" || args.Context.Source != "atspi" ||
-		args.Context.Mode != "read" || args.Context.App != "org.example.Editor" || args.Thread != "" {
+		args.Context.Mode != "read" || args.Context.App != "" || args.Context.Title != "" || args.Thread != "" {
 		t.Fatalf("run input: %+v", args)
 	}
 

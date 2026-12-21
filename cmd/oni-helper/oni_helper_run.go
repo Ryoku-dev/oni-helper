@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"ryoku/oni/internal/gate"
+	"ryoku/oni/wire"
 )
 
 // One engine per session keeps follow-up threads in memory.
@@ -59,27 +60,19 @@ type oniHelperImage struct {
 	Data string `json:"data"`
 }
 
-type oniHelperContext struct {
-	App    string `json:"app"`
-	URL    string `json:"url"`
-	Title  string `json:"title"`
-	Mode   string `json:"mode"`
-	Source string `json:"source"`
-}
-
 // oniHelperRunArgs is wire.HelperRunArgs.
 type oniHelperRunArgs struct {
-	Action     string           `json:"action"`
-	Prompt     string           `json:"prompt"`
-	Text       string           `json:"text"`
-	Context    oniHelperContext `json:"context"`
-	Language   string           `json:"language"`
-	Tone       string           `json:"tone"`
-	Model      string           `json:"model"`
-	Thread     string           `json:"thread"`
-	Regenerate bool             `json:"regenerate"`
-	Edit       bool             `json:"edit,omitempty"`
-	Images     []oniHelperImage `json:"images,omitempty"`
+	Action     string             `json:"action"`
+	Prompt     string             `json:"prompt"`
+	Text       string             `json:"text"`
+	Context    wire.HelperContext `json:"context"`
+	Language   string             `json:"language"`
+	Tone       string             `json:"tone"`
+	Model      string             `json:"model"`
+	Thread     string             `json:"thread"`
+	Regenerate bool               `json:"regenerate"`
+	Edit       bool               `json:"edit,omitempty"`
+	Images     []oniHelperImage   `json:"images,omitempty"`
 }
 
 // oniHelperRunRequest is what QML sends to oni.helper.run.
@@ -95,6 +88,7 @@ type oniHelperRunRequest struct {
 	Context  []string `json:"context"`
 	Image    string   `json:"image"`
 	ImageSeq uint64   `json:"imageSeq"`
+	PageSeq  uint64   `json:"pageSeq"`
 }
 
 func (h *oniHelper) query(ctx context.Context, stdin []byte, failure string, args ...string) ([]byte, error) {
@@ -161,10 +155,20 @@ func (h *oniHelper) startRun(req oniHelperRunRequest) (int, error) {
 		return 0, errOniHelperNoText
 	}
 	sel := h.selection
+	ctx := wire.HelperContext{Mode: oniHelperMode(sel.Mode), Source: sel.Source}
+	if sel.Source == "browser" {
+		ctx.Host = sel.Host
+	}
+	if req.PageSeq != 0 {
+		if h.frame.Seq != req.PageSeq || sel.Source != "browser" || sel.URL == "" {
+			h.mu.Unlock()
+			return 0, errors.New("Choose the page again")
+		}
+		ctx.Page, ctx.URL, ctx.Title = true, sel.URL, sel.Title
+	}
 	args := oniHelperRunArgs{
 		Action: req.Action, Prompt: req.Prompt, Text: text, Language: req.Language, Tone: req.Tone, Model: req.Model,
-		Context: oniHelperContext{App: sel.App, URL: sel.URL, Title: sel.Title, Mode: oniHelperMode(sel.Mode), Source: sel.Source},
-		Images:  images,
+		Context: ctx, Images: images,
 	}
 	stop := h.runStop
 	h.frame.Thread = ""
@@ -247,9 +251,7 @@ func (h *oniHelper) followup(prompt, model string, edit bool) (int, error) {
 		return 0, errOniHelperNoAnswer
 	}
 	last := h.frame.Pages[len(h.frame.Pages)-1]
-	sel := h.selection
-	args := oniHelperRunArgs{Action: "ask", Prompt: prompt, Thread: h.frame.Thread, Model: model,
-		Context: oniHelperContext{App: sel.App, URL: sel.URL, Title: sel.Title, Mode: oniHelperMode(sel.Mode), Source: sel.Source}}
+	args := oniHelperRunArgs{Action: "ask", Prompt: prompt, Thread: h.frame.Thread, Model: model}
 	turn := last.Turn + 1
 	if edit {
 		turn = last.Turn
@@ -297,9 +299,7 @@ func (h *oniHelper) regenerate(model string) (int, error) {
 		return 0, errOniHelperNoAnswer
 	}
 	last := h.frame.Pages[len(h.frame.Pages)-1]
-	sel := h.selection
-	args := oniHelperRunArgs{Action: last.Action, Prompt: last.Prompt, Thread: h.frame.Thread, Model: model, Regenerate: true,
-		Context: oniHelperContext{App: sel.App, URL: sel.URL, Title: sel.Title, Mode: oniHelperMode(sel.Mode), Source: sel.Source}}
+	args := oniHelperRunArgs{Action: last.Action, Prompt: last.Prompt, Thread: h.frame.Thread, Model: model, Regenerate: true}
 	stop := h.runStop
 	index := h.beginPageLocked(args, last.Title, last.Turn)
 	h.mu.Unlock()

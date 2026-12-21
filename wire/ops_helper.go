@@ -149,6 +149,8 @@ type HelperContext struct {
 	App   string `json:"app"`
 	URL   string `json:"url"`
 	Title string `json:"title"`
+	Host  string `json:"host,omitempty"`
+	Page  bool   `json:"page,omitempty"`
 	// Mode is read or write.
 	Mode string `json:"mode"`
 	// Source is how the text was read: browser, atspi, primary or clipboard.

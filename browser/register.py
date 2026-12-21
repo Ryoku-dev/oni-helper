@@ -80,7 +80,7 @@ def write(path, data, mode):
 
 
 def host_data(browser):
-    doc = {
+    doc: dict[str, str | list[str]] = {
         "name": "ryoku_theme",
         "description": "Ryoku palette and Oni Helper",
         "type": "stdio",
@@ -280,37 +280,59 @@ def gecko_entry():
     return {"installation_mode": "normal_installed", "install_url": XPI.as_uri()}
 
 
+def policy_marker(browser):
+    return DIST.parent / (".policy-" + browser)
+
+
+def saved_policy(marker, path):
+    if marker.is_symlink() or not marker.is_file() or marker.stat().st_uid != os.getuid():
+        return None
+    try:
+        data = json.loads(marker.read_bytes())
+        entry = data.get("entry")
+        if data.get("file") == str(path) and isinstance(entry, dict) and entry.get("installation_mode") == "normal_installed":
+            return entry
+    except (OSError, AttributeError, ValueError):
+        pass
+    return None
+
+
 def gecko_status(browser):
     if not known_xpi() or not (policy := gecko_policy(browser)):
         return False, False
-    _, _, settings = policy
+    path, _, settings = policy
     if GECKO_ID in settings:
-        pending = settings[GECKO_ID] == gecko_entry()
-        return pending, pending
+        installed = settings[GECKO_ID] == gecko_entry()
+        owned = settings[GECKO_ID] == saved_policy(policy_marker(browser), path) and isinstance(settings[GECKO_ID], dict)
+        return installed or owned, installed
     wildcard = settings.get("*", {})
     return isinstance(wildcard, dict) and wildcard.get("installation_mode") != "blocked", False
 
 
 def change_policy(browser, remove=False):
-    marker = DIST.parent / (".policy-" + browser)
+    marker = policy_marker(browser)
     policy = gecko_policy(browser)
     if policy is None:
         return
     path, data, settings = policy
-    entry = gecko_entry()
-    record = json.dumps({"file": str(path), "entry": entry}, sort_keys=True).encode()
+    previous = saved_policy(marker, path)
+    current = settings.get(GECKO_ID)
     if remove:
-        if not matches(marker, record):
+        if previous is None:
             return
-        if settings.get(GECKO_ID) == entry:
+        if current == previous:
             del settings[GECKO_ID]
             write(path, (json.dumps(data, indent=2) + "\n").encode(), path.stat().st_mode & 0o777)
         marker.unlink()
         return
-    if marker.is_symlink() or (marker.exists() and not matches(marker, record)):
+    owned = previous is not None and current == previous
+    if marker.is_symlink() or (marker.exists() and not owned):
         raise SystemExit("Browser policy changed. Check the Ryoku extension in your browser.")
-    if GECKO_ID in settings or gecko_status(browser) != (True, False):
+    if (GECKO_ID in settings and not owned) or gecko_status(browser) != (True, False):
         raise SystemExit("The browser policy or signed extension changed during setup. Try again.")
+    entry = gecko_entry()
+    record = json.dumps({"file": str(path), "entry": entry}, sort_keys=True).encode()
+    old_record = marker.read_bytes() if owned else None
     path.parent.mkdir(mode=0o755, exist_ok=True)
     settings[GECKO_ID] = entry
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
@@ -318,24 +340,24 @@ def change_policy(browser, remove=False):
     try:
         write(path, (json.dumps(data, indent=2) + "\n").encode(), mode)
     except OSError:
-        marker.unlink(missing_ok=True)
+        if old_record is None:
+            marker.unlink(missing_ok=True)
+        else:
+            write(marker, old_record, 0o600)
         raise
 
 
 def install(browser, row):
-    automatic = external_status if browser == "chromium" else lambda: gecko_status(browser)
-    if row["automatic"] and automatic() == (True, False):
-        if gecko(browser):
+    if gecko(browser):
+        register("install", browser, BINARY)
+        if row["automatic"] and gecko_status(browser) == (True, False):
             change_policy(browser)
-        else:
-            install_external()
+    elif row["automatic"] and external_status() == (True, False):
+        install_external()
         try:
             register("install", browser, BINARY)
         except (OSError, SystemExit):
-            if gecko(browser):
-                change_policy(browser, remove=True)
-            else:
-                remove_external()
+            remove_external()
             raise
     else:
         register("install", browser, BINARY)
@@ -479,13 +501,16 @@ def automatic_setup(default):
     if not enabled():
         return ""
     messages = []
-    # Never launch a browser or touch unused profiles. Refresh a previously
-    # registered Chromium extension even when another browser is now default.
+    # Refresh existing connections even when another browser is now default.
+    # Never launch a browser or set up an unused profile.
     for browser in BROWSERS:
         if not find_binary(browser) or disconnected(browser).exists():
             continue
-        if browser != default and not (browser == "chromium" and status(browser)["registered"]):
-            continue
+        if browser != default:
+            managed = (browser == "chromium" and status(browser)["registered"]
+                       or gecko(browser) and policy_marker(browser).is_file() and gecko_status(browser)[0])
+            if not managed:
+                continue
         root = native_dir(browser)
         manifest = root / "ryoku_theme.json"
         if manifest.exists() and not matches(manifest, host_data(browser)):

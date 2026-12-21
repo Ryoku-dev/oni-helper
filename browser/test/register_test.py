@@ -183,6 +183,37 @@ class HubTest(unittest.TestCase):
         self.hub("remove", "zen")
         self.assertIn("blocked", policy.read_text())
 
+    def bump_xpi(self):
+        old = self.base / "packages/ryoku-1.3.0.xpi"
+        new = old.with_name("ryoku-1.4.0.xpi")
+        old.rename(new)
+        script = self.base / "register.py"
+        script.write_text(script.read_text().replace('VERSION = "1.3.0"', 'VERSION = "1.4.0"'))
+        return new
+
+    def test_setup_migrates_owned_gecko_policy_after_a_version_bump(self):
+        self.signed_packages()
+        policy = self.desktop("zen")
+        self.hub("setup")
+        new = self.bump_xpi()
+        rows = self.hub("setup")
+        entry = json.loads(policy.read_text())["policies"]["ExtensionSettings"]["ryoku-theme@ryoku.arch"]
+        self.assertEqual(entry["install_url"], new.as_uri())
+        marker = json.loads((self.base / ".policy-zen").read_text())
+        self.assertEqual(marker, {"file": str(policy), "entry": entry})
+        self.assertTrue(rows["zen"]["pending"])
+        self.hub("remove", "zen")
+        self.assertNotIn("ryoku-theme@ryoku.arch", policy.read_text())
+
+    def test_disconnect_can_remove_an_old_gecko_policy_without_the_old_xpi(self):
+        self.signed_packages()
+        policy = self.desktop("firefox")
+        self.hub("setup")
+        self.bump_xpi()
+        self.hub("remove", "firefox")
+        self.assertNotIn("ryoku-theme@ryoku.arch", policy.read_text())
+        self.assertFalse((self.base / ".policy-firefox").exists())
+
     def test_zen_keeps_conflicts_and_requires_real_signed_bytes(self):
         self.signed_packages()
         policy = self.desktop("zen")

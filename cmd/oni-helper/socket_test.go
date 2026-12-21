@@ -298,6 +298,18 @@ func TestBrowserStatusAndSwitches(t *testing.T) {
 	check(true, true, true)
 	h.browserDisconnected(78)
 	check(false, true, true)
+	if _, err := oniHelperBrowser(t, d, 78, `{"host":"firefox-78","browser":"firefox","msg":{"type":"hello","features":["palette"]}}`); err != nil {
+		t.Fatal(err)
+	}
+	check(false, true, true)
+	state, err := d.dispatch(1, request{Method: "browser.status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := state.(map[string]any)["features"].(map[string][]string)["firefox"]; len(got) != 1 || got[0] != "palette" {
+		t.Fatalf("palette-only connection lost from status: %v", got)
+	}
+	h.browserDisconnected(78)
 	for _, method := range []string{"browser.disable", "disable", "enable", "browser.enable"} {
 		if _, err := d.dispatch(1, request{Method: method}); err != nil {
 			t.Fatal(err)

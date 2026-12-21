@@ -117,6 +117,8 @@ let consent = !dataTypes;
 let paused = false;
 let initialized = false;
 function syncHelper() {
+  const action = api.action || api.browserAction;
+  if (action?.setBadgeText) call(action, "setBadgeText", { text: desktop.enabled && !consent ? "!" : "" }).catch(() => {});
   applyHelperSettings({
     enabled: initialized && desktop.enabled && consent && !paused,
     disabledSites: desktop.disabledSites,

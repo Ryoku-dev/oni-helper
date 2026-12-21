@@ -214,6 +214,15 @@ class HubTest(unittest.TestCase):
         self.assertNotIn("ryoku-theme@ryoku.arch", policy.read_text())
         self.assertFalse((self.base / ".policy-firefox").exists())
 
+    def test_gecko_pins_the_toolbar_button_by_default(self):
+        self.signed_packages()
+        policy = self.desktop("zen")
+        self.hub("setup")
+        entry = json.loads(policy.read_text())["policies"]["ExtensionSettings"]["ryoku-theme@ryoku.arch"]
+        self.assertEqual(entry.get("default_area"), "navbar")
+        manifest = json.loads((self.dist / "firefox/manifest.json").read_text())
+        self.assertEqual(manifest["browser_action"].get("default_area"), "navbar")
+
     def test_zen_keeps_conflicts_and_requires_real_signed_bytes(self):
         self.signed_packages()
         policy = self.desktop("zen")

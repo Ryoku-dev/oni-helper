@@ -277,7 +277,7 @@ def gecko_policy(browser):
 
 
 def gecko_entry():
-    return {"installation_mode": "normal_installed", "install_url": XPI.as_uri()}
+    return {"installation_mode": "normal_installed", "install_url": XPI.as_uri(), "default_area": "navbar"}
 
 
 def policy_marker(browser):

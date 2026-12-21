@@ -20,12 +20,13 @@ async function extension(firefox = false, withMenus = true, permissions) {
     cb(fn(...args));
   };
   const port = { onMessage: event(), onDisconnect: event(), postMessage: m => posted.push(m) };
-  const storage = {}, themes = [];
+  const storage = {}, themes = [], badges = [];
   const api = {
     runtime: { id: "oni", getManifest: () => permissions ? JSON.parse(source("manifest.firefox.json")) : {},
       getURL: path => "moz-extension://oni/" + path, onMessage: event(), connectNative: () => port },
     permissions: { getAll: async () => ({data_collection: permissions}), onAdded: event(), onRemoved: event() },
     storage: { onChanged: event(), local: { get: method(() => storage), set(data) { Object.assign(storage, data); } } },
+    [firefox ? "browserAction" : "action"]: { setBadgeText: method(data => badges.push(data.text)) },
     theme: firefox ? { update: async data => themes.push(data), reset: async () => themes.push(null) } : undefined,
     contextMenus: { onClicked: event(), removeAll: method(() => menus.splice(0)), create: m => menus.push(m) },
     windows: { get: method(() => win), onFocusChanged: event() },
@@ -77,7 +78,7 @@ async function extension(firefox = false, withMenus = true, permissions) {
     api.runtime.onMessage.emit({ type, ...extra }, { id: "oni", url: api.runtime.getURL("src/popup.html"), ...sender }, value => {result = value});
     return result;
   };
-  return { tab, win, api, context, popup, port, posted, storage, themes, settings, click, menus, requests, sent, images: () => posted.filter(m => m.type === "image") };
+  return { tab, win, api, context, popup, port, posted, storage, themes, badges, settings, click, menus, requests, sent, images: () => posted.filter(m => m.type === "image") };
 }
 
 for (const family of ["chromium", "firefox"]) {
@@ -193,10 +194,11 @@ test("unreadable images relay an empty attachment, never a URL or an oversized f
 
 test("Firefox palette needs no page consent, and only a trusted, enabled popup opens Oni", async () => {
   const granted = [];
-  const { api, storage, themes, popup, port, posted, menus, tab } = await extension(true, true, granted);
+  const { api, storage, themes, badges, popup, port, posted, menus, tab } = await extension(true, true, granted);
   const state = () => popup("ryoku-helper-state");
   assert.equal(state().enabled, false);
   assert.equal(state().consent, false);
+  assert.equal(badges.at(-1), "!", "missing selection consent did not show a badge");
   assert.equal(menus.length, 0);
   popup("ryoku-compose");
   port.onMessage.emit({colors:{ surface: "#eeeef2", primary: "#4056AB", onSurface: "#101030", error: "red;}", "a;": "#ab1234" }});

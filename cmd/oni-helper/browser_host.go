@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -126,7 +127,8 @@ func (h *browserBridge) run(in io.Reader, out io.Writer) error {
 			"args": map[string]any{"host": h.id, "browser": h.name, "msg": msg},
 		})
 	}
-	enabled, capable := false, false
+	enabled, capable, ready := false, false, false
+	var hello json.RawMessage
 	defer func() {
 		if conn != nil {
 			if enabled {
@@ -145,7 +147,7 @@ func (h *browserBridge) run(in io.Reader, out io.Writer) error {
 			conn.Close()
 		}
 		conn, updates = nil, nil
-		enabled = false
+		enabled, ready = false, false
 		retry.Reset(3 * time.Second)
 		if disconnected {
 			return nil
@@ -188,16 +190,17 @@ func (h *browserBridge) run(in io.Reader, out io.Writer) error {
 				if settings.Sites == nil {
 					settings.Sites = []string{}
 				}
-				if settings.Enabled && !enabled && capable {
-					if err := call(json.RawMessage(`{"type":"hello"}`)); err != nil {
-						conn.Close()
-						continue
-					}
-				}
 				enabled = settings.Enabled
 				if err := browserSend(out, settings); err != nil {
 					return err
 				}
+				if !ready && hello != nil {
+					if err := call(hello); err != nil {
+						conn.Close()
+						continue
+					}
+				}
+				ready = true
 			}
 			if enabled && capable {
 				if msg := update.forHost(h.id); msg != nil {
@@ -211,7 +214,14 @@ func (h *browserBridge) run(in io.Reader, out io.Writer) error {
 				return nil
 			}
 			msg := browserEvent(frame, &capable)
-			if enabled && msg != nil {
+			if msg == nil {
+				continue
+			}
+			isHello := bytes.HasPrefix(msg, []byte(`{"type":"hello",`))
+			if isHello {
+				hello = msg
+			}
+			if ready && (enabled || isHello) {
 				if err := call(msg); err != nil {
 					conn.Close()
 				}
@@ -236,15 +246,11 @@ func browserEvent(raw json.RawMessage, capable *bool) json.RawMessage {
 	switch head.Type {
 	case "hello":
 		// The theme-only build shares the same extension ID.
-		if slices.Contains(head.Features, "helper") {
-			*capable = true
-			return json.RawMessage(`{"type":"hello"}`)
-		}
+		*capable = slices.Contains(head.Features, "helper")
 		if *capable {
-			*capable = false
-			return json.RawMessage(`{"type":"bye"}`)
+			return json.RawMessage(`{"type":"hello","features":["palette","helper"]}`)
 		}
-		return nil
+		return json.RawMessage(`{"type":"hello","features":["palette"]}`)
 	case "compose":
 		return json.RawMessage(`{"type":"compose"}`)
 	case "selection", "clear", "page", "done", "image":

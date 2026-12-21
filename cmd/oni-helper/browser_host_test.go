@@ -79,8 +79,11 @@ func TestBrowserBridge(t *testing.T) {
 	if m := receive(); m["type"] != "settings" || m["enabled"] != true || m["disabledSites"].([]any)[0] != "example.org" {
 		t.Fatalf("%+v", m)
 	}
+	if m := call("oni.helper.browser", "hello"); m["features"].([]any)[0] != "palette" {
+		t.Fatalf("unexpected initial handshake: %+v", m)
+	}
 	send(`{"type":"hello","features":["palette","helper"],"text":"never forward"}`)
-	if m := call("oni.helper.browser", "hello"); len(m) != 1 {
+	if m := call("oni.helper.browser", "hello"); len(m) != 2 || m["features"].([]any)[1] != "helper" {
 		t.Fatalf("unexpected handshake fields: %+v", m)
 	}
 	send(`{"type":"compose","text":"never forward","url":"https://example.com"}`)
@@ -88,7 +91,9 @@ func TestBrowserBridge(t *testing.T) {
 		t.Fatalf("unexpected toolbar fields: %+v", m)
 	}
 	send(`{"type":"hello","features":["palette"]}`)
-	call("oni.helper.browser", "bye")
+	if m := call("oni.helper.browser", "hello"); len(m["features"].([]any)) != 1 {
+		t.Fatalf("unexpected features after pausing: %+v", m)
+	}
 	send(`{"type":"compose"}`)
 	send(`{"type":"hello","features":["palette","helper"]}`)
 	call("oni.helper.browser", "hello")
@@ -124,6 +129,16 @@ func TestBrowserBridge(t *testing.T) {
 	var b [1]byte
 	if n, err := daemon.Read(b[:]); n != 0 || err != io.EOF {
 		t.Fatalf("got a call after disable or hung up incorrectly, %d %v", n, err)
+	}
+}
+
+func TestBrowserPaletteHelloIsForwarded(t *testing.T) {
+	for _, wasCapable := range []bool{true, false} {
+		capable := wasCapable
+		got := browserEvent(json.RawMessage(`{"type":"hello","features":["palette"]}`), &capable)
+		if capable || string(got) != `{"type":"hello","features":["palette"]}` {
+			t.Fatalf("palette-only hello was not forwarded: %s (helper %t)", got, capable)
+		}
 	}
 }
 

@@ -223,7 +223,7 @@ type oniHelper struct {
 	selection oniHelperSelection
 	target    *oniReplaceTarget
 	browser   *oniHelperBrowserSelection
-	connected map[int]string // helper-capable native hosts, by peer pid
+	connected map[int]browserConnection // native hosts, by peer pid
 	copied    string
 	pending   *oniHelperBrowserSelection // waits for the pointer before it can be placed
 

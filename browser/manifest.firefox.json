@@ -44,6 +44,7 @@
     }
   ],
   "browser_action": {
+    "default_area": "navbar",
     "default_popup": "src/popup.html",
     "default_icon": {
       "32": "src/ryoku-32.png",

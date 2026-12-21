@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,7 +27,13 @@ import (
 const oniBrowserFrameLimit = 3 << 20
 const oniHelperBrowserFresh = 10 * time.Minute
 
+type browserConnection struct {
+	name   string
+	helper bool
+}
+
 type oniHelperBrowserMessage struct {
+	Features []string        `json:"features"`
 	Data     string          `json:"data"`
 	Type     string          `json:"type"`
 	Tab      int64           `json:"tab"`
@@ -73,18 +80,29 @@ func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 	if !oniHelperHostID(call.Host, peer) || !allowed(peer) {
 		return nil, errors.New("This request is accepted only from Ryoku's browser host")
 	}
-	if !on {
-		return map[string]bool{"off": true}, nil
-	}
 	m := call.Msg
 	switch m.Type {
 	case "hello":
 		h.mu.Lock()
 		if h.connected == nil {
-			h.connected = make(map[int]string)
+			h.connected = make(map[int]browserConnection)
 		}
-		h.connected[peer] = call.Browser
+		// Older native hosts sent a bare hello only for selection-capable tabs.
+		helper := m.Features == nil || slices.Contains(m.Features, "helper")
+		h.connected[peer] = browserConnection{name: call.Browser, helper: helper}
+		if !helper && h.browser != nil && h.browser.hostPID == peer {
+			h.clearBrowserLocked()
+		}
 		h.mu.Unlock()
+		return map[string]bool{"ok": true}, nil
+	case "bye":
+		h.browserDisconnected(peer)
+		return map[string]bool{"ok": true}, nil
+	}
+	if !on {
+		return map[string]bool{"off": true}, nil
+	}
+	switch m.Type {
 	case "compose":
 		// A toolbar click requests a blank composer, never page text or a
 		// clipboard read. Ignore a browser that has already lost focus.
@@ -105,8 +123,6 @@ func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 		return nil, h.browserSelection(epoch, call.Host, peer, m)
 	case "clear":
 		h.browserClear(call.Host, m.Tab)
-	case "bye":
-		h.browserDisconnected(peer)
 	case "done":
 		h.browserDone(epoch, call.Host, m)
 	case "site":

@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -192,6 +193,23 @@ def external_files():
     return folder / f"{ID}.json", folder / ".oni-helper-external"
 
 
+def managed_external(marker):
+    if marker.is_symlink() or not marker.is_file():
+        return False
+    try:
+        data = marker.read_bytes()
+        version = json.loads(data).get("external_version")
+        records = [(file, v) for file, _, v, _ in PACKAGES]
+        # An upgrade may have already deleted the old bundled CRX. Trust the
+        # exact marker format and path, not the presence of an old package.
+        if (isinstance(version, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,3}", version)
+                and marker.stat().st_uid == os.getuid()):
+            records.append((BUNDLES / f"ryoku-{version}.crx", version))
+        return any(data == (json.dumps(external_record(file, v)) + "\n").encode() for file, v in records)
+    except (AttributeError, ValueError, OSError):
+        return False
+
+
 def external_status():
     path, marker = external_files()
     package = known_crx()
@@ -205,12 +223,10 @@ def external_status():
         record = json.loads(path.read_bytes())
         if record == package:
             return True, True
-        # Only migrate exact known Ryoku records. Keep any external owner's
-        # original bytes so disconnecting restores the previous installation.
         previous = any(record == external_record(file, version) for file, _, version, _ in PACKAGES[1:])
-        can_upgrade = (previous and package["external_version"] == VERSION and
-                       (not marker.exists() or marker.samefile(path)))
-        return can_upgrade, False
+        if marker.exists():
+            previous = marker.samefile(path) and (previous or managed_external(marker))
+        return previous and package["external_version"] == VERSION, False
     except (ValueError, OSError):
         return False, False
 
@@ -220,8 +236,7 @@ def remove_external():
     backup = path.parent / ".ryoku-before-oni-helper"
     if path.parent.is_symlink() or path.parent.parent.is_symlink() or backup.is_symlink():
         return
-    if not any(matches(marker, (json.dumps(external_record(file, version)) + "\n").encode())
-               for file, _, version, _ in PACKAGES):
+    if not managed_external(marker):
         return
     if not path.is_symlink() and path.exists() and marker.samefile(path):
         if backup.is_file():
@@ -277,7 +292,12 @@ def gecko_policy(browser):
 
 
 def gecko_entry():
-    return {"installation_mode": "normal_installed", "install_url": XPI.as_uri(), "default_area": "navbar"}
+    entry = {"installation_mode": "normal_installed", "install_url": XPI.as_uri()}
+    # Released 1.3.0 installers only remove the exact entry they know.
+    # The next version can set the toolbar placement in policy too.
+    if VERSION != "1.3.0":
+        entry["default_area"] = "navbar"
+    return entry
 
 
 def policy_marker(browser):
@@ -297,19 +317,24 @@ def saved_policy(marker, path):
     return None
 
 
+def owns_policy(browser, policy):
+    path, _, settings = policy
+    entry = settings.get(GECKO_ID)
+    return isinstance(entry, dict) and entry == saved_policy(policy_marker(browser), path)
+
+
 def gecko_status(browser):
     if not known_xpi() or not (policy := gecko_policy(browser)):
         return False, False
-    path, _, settings = policy
+    _, _, settings = policy
     if GECKO_ID in settings:
         installed = settings[GECKO_ID] == gecko_entry()
-        owned = settings[GECKO_ID] == saved_policy(policy_marker(browser), path) and isinstance(settings[GECKO_ID], dict)
-        return installed or owned, installed
+        return installed or owns_policy(browser, policy), installed
     wildcard = settings.get("*", {})
     return isinstance(wildcard, dict) and wildcard.get("installation_mode") != "blocked", False
 
 
-def change_policy(browser, remove=False):
+def change_policy(browser, remove=False, owned_only=False):
     marker = policy_marker(browser)
     policy = gecko_policy(browser)
     if policy is None:
@@ -326,13 +351,16 @@ def change_policy(browser, remove=False):
         marker.unlink()
         return
     owned = previous is not None and current == previous
-    if marker.is_symlink() or (marker.exists() and not owned):
+    if owned_only and (not owned or current == gecko_entry() or not known_xpi()):
+        return
+    stale = previous is not None and GECKO_ID not in settings
+    if marker.is_symlink() or (marker.exists() and not (owned or stale)):
         raise SystemExit("Browser policy changed. Check the Ryoku extension in your browser.")
     if (GECKO_ID in settings and not owned) or gecko_status(browser) != (True, False):
         raise SystemExit("The browser policy or signed extension changed during setup. Try again.")
     entry = gecko_entry()
     record = json.dumps({"file": str(path), "entry": entry}, sort_keys=True).encode()
-    old_record = marker.read_bytes() if owned else None
+    old_record = marker.read_bytes() if owned or stale else None
     path.parent.mkdir(mode=0o755, exist_ok=True)
     settings[GECKO_ID] = entry
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
@@ -347,11 +375,11 @@ def change_policy(browser, remove=False):
         raise
 
 
-def install(browser, row):
+def install(browser, row, owned_only=False):
     if gecko(browser):
         register("install", browser, BINARY)
         if row["automatic"] and gecko_status(browser) == (True, False):
-            change_policy(browser)
+            change_policy(browser, owned_only=owned_only)
     elif row["automatic"] and external_status() == (True, False):
         install_external()
         try:
@@ -478,9 +506,9 @@ def disconnected(browser):
     return DIST.parent / (".disconnected-" + ("gecko" if gecko(browser) else browser))
 
 
-def connect(browser):
+def connect(browser, owned_only=False):
     row = status(browser)
-    install(browser, row)
+    install(browser, row, owned_only=owned_only)
     path = disconnected(browser)
     if matches(path, b"disconnected\n"):
         path.unlink()
@@ -498,29 +526,36 @@ def connect(browser):
 
 
 def automatic_setup(default):
-    if not enabled():
-        return ""
+    selections_on = enabled()
     messages = []
     # Refresh existing connections even when another browser is now default.
     # Never launch a browser or set up an unused profile.
     for browser in BROWSERS:
         if not find_binary(browser) or disconnected(browser).exists():
             continue
-        if browser != default:
-            managed = (browser == "chromium" and status(browser)["registered"]
-                       or gecko(browser) and policy_marker(browser).is_file() and gecko_status(browser)[0])
-            if not managed:
+        try:
+            if not selections_on:
+                if gecko(browser):
+                    change_policy(browser, owned_only=True)
                 continue
-        root = native_dir(browser)
-        manifest = root / "ryoku_theme.json"
-        if manifest.exists() and not matches(manifest, host_data(browser)):
-            try:
-                old = json.loads(manifest.read_bytes())
-                if old.get("name") != "ryoku_theme" or Path(old.get("path", "")).name != "ryoku-browser-host":
+            if browser != default:
+                managed = (browser == "chromium" and status(browser)["registered"]
+                           or gecko(browser) and known_xpi() and (policy := gecko_policy(browser))
+                           and owns_policy(browser, policy))
+                if not managed:
                     continue
-            except (OSError, ValueError, TypeError, AttributeError):
-                continue
-        messages.append(connect(browser))
+            root = native_dir(browser)
+            manifest = root / "ryoku_theme.json"
+            if manifest.exists() and not matches(manifest, host_data(browser)):
+                try:
+                    old = json.loads(manifest.read_bytes())
+                    if old.get("name") != "ryoku_theme" or Path(old.get("path", "")).name != "ryoku-browser-host":
+                        continue
+                except (OSError, ValueError, TypeError, AttributeError):
+                    continue
+            messages.append(connect(browser, owned_only=browser != default))
+        except SystemExit as error:
+            messages.append(str(error))
     return " ".join(messages)
 
 

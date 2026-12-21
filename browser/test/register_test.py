@@ -145,9 +145,7 @@ class HubTest(unittest.TestCase):
         shutil.copytree(SCRIPT.parent / "packages", self.base / "packages")
 
     def desktop(self, browser):
-        xdg = self.bin / "xdg-settings"
-        xdg.write_text(f"#!/bin/sh\necho {browser}.desktop\n")
-        xdg.chmod(0o755)
+        self.default(browser)
         root = self.home / "Browser Files" / browser
         root.mkdir(parents=True)
         (root / "application.ini").write_text("[App]\nName=" + browser)
@@ -156,6 +154,11 @@ class HubTest(unittest.TestCase):
         exe.chmod(0o755)
         (self.bin / browser).symlink_to(exe)
         return root / "distribution/policies.json"
+
+    def default(self, browser):
+        xdg = self.bin / "xdg-settings"
+        xdg.write_text(f"#!/bin/sh\necho {browser}.desktop\n")
+        xdg.chmod(0o755)
 
     def test_default_zen_signed_policy_is_reversible_and_never_launches_a_browser(self):
         self.signed_packages()
@@ -183,22 +186,58 @@ class HubTest(unittest.TestCase):
         self.hub("remove", "zen")
         self.assertIn("blocked", policy.read_text())
 
-    def bump_xpi(self):
-        old = self.base / "packages/ryoku-1.3.0.xpi"
-        new = old.with_name("ryoku-1.4.0.xpi")
+    def bump_package(self, suffix):
+        old = self.base / f"packages/ryoku-1.3.0.{suffix}"
+        new = old.with_name(f"ryoku-1.4.0.{suffix}")
         old.rename(new)
         script = self.base / "register.py"
         script.write_text(script.read_text().replace('VERSION = "1.3.0"', 'VERSION = "1.4.0"'))
         return new
 
+    def test_setup_repairs_a_missing_gecko_entry_only_for_the_default_browser(self):
+        self.signed_packages()
+        stale = self.desktop("firefox")
+        self.hub("setup")
+        marker = self.base / ".policy-firefox"
+        saved = marker.read_bytes()
+        original = '{"policies":{"ExtensionSettings":{"other":{"installation_mode":"allowed"}}}}'
+        stale.write_text(original)
+
+        current = self.desktop("zen")
+        self.assertTrue(self.hub("setup")["zen"]["pending"])
+        self.assertTrue(current.is_file())
+        self.assertEqual(stale.read_text(), original)
+        self.assertEqual(marker.read_bytes(), saved)
+
+        stale.unlink()
+        stale.parent.rmdir()
+        self.default("firefox")
+        self.assertTrue(self.hub("setup")["firefox"]["pending"])
+        self.assertEqual(json.loads(stale.read_text())["policies"]["ExtensionSettings"]["ryoku-theme@ryoku.arch"],
+                         json.loads(saved)["entry"])
+
+    def test_setup_continues_after_a_browser_conflict(self):
+        self.signed_packages()
+        policy = self.desktop("zen")
+        self.hub("setup")
+        self.desktop("chromium")
+        launcher = self.external.parent.parent / "NativeMessagingHosts/oni-helper-browser-host"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text("edited launcher")
+        new = self.bump_package("xpi")
+        self.assertTrue(self.hub("setup")["zen"]["pending"])
+        self.assertIn(new.as_uri(), policy.read_text())
+        self.assertEqual(launcher.read_text(), "edited launcher")
+
     def test_setup_migrates_owned_gecko_policy_after_a_version_bump(self):
         self.signed_packages()
         policy = self.desktop("zen")
         self.hub("setup")
-        new = self.bump_xpi()
+        new = self.bump_package("xpi")
         rows = self.hub("setup")
         entry = json.loads(policy.read_text())["policies"]["ExtensionSettings"]["ryoku-theme@ryoku.arch"]
         self.assertEqual(entry["install_url"], new.as_uri())
+        self.assertEqual(entry["default_area"], "navbar")
         marker = json.loads((self.base / ".policy-zen").read_text())
         self.assertEqual(marker, {"file": str(policy), "entry": entry})
         self.assertTrue(rows["zen"]["pending"])
@@ -209,17 +248,22 @@ class HubTest(unittest.TestCase):
         self.signed_packages()
         policy = self.desktop("firefox")
         self.hub("setup")
-        self.bump_xpi()
+        self.bump_package("xpi")
         self.hub("remove", "firefox")
         self.assertNotIn("ryoku-theme@ryoku.arch", policy.read_text())
         self.assertFalse((self.base / ".policy-firefox").exists())
 
-    def test_gecko_pins_the_toolbar_button_by_default(self):
+    def test_current_gecko_policy_matches_what_older_installers_remove(self):
         self.signed_packages()
         policy = self.desktop("zen")
         self.hub("setup")
+        released_entry = {"installation_mode": "normal_installed",
+                          "install_url": (self.base / "packages/ryoku-1.3.0.xpi").as_uri()}
         entry = json.loads(policy.read_text())["policies"]["ExtensionSettings"]["ryoku-theme@ryoku.arch"]
-        self.assertEqual(entry.get("default_area"), "navbar")
+        self.assertEqual(entry, released_entry)
+        marker = self.base / ".policy-zen"
+        self.assertEqual(marker.read_bytes(), json.dumps({"file": str(policy), "entry": released_entry},
+                                                        sort_keys=True).encode())
         manifest = json.loads((self.dist / "firefox/manifest.json").read_text())
         self.assertEqual(manifest["browser_action"].get("default_area"), "navbar")
 
@@ -252,8 +296,55 @@ class HubTest(unittest.TestCase):
             row = self.hub("setup")["chromium"]
             self.assertTrue(row["pending"] and row["automatic"] and row["registered"])
             self.assertEqual(json.loads(self.external.read_text())["external_version"], "1.3.0")
+        new = self.bump_package("crx")
+        self.assertTrue(self.hub("setup")["chromium"]["pending"])
+        self.assertEqual(json.loads(self.external.read_text()),
+                         {"external_version": "1.4.0", "external_crx": str(new)})
+        self.assertTrue(self.external.samefile(self.external.with_name(".oni-helper-external")))
         self.hub("remove", "chromium")
         self.assertEqual(self.external.read_text(), old)
+
+    def test_disconnect_removes_owned_old_chromium_registration_without_a_crx(self):
+        self.signed_packages()
+        self.desktop("chromium")
+        self.hub("setup")
+        self.bump_package("crx").unlink()
+        self.hub("remove", "chromium")
+        self.assertFalse(self.external.exists())
+        self.assertFalse(self.external.with_name(".oni-helper-external").exists())
+
+    def test_setup_and_disconnect_preserve_a_separately_replaced_chromium_record(self):
+        self.signed_packages()
+        self.desktop("chromium")
+        self.hub("setup")
+        data = self.external.read_bytes()
+        self.external.unlink()
+        self.external.write_bytes(data)
+        self.bump_package("crx")
+        self.assertFalse(self.hub("setup")["chromium"]["automatic"])
+        self.hub("remove", "chromium")
+        self.assertEqual(self.external.read_bytes(), data)
+        self.assertFalse(self.external.with_name(".oni-helper-external").exists())
+
+    def test_setup_migrates_only_an_owned_gecko_policy_with_browser_selections_off(self):
+        self.signed_packages()
+        policy = self.desktop("zen")
+        self.hub("setup")
+        manifest = self.home / ".mozilla/native-messaging-hosts/ryoku_theme.json"
+        manifest.unlink()
+        foreign = self.desktop("firefox")
+        foreign.parent.mkdir()
+        existing = policy.read_bytes()
+        foreign.write_bytes(existing)
+        (self.config / "oni-helper").mkdir(parents=True)
+        (self.config / "oni-helper/settings.json").write_text(
+            '{"on":true,"helper":{"on":true,"browser":false}}')
+        new = self.bump_package("xpi")
+        self.assertTrue(self.hub("setup")["zen"]["pending"])
+        self.assertIn(new.as_uri(), policy.read_text())
+        self.assertEqual(foreign.read_bytes(), existing)
+        self.assertFalse((self.base / ".policy-firefox").exists())
+        self.assertFalse(manifest.exists())
 
     def test_setup_honors_disabled_browser_and_unknown_default(self):
         self.signed_packages()

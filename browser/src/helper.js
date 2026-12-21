@@ -264,6 +264,10 @@
   function onVisibility() {
     if (document.visibilityState === "hidden") clearVisibleSelection();
   }
+
+  function onBlur(e) {
+    if (e.isTrusted) clearVisibleSelection();
+  }
   const listeners = [
     ["mousedown", onDown],
     ["mouseup", onUp],
@@ -277,6 +281,7 @@
     if (active) return;
     active = true;
     for (const [t, f] of listeners) document.addEventListener(t, f, { capture: true, passive: true });
+    window.addEventListener("blur", onBlur);
     window.addEventListener("pagehide", clearVisibleSelection);
     restoreHighlights();
   }
@@ -285,6 +290,7 @@
     if (!active) return;
     active = false;
     for (const [t, f] of listeners) document.removeEventListener(t, f, { capture: true });
+    window.removeEventListener("blur", onBlur);
     window.removeEventListener("pagehide", clearVisibleSelection);
     clearVisibleSelection();
     writeSources.clear();

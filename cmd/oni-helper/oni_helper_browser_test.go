@@ -239,6 +239,24 @@ func TestOniHelperBrowserRequiresFocusedOwner(t *testing.T) {
 	}
 }
 
+func TestKeyboardPillKeepsSelectionWhileTakingFocus(t *testing.T) {
+	newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true)
+	if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"selection","tab":3,"text":"sample","url":"https://example.org/"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.open(); err != nil {
+		t.Fatal(err)
+	}
+	h.browserClear("firefox-77", 3)
+	if f := oniHelperTopicFrame(t, h); !f.Keyboard || f.Surface != "pill" || f.Selection.Text != "sample" {
+		t.Fatal("browser blur closed the keyboard-opened pill")
+	}
+	if h.browser != nil {
+		t.Fatal("browser blur left the shortcut selection cached")
+	}
+}
+
 func TestOniHelperBrowserProbeAnchor(t *testing.T) {
 	newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)

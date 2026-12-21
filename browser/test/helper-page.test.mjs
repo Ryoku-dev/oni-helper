@@ -76,7 +76,7 @@ function page(settings) {
       },
       onMessage: { addListener: (f) => (onMessage = f) },
     },
-    storage: { local: { get: (k, cb) => cb({ ryokuHelper: settings }), set: (v, cb) => cb && cb(), remove: (k, cb) => cb && cb() } },
+    storage: { local: { get: (_k, cb) => cb({ ryokuHelper: settings }), set: (_v, cb) => cb && cb(), remove: (_k, cb) => cb && cb() } },
   };
   const ctx = {
     chrome,
@@ -137,6 +137,18 @@ test("selection needs a trusted gesture and clears when the page hides", async (
   p.document.visibilityState = "hidden";
   p.fire("visibilitychange");
   assert.deepEqual(p.sent.map(m => m.type), ["selection", "clear"]);
+});
+
+test("selection clears when the page loses focus but remains visible", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const area = new Field("textarea", { value: "example" });
+  p.document.activeElement = area;
+  area.setSelectionRange(0, 7);
+  p.fire("mouseup");
+  await settle();
+  p.document.hasFocus = () => false;
+  p.fire("blur");
+  assert.deepEqual(p.sent.map(m => m.type), ["selection", "clear"], "focus loss did not clear the selection");
 });
 
 test("a selection in a text field is reported in write mode, and written back", async () => {

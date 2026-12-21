@@ -329,7 +329,7 @@ func (h *oniHelper) browserDisconnected(peer int) {
 func (h *oniHelper) clearBrowserLocked() {
 	h.browser = nil
 	h.pending = nil
-	if h.selection.Source == "browser" && h.frame.Surface == "pill" {
+	if h.selection.Source == "browser" && h.frame.Surface == "pill" && !h.frame.Keyboard {
 		h.clearLocked()
 		h.publishLocked()
 	}

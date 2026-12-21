@@ -90,13 +90,26 @@ func (d *daemon) oniHelperFocusedWindow() oniHelperWindow {
 	d.wmMu.Lock()
 	d.wmOutputs = state.Outputs
 	d.wmMu.Unlock()
+	return oniHelperWindowFromState(state)
+}
+
+func oniHelperWindowFromState(state wm.Snapshot) oniHelperWindow {
 	pid := oniFocusedPID(state)
+	win := oniHelperWindow{Output: state.FocusedOutput}
 	for _, w := range state.Windows {
-		if w.Pid == pid && pid > 0 && w.FocusOrder == 0 && w.Output == state.FocusedOutput {
-			return oniHelperWindow{ID: w.ID, App: w.AppID, Title: w.Title, Pid: w.Pid, Output: w.Output, X: w.X, Y: w.Y, Placed: w.Placed}
+		if w.FocusOrder != 0 || w.Output != state.FocusedOutput {
+			continue
+		}
+		if pid > 0 && w.Pid == pid {
+			return oniHelperWindow{ID: w.ID, App: w.AppID, Title: w.Title, Pid: pid, Output: w.Output, X: w.X, Y: w.Y, Placed: w.Placed}
+		}
+		// A compositor can report the browser class without a usable PID.
+		// Keep it for the exclusion check, not for accessibility or write-back.
+		if win.App == "" || browserAppID(w.AppID) != "" {
+			win.App = w.AppID
 		}
 	}
-	return oniHelperWindow{Output: state.FocusedOutput}
+	return win
 }
 
 // oniHelperOutputOrigin is an output's global logical origin.

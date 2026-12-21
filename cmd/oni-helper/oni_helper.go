@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -613,10 +612,17 @@ func (h *oniHelper) present(epoch uint64, sel oniHelperSelection, target *oniRep
 func (h *oniHelper) capture(win oniHelperWindow) (oniHelperSelection, *oniReplaceTarget, oniHelperAnchor, error) {
 	h.mu.Lock()
 	browser, settings := h.browser, h.settings
-	hosts := slices.Collect(maps.Keys(h.connected))
+	var hosts []int
+	if settings.browserOn() {
+		for peer, conn := range h.connected {
+			if conn.helper {
+				hosts = append(hosts, peer)
+			}
+		}
+	}
 	h.mu.Unlock()
-	ownsWindow := browser != nil && win.Pid > 0 && h.hostOwns(browser.hostPID, win.Pid)
-	if ownsWindow && settings.browserOn() && !settings.siteOff(browser.host2) && h.now().Sub(browser.at) < oniHelperBrowserFresh {
+	if settings.browserOn() && browser != nil && win.Pid > 0 && h.hostOwns(browser.hostPID, win.Pid) &&
+		!settings.siteOff(browser.host2) && h.now().Sub(browser.at) < oniHelperBrowserFresh {
 		sel := oniHelperSelection{
 			Text: browser.text, Mode: browser.mode, Source: "browser", App: win.App,
 			URL: browser.url, Host: browser.host2, Title: browser.title,
@@ -630,20 +636,19 @@ func (h *oniHelper) capture(win oniHelperWindow) (oniHelperSelection, *oniReplac
 	}
 	// Only the extension knows which site is active. Do not read around it
 	// through accessibility or PRIMARY when its selection is unavailable.
-	if win.Pid > 0 && !ownsWindow {
-		for _, peer := range hosts {
-			if h.hostOwns(peer, win.Pid) {
-				ownsWindow = true
-				break
-			}
-		}
-		if !ownsWindow && len(settings.DisabledSites) > 0 {
+	blocked := false
+	if win.Pid > 0 {
+		blocked = slices.ContainsFunc(hosts, func(peer int) bool { return h.hostOwns(peer, win.Pid) })
+	}
+	if !blocked && len(settings.DisabledSites) > 0 {
+		blocked = browserAppID(win.App) != ""
+		if !blocked && win.Pid > 0 {
 			exe, _ := os.Readlink(fmt.Sprintf("/proc/%d/exe", win.Pid))
-			ownsWindow = browserExeID(exe) != ""
+			blocked = browserExeID(exe) != ""
 		}
 	}
 	app := win.App
-	if ownsWindow {
+	if blocked {
 		return oniHelperSelection{Mode: "read", App: app}, nil, h.pointerAnchor(), nil
 	}
 	ctxt, err := h.readContext()

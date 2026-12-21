@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"testing"
 
 	wm "ryoku/oni/internal/wm"
@@ -44,6 +48,68 @@ func TestShortcutDoesNotFallBackInConnectedBrowser(t *testing.T) {
 				t.Fatalf("expected an empty shortcut capture: %q, %v", sel.Text, err)
 			}
 		})
+	}
+}
+
+func TestShortcutFallsBackWithoutSelectionCapableConnection(t *testing.T) {
+	for _, tc := range []struct{ name, features string }{
+		{"palette only", `["palette"]`}, {"paused", `["palette","helper"]`}, {"Browser off", `["palette","helper"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, h := newOniHelperTest(t, true)
+			hello := func(features string) {
+				if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","browser":"firefox","msg":{"type":"hello","features":`+features+`}}`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			hello(tc.features)
+			switch tc.name {
+			case "paused":
+				hello(`["palette"]`)
+			case "Browser off":
+				if err := d.settings.patch("oni.helper.browser", json.RawMessage(`false`)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.readText = func(bool) (string, error) { return "selected text", nil }
+			if sel, _, _, err := h.capture(h.focused()); err != nil || sel.Source != "primary" {
+				t.Fatalf("fallback lost the quote: %+v, %v", sel, err)
+			}
+		})
+	}
+}
+
+func TestShortcutRecognizesBrowserWithExclusions(t *testing.T) {
+	_, h := newOniHelperTest(t, true)
+	h.settings.DisabledSites = []string{"example.org"}
+	h.readText = func(bool) (string, error) { return "selected text", nil }
+	check := func(win oniHelperWindow, want string) {
+		t.Helper()
+		if sel, _, _, err := h.capture(win); err != nil || sel.Text != want {
+			t.Errorf("capture for %s: %q, want %q (%v)", win.App, sel.Text, want, err)
+		}
+	}
+	state := wm.Snapshot{FocusedOutput: "DP-1", Windows: []wm.Window{{Output: "DP-1", AppID: "app.zen_browser.zen"}}}
+	check(oniHelperWindowFromState(state), "")
+	binary, err := os.ReadFile("/usr/bin/sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ exe, want string }{{"zen", ""}, {"zenity", "selected text"}} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, tc.exe)
+		if err := os.WriteFile(path, binary, 0700); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(path, "30")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+		if err := os.WriteFile(filepath.Join(dir, "pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		check(oniHelperWindow{App: tc.exe + "-test", Pid: cmd.Process.Pid}, tc.want)
 	}
 }
 

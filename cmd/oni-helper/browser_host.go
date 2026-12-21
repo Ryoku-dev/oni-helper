@@ -49,22 +49,27 @@ func browserID(exe string, args []string) string {
 }
 
 func browserExeID(exe string) string {
-	switch {
-	case strings.Contains(exe, "/vivaldi"):
+	return browserAppID(filepath.Base(strings.TrimSuffix(exe, " (deleted)")))
+}
+
+func browserAppID(app string) string {
+	// Match register.py's browser binaries and their compositor app IDs.
+	switch strings.TrimSuffix(strings.ToLower(app), ".desktop") {
+	case "vivaldi", "vivaldi-stable", "vivaldi-bin", "com.vivaldi.vivaldi":
 		return "vivaldi"
-	case strings.Contains(exe, "/microsoft/msedge"), strings.Contains(exe, "/msedge"):
+	case "microsoft-edge", "microsoft-edge-stable", "msedge", "com.microsoft.edge":
 		return "microsoft-edge"
-	case strings.Contains(exe, "/librewolf"):
+	case "librewolf", "librewolf-bin", "io.gitlab.librewolf-community":
 		return "librewolf"
-	case strings.Contains(exe, "/chromium"):
+	case "chromium", "chromium-browser", "org.chromium.chromium":
 		return "chromium"
-	case strings.Contains(exe, "/brave"):
+	case "brave", "brave-browser", "brave-browser-stable", "com.brave.browser":
 		return "brave"
-	case strings.Contains(exe, "/google/chrome"):
+	case "chrome", "google-chrome", "google-chrome-stable", "com.google.chrome":
 		return "google-chrome"
-	case strings.Contains(exe, "/zen"):
+	case "zen", "zen-browser", "zen-bin", "app.zen_browser.zen":
 		return "zen"
-	case strings.Contains(exe, "/firefox"):
+	case "firefox", "firefox-esr", "firefox-bin", "org.mozilla.firefox":
 		return "firefox"
 	}
 	return ""

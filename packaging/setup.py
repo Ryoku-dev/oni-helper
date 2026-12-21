@@ -23,13 +23,16 @@ from shortcuts import (
     write,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve().parent
+ROOT = SHARE if HERE == SHARE else HERE.parent
 PREBUILT = ROOT / "bin/oni-helper"
 LAUNCHER = HOME / ".local/share/applications/dev.ryoku.OniHelper.desktop"
 ICON = HOME / ".local/share/icons/hicolor/scalable/apps/dev.ryoku.OniHelper.svg"
 UNIT = HOME / ".config/systemd/user/oni-helper.service"
 BROWSER = SHARE / "browser"
 KEYS = SHARE / "shortcuts.py"
+REMOVE = SHARE / "uninstall.sh"
+SETUP = SHARE / "setup.py"
 
 
 def run(*args):
@@ -62,7 +65,11 @@ def apply(install, add_shortcuts, no_start):
     want_binds = install and (add_shortcuts or bool(old.get("shortcuts")))
     files = {}
     if install:
+        if HERE == SHARE:
+            raise SystemExit("Install Oni Helper from Ryoni or a source checkout.")
         files[KEYS] = (ROOT / "packaging/shortcuts.py").read_bytes()
+        files[REMOVE] = (ROOT / "uninstall.sh").read_bytes()
+        files[SETUP] = Path(__file__).read_bytes()
         # Ryoni carries a built helper beside this script; a checkout builds one
         if PREBUILT.is_file():
             files[BINARY] = PREBUILT.read_bytes()
@@ -90,7 +97,7 @@ def apply(install, add_shortcuts, no_start):
                 if path.suffix in (".js", ".html", ".css", ".png"):
                     files[folder / "src" / path.name] = path.read_bytes()
     for path in owned.keys() | files.keys():
-        if path not in (BINARY, UNIT, LAUNCHER, ICON, KEYS):
+        if path not in (BINARY, UNIT, LAUNCHER, ICON, KEYS, REMOVE, SETUP):
             if ".." in path.parts or not (path.is_relative_to(SHARE / "ui") or path.is_relative_to(BROWSER)):
                 raise SystemExit(f"Invalid install record for {path}")
             for parent in path.parents:
@@ -110,7 +117,7 @@ def apply(install, add_shortcuts, no_start):
         if not no_start:
             run("systemctl", "--user", "disable", "--now", UNIT.name)
     for path, data in files.items():
-        write(path, data, 0o755 if path == BINARY else 0o644)
+        write(path, data, 0o755 if path in (BINARY, REMOVE) else 0o644)
     for path in owned.keys() - files.keys():
         path.unlink(missing_ok=True)
     if install:

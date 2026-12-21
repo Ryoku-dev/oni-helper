@@ -105,7 +105,10 @@ binds {{
         config.write_text("ONI_HELPER_MODEL=example")
         data = self.ui.parents[1] / "excerpts.json"
         data.write_text("[]")
-        self.invoke("--no-start", remove=True)
+        uninstall = self.ui.parents[1] / "uninstall.sh"
+        result = subprocess.run([uninstall, "--no-start"], cwd=self.home, env=self.env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(uninstall.exists())
         self.invoke("--no-start", remove=True)
         self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
         for path in (self.binary, self.ui, self.service):

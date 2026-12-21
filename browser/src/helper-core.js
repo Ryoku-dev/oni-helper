@@ -195,7 +195,7 @@
         };
       }
       case "clear":
-        return { type: "clear" };
+        return { type: "clear", reason: m.reason === "focus" ? "focus" : "" };
       case "page":
         return {
           type: "page",

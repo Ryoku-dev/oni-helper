@@ -65,6 +65,16 @@ func (h *oniHelper) registerCalls(d *daemon) {
 		}
 		return none(h.pointer(a.Output, a.X, a.Y))
 	})
+	call("focus", "helper-quick", func(raw json.RawMessage) (any, error) {
+		var a struct {
+			Seq  uint64 `json:"seq"`
+			Held bool   `json:"held"`
+		}
+		if err := decode(raw, &a); err != nil {
+			return nil, err
+		}
+		return h.pillFocus(a.Seq, a.Held), nil
+	})
 	call("dismiss", "helper-quick", func(json.RawMessage) (any, error) { h.dismiss(); return nil, nil })
 	call("run", "helper-run", func(raw json.RawMessage) (any, error) {
 		var a oniHelperRunRequest

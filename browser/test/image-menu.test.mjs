@@ -129,7 +129,15 @@ test("selection routing follows the active tab and focused window", async () => 
   assert.equal(posted.at(-1).type, "clear");
   await select();
   api.windows.onFocusChanged.emit(-1);
+  assert.equal(posted.at(-1).reason, "focus", "loss of browser focus was not marked");
+  api.tabs.onActivated.emit({ tabId: tab.id + 1, windowId: win.id });
   assert.equal(posted.at(-1).type, "clear");
+  assert.notEqual(posted.at(-1).reason, "focus", "tab switch after blur must still clear");
+  await select();
+  api.runtime.onMessage.emit({ type: "ryoku-helper", msg: { type: "clear", reason: "focus" } }, { id: "oni", tab, url });
+  assert.equal(posted.at(-1).reason, "focus", "page blur was not marked");
+  api.tabs.onUpdated.emit(tab.id, { status: "loading" });
+  assert.notEqual(posted.at(-1).reason, "focus", "navigation after blur must still clear");
   await select();
   api.tabs.onRemoved.emit(tab.id);
   assert.equal(posted.at(-1).type, "clear");

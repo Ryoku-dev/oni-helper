@@ -226,6 +226,7 @@ type oniHelper struct {
 	connected map[int]browserConnection // native hosts, by peer pid
 	copied    string
 	pending   *oniHelperBrowserSelection // waits for the pointer before it can be placed
+	pillHeld  bool
 
 	runGen  uint64
 	runStop context.CancelFunc
@@ -457,6 +458,7 @@ func (h *oniHelper) clearLocked() {
 	h.target = nil
 	h.copied = ""
 	h.pending = nil
+	h.pillHeld = false
 	h.undo = nil
 
 	h.first = oniHelperRunArgs{}

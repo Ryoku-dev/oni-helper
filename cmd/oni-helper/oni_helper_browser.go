@@ -90,8 +90,8 @@ func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 		// Older native hosts sent a bare hello only for selection-capable tabs.
 		helper := m.Features == nil || slices.Contains(m.Features, "helper")
 		h.connected[peer] = browserConnection{name: call.Browser, helper: helper}
-		if !helper && h.browser != nil && h.browser.hostPID == peer {
-			h.clearBrowserLocked()
+		if !helper {
+			h.clearPeerSelectionLocked(peer)
 		}
 		h.mu.Unlock()
 		return map[string]bool{"ok": true}, nil
@@ -122,7 +122,7 @@ func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 	case "selection":
 		return nil, h.browserSelection(epoch, call.Host, peer, m)
 	case "clear":
-		h.browserClear(call.Host, m.Tab)
+		h.browserClear(call.Host, m.Tab, m.Reason == "focus")
 	case "done":
 		h.browserDone(epoch, call.Host, m)
 	case "site":
@@ -304,32 +304,52 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 	return nil
 }
 
-// browserClear hides the pill of a tab whose selection went away; tab -1 is
-// every tab of the host (the browser closed).
-func (h *oniHelper) browserClear(host string, tab int64) {
+func (h *oniHelper) pillFocus(seq uint64, held bool) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	b := h.browser
-	if b == nil || b.host != host || (tab >= 0 && b.tab != tab) {
-		return
+	if !h.on || h.frame.Seq != seq || h.frame.Surface != "pill" || h.selection.browser == nil {
+		return false
 	}
-	h.clearBrowserLocked()
+	h.pillHeld = held
+	return true
+}
+
+// A focus handoff drops the shortcut cache, not the quote in Oni's own layer.
+// The quote still needs to hear about a later tab change or navigation.
+func (h *oniHelper) browserClear(host string, tab int64, focus bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if b := h.browser; b != nil && b.host == host && (tab < 0 || b.tab == tab) {
+		h.browser = nil
+		h.pending = nil
+	}
+	if b := h.selection.browser; b != nil && b.host == host && (tab < 0 || b.tab == tab) {
+		if !focus || !(h.frame.Keyboard || h.pillHeld) {
+			h.clearBrowserPillLocked()
+		}
+	}
 }
 
 // A browser can terminate its native host without a final message.
 func (h *oniHelper) browserDisconnected(peer int) {
 	h.mu.Lock()
-	delete(h.connected, peer)
 	defer h.mu.Unlock()
+	delete(h.connected, peer)
+	h.clearPeerSelectionLocked(peer)
+}
+
+func (h *oniHelper) clearPeerSelectionLocked(peer int) {
 	if h.browser != nil && h.browser.hostPID == peer {
-		h.clearBrowserLocked()
+		h.browser = nil
+		h.pending = nil
+	}
+	if b := h.selection.browser; b != nil && b.hostPID == peer {
+		h.clearBrowserPillLocked()
 	}
 }
 
-func (h *oniHelper) clearBrowserLocked() {
-	h.browser = nil
-	h.pending = nil
-	if h.selection.Source == "browser" && h.frame.Surface == "pill" && !h.frame.Keyboard {
+func (h *oniHelper) clearBrowserPillLocked() {
+	if h.frame.Surface == "pill" {
 		h.clearLocked()
 		h.publishLocked()
 	}

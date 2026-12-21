@@ -239,6 +239,49 @@ func TestOniHelperBrowserRequiresFocusedOwner(t *testing.T) {
 	}
 }
 
+func TestPassivePillFocusHandoff(t *testing.T) {
+	for _, cause := range []struct{ name, msg string }{
+		{"more", `{"type":"clear","tab":3}`},
+		{"off for this site", ""},
+		{"translate menu", `{"type":"clear","tab":3}`},
+		{"ask", `{"type":"clear","tab":3}`},
+	} {
+		t.Run(cause.name, func(t *testing.T) {
+			d, h := newOniHelperTest(t, true)
+			send := func(msg string) {
+				t.Helper()
+				if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":`+msg+`}`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			send(`{"type":"selection","tab":3,"text":"sample","url":"https://example.org/"}`)
+			if d.calls["oni.helper.focus"] == nil {
+				t.Fatal("passive pill cannot tell Oni it is taking focus")
+			}
+			if ok, err := oniHelperCall(t, d, "focus", `{"seq":1,"held":true}`); err != nil || ok != true {
+				t.Fatalf("focus handoff: %v, %v", ok, err)
+			}
+			send(`{"type":"clear","tab":3,"reason":"focus"}`)
+			if f := oniHelperTopicFrame(t, h); f.Surface != "pill" || f.Selection.Text != "sample" || h.browser != nil {
+				t.Fatal("browser blur closed the passive pill or left the shortcut cache")
+			}
+			if cause.msg == "" {
+				if _, err := oniHelperCall(t, d, "disable", `{"scope":"site"}`); err != nil {
+					t.Fatal(err)
+				}
+				if !h.siteDisabled("example.org") {
+					t.Fatal("site was not excluded")
+				}
+			} else {
+				send(cause.msg)
+			}
+			if f := oniHelperTopicFrame(t, h); f.Surface != "none" {
+				t.Fatal("real clear did not close the pill")
+			}
+		})
+	}
+}
+
 func TestKeyboardPillKeepsSelectionWhileTakingFocus(t *testing.T) {
 	newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)
@@ -248,7 +291,7 @@ func TestKeyboardPillKeepsSelectionWhileTakingFocus(t *testing.T) {
 	if err := h.open(); err != nil {
 		t.Fatal(err)
 	}
-	h.browserClear("firefox-77", 3)
+	h.browserClear("firefox-77", 3, true)
 	if f := oniHelperTopicFrame(t, h); !f.Keyboard || f.Surface != "pill" || f.Selection.Text != "sample" {
 		t.Fatal("browser blur closed the keyboard-opened pill")
 	}

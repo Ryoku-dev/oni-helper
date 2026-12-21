@@ -19,7 +19,7 @@
 
   const call = (obj, name, ...args) => core.call(api, obj, name, ...args);
   const HL_NAME = "ryoku-oni";
-  const HL_KEY = "ryokuHL:" + core.scrubURL(location.href);
+  const HL_KEY = `ryokuHL:${core.scrubURL(location.href)}`;
   const POINT_FRESH_MS = 800;
   const SETTLE_MS = 160;
 
@@ -41,7 +41,7 @@
   function send(msg) {
     try {
       call(api.runtime, "sendMessage", { type: "ryoku-helper", msg }).catch(() => {});
-    } catch (e) {
+    } catch {
       // extension reloaded underneath the page: stop quietly
       detach();
     }
@@ -54,7 +54,7 @@
     try {
       const cs = getComputedStyle(el);
       textSecurity = cs.getPropertyValue("-webkit-text-security") || "";
-    } catch (e) {
+    } catch {
       // detached element
     }
     const form = el.form || (el.closest && el.closest("form"));
@@ -118,7 +118,7 @@
         y += r.top + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.paddingTop) || 0);
         w = w.parent;
       }
-    } catch (e) {
+    } catch {
       // cross-origin parent
     }
     return { x, y };
@@ -140,7 +140,7 @@
       try {
         start = field.selectionStart;
         end = field.selectionEnd;
-      } catch (e) {
+      } catch {
         return null;
       }
       if (typeof start !== "number" || end <= start) return null;
@@ -252,13 +252,15 @@
     }
   }
 
-  function clearVisibleSelection() {
+  function clearVisibleSelection(focus = false) {
     clearTimeout(timer);
     gesture = 0;
     lastUp = null;
     dragging = false;
     sel = null;
-    clearReported();
+    if (focus) {
+      if (reported) send({ type: "clear", reason: "focus" });
+    } else clearReported();
   }
 
   function onVisibility() {
@@ -266,8 +268,9 @@
   }
 
   function onBlur(e) {
-    if (e.isTrusted) clearVisibleSelection();
+    if (e.isTrusted) clearVisibleSelection(true);
   }
+  const pageExit = () => clearVisibleSelection();
   const listeners = [
     ["mousedown", onDown],
     ["mouseup", onUp],
@@ -282,7 +285,7 @@
     active = true;
     for (const [t, f] of listeners) document.addEventListener(t, f, { capture: true, passive: true });
     window.addEventListener("blur", onBlur);
-    window.addEventListener("pagehide", clearVisibleSelection);
+    window.addEventListener("pagehide", pageExit);
     restoreHighlights();
   }
 
@@ -291,7 +294,7 @@
     active = false;
     for (const [t, f] of listeners) document.removeEventListener(t, f, { capture: true });
     window.removeEventListener("blur", onBlur);
-    window.removeEventListener("pagehide", clearVisibleSelection);
+    window.removeEventListener("pagehide", pageExit);
     clearVisibleSelection();
     writeSources.clear();
     lastEdit = null;
@@ -309,7 +312,7 @@
   function execInsert(text) {
     try {
       if (document.execCommand("insertText", false, text)) return true;
-    } catch (e) {
+    } catch {
       // not supported here
     }
     return false;
@@ -389,7 +392,7 @@
     pre.selectNodeContents(root);
     try {
       pre.setEnd(range.startContainer, range.startOffset);
-    } catch (e) {
+    } catch {
       return 0;
     }
     return pre.toString().length;
@@ -411,7 +414,7 @@
     try {
       hlSheet = new CSSStyleSheet();
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, hlSheet];
-    } catch (e) {
+    } catch {
       hlSheet = null;
       return;
     }
@@ -420,10 +423,10 @@
       // without the desktop's palette, the browser's own selection colours
       const bg = /^#[0-9a-f]{6}$/i.test(c.primary_container || "") ? c.primary_container : "Highlight";
       const fg = /^#[0-9a-f]{6}$/i.test(c.on_primary_container || "") ? c.on_primary_container : "HighlightText";
-      const rule = "background-color:" + bg + ";color:" + fg + ";";
+      const rule = `background-color:${bg};color:${fg};`;
       try {
-        hlSheet.replaceSync("::highlight(" + HL_NAME + "){" + rule + "}mark[data-ryoku-oni]{" + rule + "}");
-      } catch (e) {
+        hlSheet.replaceSync(`::highlight(${HL_NAME}){${rule}}mark[data-ryoku-oni]{${rule}}`);
+      } catch {
         // sheet gone with a navigation
       }
     });
@@ -441,8 +444,8 @@
     for (const { node } of nodes) {
       if (!range.intersectsNode(node)) continue;
       let n = node;
-      let start = node === range.startContainer ? range.startOffset : 0;
-      let end = node === range.endContainer ? range.endOffset : n.nodeValue.length;
+      const start = node === range.startContainer ? range.startOffset : 0;
+      const end = node === range.endContainer ? range.endOffset : n.nodeValue.length;
       if (end <= start) continue;
       if (start > 0) n = n.splitText(start);
       if (end - start < n.nodeValue.length) n.splitText(end - start);

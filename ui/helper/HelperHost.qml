@@ -55,8 +55,26 @@ PanelWindow {
     // working alike on every compositor). The pill alone never takes it; a
     // pinned window, the shrunk pill and the read-aloud pill take it only when
     // pressed, so the page keeps working around them.
-    readonly property bool modal: win.menuOpen || (win.stageNext === "" && (win.view === "composer" || win.view === "dict"
+    readonly property bool wantsKeys: win.menuOpen || (win.stageNext === "" && (win.view === "composer" || win.view === "dict"
         || (win.view === "window" && !win.pinned) || (win.view === "" && win.pillUp && !win.pillLeaving && win.ring)))
+    readonly property bool passiveBrowserPill: win.helper && win.helper.surface === "pill"
+        && win.sel.source === "browser" && !win.helper.frame.keyboard
+    property int heldSeq: -1
+    readonly property bool modal: win.wantsKeys && (!win.passiveBrowserPill || win.heldSeq === win.seenSeq)
+    onWantsKeysChanged: {
+        if (win.wantsKeys && win.passiveBrowserPill) {
+            // Wait for the daemon before the layer can cause browser blur.
+            const seq = win.seenSeq;
+            win.helper.call("focus", { seq, held: true }, (ok, held) => {
+                if (!ok || held !== true || win.seenSeq !== seq) return;
+                if (win.wantsKeys) { win.heldSeq = seq; win.takeKeys(); }
+                else win.helper.call("focus", { seq, held: false }, () => {});
+            });
+        } else if (!win.wantsKeys && win.heldSeq >= 0) {
+            win.helper.call("focus", { seq: win.heldSeq, held: false }, () => {});
+            win.heldSeq = -1;
+        }
+    }
     readonly property bool loose: win.stageNext === "" && ((win.view === "window" && win.pinned) || win.view === "shrunk" || win.reading)
     WlrLayershell.keyboardFocus: win.modal ? WlrKeyboardFocus.Exclusive : win.loose ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     function takeKeys() { Qt.callLater(win.focusSurface); }

@@ -300,11 +300,12 @@ function fromHostHelper(m) {
   if (msg.type === "dismiss") clearSelections(s => s.tab === m.tab);
 }
 
-function clearSelections(matches) {
+function clearSelections(matches, focus = false) {
   if (pendingSelection && matches(pendingSelection)) pendingSelection = null;
   if (!selected || !matches(selected)) return;
-  postHost({ type: "clear", tab: selected.tab, frame: selected.frame });
-  selected = null;
+  postHost({ type: "clear", tab: selected.tab, frame: selected.frame, ...(focus && { reason: "focus" }) });
+  // A tab change or navigation still needs to reach a pill that took focus.
+  if (!focus) selected = null;
 }
 
 async function forwardSelection(msg, senderTab) {
@@ -337,7 +338,7 @@ function fromContentHelper(m, sender) {
   const frame = typeof sender.frameId === "number" ? sender.frameId : 0;
   msg.tab = tab;
   msg.frame = frame;
-  if (msg.type === "clear") clearSelections(s => s.tab === tab && s.frame === frame);
+  if (msg.type === "clear") clearSelections(s => s.tab === tab && s.frame === frame, msg.reason === "focus");
   else if (msg.type === "selection") {
     if (sender.tab.active && allow(tab)) forwardSelection(msg, sender.tab);
   } else postHost(msg);
@@ -355,7 +356,7 @@ api.tabs.onUpdated?.addListener((tab, change) => {
   if (change.url || change.status === "loading") clearSelections(s => s.tab === tab);
 });
 api.tabs.onActivated?.addListener(({ tabId, windowId }) => clearSelections(s => s.windowId === windowId && s.tab !== tabId));
-api.windows.onFocusChanged?.addListener(windowId => clearSelections(s => s.windowId !== windowId));
+api.windows.onFocusChanged?.addListener(windowId => clearSelections(s => s.windowId !== windowId, windowId === -1));
 
 // --- Native host ------------------------------------------------------------
 

@@ -310,6 +310,10 @@ SYSTEM_BOUND = 90
 # One budget for every browser in a single uninstall, so two prompts cannot run
 # past the caller and be killed with a password dialog still open.
 CLEANUP_BOUND = 100
+# One Connect or Disconnect shares the same kind of deadline: it is a read, a verb,
+# a read and then the row list, which together used to add up past the 100 s Ryoni
+# gives a browser call. A few seconds under it leaves room for the answer to land.
+HUB_BOUND = 95
 SYSTEM_READ = 5
 
 
@@ -439,7 +443,7 @@ def change_policy(browser, remove=False, owned_only=False):
         raise
 
 
-def install(browser, row, owned_only=False):
+def install(browser, row, owned_only=False, until=None):
     if gecko(browser):
         register("install", browser, BINARY)
         # `signed` keeps the old reach of this call: with no add-on in this bundle
@@ -447,7 +451,7 @@ def install(browser, row, owned_only=False):
         # not open a password prompt for it. The system read is for the removal.
         if row["signed"] and row["system"] and not row["installed"] and not owned_only \
                 and not os.environ.get("ONI_HELPER_NO_SYSTEM_SETUP"):
-            answer = system_gecko(browser, "install")
+            answer = system_gecko(browser, "install", until)
             state, current = answer.state, answer.current
             if current:
                 pass
@@ -543,7 +547,7 @@ def has_extension(browser, profiles, required=None):
     return False
 
 
-def status(browser):
+def status(browser, until=None):
     info = BROWSERS[browser]
     profiles = [config() / info.profile]
     family = "firefox" if gecko(browser) else "chromium"
@@ -568,7 +572,7 @@ def status(browser):
         # The root half is read whatever this helper carries: Ryoni can be gone with
         # its add-on while the policy it added stays, and that is a row Disconnect
         # still has to finish rather than one to call clear.
-        answer = system_gecko(browser)
+        answer = system_gecko(browser, "status", until)
         state = answer.state
         system = answer.managed or state == UNKNOWN
         unknown = state == UNKNOWN
@@ -638,13 +642,13 @@ def disconnected(browser):
     return DIST.parent / (".disconnected-" + ("gecko" if gecko(browser) else browser))
 
 
-def connect(browser, owned_only=False):
-    row = status(browser)
-    install(browser, row, owned_only=owned_only)
+def connect(browser, owned_only=False, until=None):
+    row = status(browser, until)
+    install(browser, row, owned_only=owned_only, until=until)
     path = disconnected(browser)
     if matches(path, b"disconnected\n"):
         path.unlink()
-    row = status(browser)
+    row = status(browser, until)
     if row["pending"]:
         return (f"Restart {row['name']} to load Ryoku. " +
                 (f"Then open the Ryoku menu in {row['name']} and turn on Help with selections."
@@ -659,7 +663,7 @@ def connect(browser, owned_only=False):
     return "Enable Developer mode and choose Load unpacked."
 
 
-def automatic_setup(default):
+def automatic_setup(default, until=None):
     selections_on = enabled()
     messages = []
     # Refresh existing connections even when another browser is now default.
@@ -673,7 +677,7 @@ def automatic_setup(default):
                     change_policy(browser, owned_only=True)
                 continue
             if browser != default:
-                managed = (browser == "chromium" and status(browser)["registered"]
+                managed = (browser == "chromium" and status(browser, until)["registered"]
                            or gecko(browser) and known_xpi() and (policy := gecko_policy(browser))
                            and owns_policy(browser, policy))
                 if not managed:
@@ -687,13 +691,16 @@ def automatic_setup(default):
                         continue
                 except (OSError, ValueError, TypeError, AttributeError):
                     continue
-            messages.append(connect(browser, owned_only=browser != default))
+            messages.append(connect(browser, owned_only=browser != default, until=until))
         except SystemExit as error:
             messages.append(str(error))
     return " ".join(messages)
 
 
 def hub(args):
+    # Every read and the verb share this one deadline, so a browser call always
+    # answers for itself instead of being killed with a password dialog open.
+    until = time.monotonic() + HUB_BOUND
     try:
         message = ""
         for family in ("chromium", "firefox"):
@@ -701,16 +708,16 @@ def hub(args):
                 raise SystemExit("Reinstall Oni Helper to restore the browser extension files.")
         default = default_browser()
         if args == ["setup"]:
-            message = automatic_setup(default)
+            message = automatic_setup(default, until)
         elif args != ["list"]:
             if len(args) != 2 or args[0] not in ("install", "remove", "open") or args[1] not in BROWSERS:
                 raise SystemExit("Choose a supported browser and action.")
             action, browser = args
-            row = status(browser)
+            row = status(browser, until)
             if action == "open":
                 open_manager(browser)
             elif action == "install":
-                message = connect(browser)
+                message = connect(browser, until=until)
             else:
                 register("remove", browser, BINARY)
                 note = ""
@@ -719,12 +726,12 @@ def hub(args):
                     # Something to take back, or a read nobody could answer from:
                     # both ask root, and both get said to the person.
                     if row["system"]:
-                        after = system_gecko(browser, "remove").state
+                        after = system_gecko(browser, "remove", until).state
                         if after != ABSENT:
                             note = leftover_note(browser, after == UNKNOWN,
                                                  "Press Disconnect again and allow the administrator prompt, "
                                                  f"or run ryoku browser remove {browser}.")
-                    row = status(browser)
+                    row = status(browser, until)
                 write(disconnected(browser), b"disconnected\n", 0o600)
                 if browser == "chromium":
                     remove_external()
@@ -732,7 +739,7 @@ def hub(args):
                            "Oni reads nothing more from this browser. Restart it to finish disconnecting. Remove the extension in the browser if you no longer need it.")
             if action != "open" and gecko(browser):
                 message += " Firefox, Zen and LibreWolf share this connection."
-        rows = [dict(status(browser), default=browser == default) for browser in BROWSERS]
+        rows = [dict(status(browser, until), default=browser == default) for browser in BROWSERS]
         rows.sort(key=lambda item: (not item["default"], not item["available"]))
         print(json.dumps({"browsers": rows, "message": message}))
     except (SystemExit, OSError) as error:

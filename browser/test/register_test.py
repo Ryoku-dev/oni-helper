@@ -784,5 +784,83 @@ print(json.dumps({"took": time.monotonic() - started, "calls": calls}))
 
 
 
+class HubBudget(unittest.TestCase):
+    """One Connect or Disconnect runs a read, the privileged verb, a read again and
+    then the row list, each with its own bound. Ryoni waits 100 s for a browser
+    call, so these must share one deadline instead of adding up past it."""
+
+    SCRIPT = """
+import json, subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
+import register
+register.HUB_BOUND = 4
+register.SYSTEM_BOUND = 3
+register.SYSTEM_READ = 1
+register.find_binary = lambda browser: {"firefox": "/usr/lib/firefox/firefox"}.get(browser)
+calls = []
+def run(command, **kwargs):
+    if command[0] != "ryoku":
+        # xdg-settings is not here at all: it must not eat the budget.
+        raise OSError("no desktop answers")
+    verb = command[2]
+    calls.append([verb, kwargs["timeout"]])
+    time.sleep(kwargs["timeout"])
+    return subprocess.CompletedProcess(command, 0,
+        '{"available":true,"installed":false,"held":true}', "")
+register.subprocess.run = run
+started = time.monotonic()
+try:
+    register.hub(sys.argv[2:])
+except SystemExit:
+    pass
+print(json.dumps({"took": time.monotonic() - started, "calls": calls}))
+"""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="oni hub budget ")
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        base = self.home / ".local/share/oni-helper/browser"
+        for family in ("chromium", "firefox"):
+            shutil.copytree(SCRIPT.parent / "src", base / "dist" / family / "src")
+            shutil.copyfile(SCRIPT.parent / f"manifest.{family}.json", base / "dist" / family / "manifest.json")
+        self.bin = self.home / ".local/bin"
+        self.bin.mkdir(parents=True)
+        for name in ("oni-helper", "ryoku"):
+            path = self.bin / name
+            path.write_text("#!/bin/sh\nexit 0\n")
+            path.chmod(0o755)
+        self.base = base
+        self.env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / "config"),
+                        PATH=str(self.bin))
+
+    def signed(self):
+        shutil.copytree(SCRIPT.parent / "packages", self.base / "packages")
+
+    def budget(self, *args):
+        result = subprocess.run([sys.executable, "-B", "-c", self.SCRIPT, str(SCRIPT.parent), *args],
+                                cwd=self.base, env=self.env, capture_output=True, text=True,
+                                check=False, timeout=120)
+        self.assertNotIn("Traceback", result.stderr)
+        return json.loads(result.stdout.strip().splitlines()[-1])
+
+    def test_a_disconnect_stays_inside_the_runs_deadline(self):
+        answer = self.budget("remove", "firefox")
+        prompts = [wait for verb, wait in answer["calls"] if verb == "remove"]
+        self.assertEqual(len(prompts), 1, "the disconnect never asked root")
+        self.assertLessEqual(answer["took"], 4 + 0.6,
+                             f"the disconnect took {answer['took']:.1f} s over one bound of 4 s")
+        self.assertLessEqual(max(prompts), 4, "the verb was given more than the run has left")
+
+    def test_a_connect_stays_inside_the_runs_deadline(self):
+        self.signed()
+        answer = self.budget("install", "firefox")
+        prompts = [wait for verb, wait in answer["calls"] if verb == "install"]
+        self.assertEqual(len(prompts), 1, "the connect never asked root")
+        self.assertLessEqual(answer["took"], 4 + 0.6,
+                             f"the connect took {answer['took']:.1f} s over one bound of 4 s")
+        self.assertLessEqual(max(prompts), 4, "the verb was given more than the run has left")
+
+
 if __name__ == "__main__":
     unittest.main()

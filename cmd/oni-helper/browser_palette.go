@@ -32,6 +32,11 @@ func browserPalette(path string) map[string]any {
 	if len(colors) == 0 {
 		return nil
 	}
+	for _, role := range [][2]string{{"surface_bright", "surface_container_high"}, {"surface_dim", "surface_container_low"}} {
+		if colors[role[0]] == "" && colors[role[1]] != "" {
+			colors[role[0]] = colors[role[1]]
+		}
+	}
 	mode := "dark"
 	hex := strings.TrimPrefix(colors["surface"], "#")
 	if rgb, err := strconv.ParseUint(hex, 16, 24); err == nil && len(hex) == 6 {
@@ -45,6 +50,8 @@ func browserPalette(path string) map[string]any {
 
 var browserRoleKeys = [][2]string{
 	{"surface", "surface"},
+	{"surface_bright", "surfaceBright"},
+	{"surface_dim", "surfaceDim"},
 	{"surface_variant", "surfaceVariant"},
 	{"surface_container_lowest", "surfaceContainerLowest"},
 	{"surface_container_low", "surfaceContainerLow"},

@@ -175,6 +175,22 @@ func TestBrowserPalette(t *testing.T) {
 	}
 }
 
+func TestBrowserPaletteUsesContainerFallbacks(t *testing.T) {
+	for _, tc := range []struct{ extra, bright, dim string }{
+		{"", "#222222", "#111111"},
+		{`,"surfaceBright":"#444444","surfaceDim":"#333333"`, "#444444", "#333333"},
+	} {
+		path := filepath.Join(t.TempDir(), "colors.json")
+		if err := os.WriteFile(path, []byte(`{"surfaceContainerHigh":"#222222","surfaceContainerLow":"#111111"`+tc.extra+`}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		colors := browserPalette(path)["colors"].(map[string]string)
+		if colors["surface_bright"] != tc.bright || colors["surface_dim"] != tc.dim {
+			t.Fatalf("unexpected extended surfaces: %v", colors)
+		}
+	}
+}
+
 func TestBrowserIDs(t *testing.T) {
 	for exe, want := range map[string]string{
 		"/usr/lib/chromium/chromium": "chromium", "/opt/google/chrome/chrome": "google-chrome",

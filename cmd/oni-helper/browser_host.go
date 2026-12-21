@@ -253,6 +253,9 @@ func browserEvent(raw json.RawMessage, capable *bool) json.RawMessage {
 		// The theme-only build shares the same extension ID.
 		*capable = slices.Contains(head.Features, "helper")
 		if *capable {
+			if slices.Contains(head.Features, "field-id") {
+				return json.RawMessage(`{"type":"hello","features":["palette","helper","field-id"]}`)
+			}
 			return json.RawMessage(`{"type":"hello","features":["palette","helper"]}`)
 		}
 		return json.RawMessage(`{"type":"hello","features":["palette"]}`)

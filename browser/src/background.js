@@ -392,7 +392,7 @@ function disconnected() {
 }
 
 function hello() {
-  const features = consent && !paused ? ["palette", "helper"] : ["palette"];
+  const features = consent && !paused ? ["palette", "helper", "field-id"] : ["palette"];
   postHost({ type: "hello", ext: api.runtime.getManifest().version, features });
 }
 

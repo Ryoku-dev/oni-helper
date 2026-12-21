@@ -22,6 +22,8 @@ Bubble {
     property var turns: []
     property string phase: "writing"      // the last turn: writing | done | error | cancelled
     property bool write: false            // Replace and Insert can write back
+    property bool writeUpdateNeeded: false
+    readonly property string writeUpdateHelp: I18n.tr("Update the Ryoku browser extension to write here.")
     property bool pinned: false
     property bool ring: false
     property string cursor: ""
@@ -402,13 +404,21 @@ Bubble {
                         onClicked: root.primary()
                     }
                     Chip {
-                        visible: root.write
+                        visible: root.hasAnswer && root.writeUpdateNeeded
+                        text: I18n.tr("Replace")
+                        tier: "line"
+                        enabled: false
+                        Accessible.description: root.writeUpdateHelp
+                    }
+                    Chip {
+                        visible: root.write || (root.hasAnswer && root.writeUpdateNeeded)
                         text: I18n.tr("Insert below")
                         tier: "line"
-                        enabled: root.hasAnswer
+                        enabled: root.write && root.hasAnswer
+                        Accessible.description: root.writeUpdateNeeded ? root.writeUpdateHelp : ""
                         lit: root.lit("insert")
                         focusShown: root.lit("insert")
-                        onClicked: root.insert()
+                        onClicked: if (root.write) root.insert()
                     }
                     IconButton {
                         glyph: "volume_up"
@@ -420,6 +430,13 @@ Bubble {
                         onClicked: root.speak()
                     }
                 }
+            }
+            Text2 {
+                visible: root.hasAnswer && root.writeUpdateNeeded
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: root.writeUpdateHelp
+                color: Lithic.fg3
             }
             FollowUp {
                 id: followUp

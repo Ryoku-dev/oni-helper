@@ -27,9 +27,12 @@ import (
 const oniBrowserFrameLimit = 3 << 20
 const oniHelperBrowserFresh = 10 * time.Minute
 
+const browserWriteUpdate = "Update the Ryoku browser extension to write here."
+
 type browserConnection struct {
-	name   string
-	helper bool
+	name    string
+	helper  bool
+	fieldID bool
 }
 
 type oniHelperBrowserMessage struct {
@@ -89,7 +92,7 @@ func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 		}
 		// Older native hosts sent a bare hello only for selection-capable tabs.
 		helper := m.Features == nil || slices.Contains(m.Features, "helper")
-		h.connected[peer] = browserConnection{name: call.Browser, helper: helper}
+		h.connected[peer] = browserConnection{name: call.Browser, helper: helper, fieldID: slices.Contains(m.Features, "field-id")}
 		if !helper {
 			h.clearPeerSelectionLocked(peer)
 		}
@@ -256,7 +259,8 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 	b := &oniHelperBrowserSelection{
 		host: host, hostPID: peer, tab: m.Tab, frame: m.Frame, text: m.Text, mode: oniHelperMode(m.Mode),
 		field: m.Field, editable: m.Editable && m.Mode == "write" && m.Field != "" && len(m.Field) <= 80,
-		url: m.URL, host2: site, title: m.Title,
+		updateNeeded: m.Editable && m.Mode == "write" && m.Field == "",
+		url:          m.URL, host2: site, title: m.Title,
 		dpr: m.DPR, zoom: m.Zoom, point: m.Point,
 	}
 	if m.Rect != nil && m.Rect.W >= 0 && m.Rect.H >= 0 {
@@ -287,7 +291,7 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 		return nil
 	}
 	sel := oniHelperSelection{Text: b.text, Mode: b.mode, Source: "browser", App: win.App, URL: b.url, Host: site,
-		Title: b.title, Replace: b.editable, Chars: utf8.RuneCountInString(b.text), browser: b}
+		Title: b.title, Replace: b.editable, Update: b.updateNeeded, Chars: utf8.RuneCountInString(b.text), browser: b}
 	h.clearLocked()
 	h.browser = b
 	h.selection = sel
@@ -458,6 +462,10 @@ func (h *oniHelper) writeBack(text string, insert bool) error {
 		return errOniHelperOff
 	}
 	if b := h.selection.browser; b != nil {
+		if b.updateNeeded {
+			h.mu.Unlock()
+			return errors.New(browserWriteUpdate)
+		}
 		if !b.editable || h.settings.siteOff(b.host2) {
 			h.mu.Unlock()
 			return errOniReplaceUnavailable

@@ -407,6 +407,44 @@ func jsonNumber(v float64) string {
 	return string(b)
 }
 
+func TestLegacyBrowserKeepsCopyWithoutWriting(t *testing.T) {
+	d, h := newOniHelperTest(t, true)
+	const help = "Update the Ryoku browser extension to write here."
+	for _, raw := range []string{
+		`{"host":"firefox-77","browser":"firefox","msg":{"type":"hello","ext":"1.3.0","features":["palette","helper"]}}`,
+		`{"host":"firefox-77","browser":"firefox","msg":{"type":"selection","tab":5,"text":"draft","mode":"write","editable":true,"url":"https://example.org/"}}`,
+	} {
+		if _, err := oniHelperBrowser(t, d, 77, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, err := d.dispatch(1, request{Method: "browser.status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes, _ := state.(map[string]any)["write"].(map[string]string)
+	if writes["firefox"] != "update needed" {
+		t.Errorf("browser status did not report update needed: %v", writes)
+	}
+	for _, op := range []string{"replace", "insert"} {
+		if _, err := oniHelperCall(t, d, op, `{"text":"reply"}`); err == nil || err.Error() != help {
+			t.Errorf("legacy %s did not explain the extension update: %v", op, err)
+		}
+	}
+	if f := oniHelperTopicFrame(t, h); f.Selection.Replace {
+		t.Fatal("legacy extension offered a write")
+	}
+	h.copyText = func(text string) error {
+		if text != "reply" {
+			t.Errorf("unexpected copy: %q", text)
+		}
+		return nil
+	}
+	if _, err := oniHelperCall(t, d, "copy", `{"text":"reply"}`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestOniHelperBrowserReadOnlyCannotReplace(t *testing.T) {
 	newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)

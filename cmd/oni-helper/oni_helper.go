@@ -73,6 +73,7 @@ type oniHelperSelection struct {
 	Host     string `json:"host"`
 	Title    string `json:"title"`
 	Replace  bool   `json:"replace"`
+	Update   bool   `json:"updateNeeded,omitempty"`
 	Chars    int    `json:"chars"`
 }
 
@@ -175,18 +176,19 @@ func (s oniHelperSettings) browserOn() bool { return s.Browser == nil || *s.Brow
 // oniHelperBrowserSelection is the last selection a browser reported, kept so
 // both shortcuts can reach it, and so Replace knows where to write.
 type oniHelperBrowserSelection struct {
-	host     string
-	hostPID  int
-	tab      int64
-	frame    int64
-	field    string
-	text     string
-	mode     string
-	editable bool
-	url      string
-	host2    string // the page's host name
-	title    string
-	at       time.Time
+	host         string
+	hostPID      int
+	tab          int64
+	frame        int64
+	field        string
+	text         string
+	mode         string
+	editable     bool
+	updateNeeded bool
+	url          string
+	host2        string // the page's host name
+	title        string
+	at           time.Time
 	// placement data kept until the pointer is known
 	rect   *oniHelperRect
 	point  *oniHelperPoint
@@ -628,7 +630,7 @@ func (h *oniHelper) capture(win oniHelperWindow) (oniHelperSelection, *oniReplac
 		sel := oniHelperSelection{
 			Text: browser.text, Mode: browser.mode, Source: "browser", App: win.App,
 			URL: browser.url, Host: browser.host2, Title: browser.title,
-			Replace: browser.editable, Chars: utf8.RuneCountInString(browser.text), browser: browser,
+			Replace: browser.editable, Update: browser.updateNeeded, Chars: utf8.RuneCountInString(browser.text), browser: browser,
 		}
 		anchor := browser.anchor
 		if anchor.Kind == "" || anchor.Kind == "probe" && browser.point == nil {

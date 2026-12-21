@@ -97,16 +97,22 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 		h := d.oniHelper
 		h.mu.Lock()
 		features := map[string][]string{}
+		write := map[string]string{}
 		for _, host := range h.connected {
 			connected[host.name] = connected[host.name] || host.helper && prefs.Enabled && prefs.Browser
 			if host.helper {
 				features[host.name] = []string{"palette", "helper"}
+				if !host.fieldID {
+					write[host.name] = "update needed"
+				} else if write[host.name] == "" {
+					write[host.name] = "ready"
+				}
 			} else if _, ok := features[host.name]; !ok {
 				features[host.name] = []string{"palette"}
 			}
 		}
 		h.mu.Unlock()
-		return map[string]any{"preferences": prefs, "connected": connected, "features": features}, nil
+		return map[string]any{"preferences": prefs, "connected": connected, "features": features, "write": write}, nil
 	case "preferences":
 		return d.settings.preferences(nil)
 	case "configure", "enable", "disable", "browser.enable", "browser.disable":

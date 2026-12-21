@@ -1055,6 +1055,7 @@ PanelWindow {
             turns: win.turns
             phase: win.phase
             write: win.sel.mode === "write" && win.sel.replace === true
+            writeUpdateNeeded: win.sel.updateNeeded === true
             pinned: win.pinned
             onSettings: win.openSettings()
             onClose: win.closeAll()

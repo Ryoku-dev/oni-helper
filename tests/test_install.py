@@ -343,7 +343,9 @@ binds {{
         self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
         self.legacy()
         self.env["OWNER"] = "generated"
-        self.assertIn("does not authorize", self.invoke("--no-start", fail=True))
+        refusal = self.invoke("--no-start", fail=True)
+        self.assertIn("Ryoku does not let this account change", refusal)
+        self.assertNotIn(str(self.home), refusal, "an absolute path is not a message")
         self.assertIn("Mod+Shift+O", self.user.read_text())
         self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
 
@@ -351,9 +353,18 @@ binds {{
         # Ryoni shows the installer's last line, so a refusal must read as words.
         self.stub("ryoku", 'echo "ryoku $*" >> "$HOME/calls"\nexit 1')
         error = self.invoke("--no-start", fail=True)
-        self.assertIn("Ryoku did not answer whether you own", error)
+        self.assertIn("Ryoku did not answer whether this account owns", error)
+        self.assertIn("your own Ryoku session", error)
+        self.assertNotIn(str(self.home), error, "an absolute path is not a message")
         self.assertNotIn("returned non-zero exit status", error)
         self.assertFalse(self.binary.exists())
+
+    def test_a_failed_tool_call_is_not_the_python_repr(self):
+        # systemctl failing reached the owner as Command '[...]' returned ...
+        self.stub("systemctl", 'echo "systemctl $*" >> "$HOME/calls"\nexit 5')
+        error = self.invoke("--shortcuts", fail=True)
+        self.assertIn("Oni Helper could not run systemctl --user", error)
+        self.assertNotIn("non-zero exit status", error)
 
     def test_do_not_write_through_ui_symlink(self):
         elsewhere = self.home / "elsewhere"

@@ -36,7 +36,12 @@ SETUP = SHARE / "setup.py"
 
 
 def run(*args):
-    subprocess.run(args, check=True)
+    # A CalledProcessError repr is a Python line; the person gets the tool, and
+    # the one thing they can do about it.
+    try:
+        subprocess.run(args, check=True)
+    except subprocess.CalledProcessError:
+        raise SystemExit(f"Oni Helper could not run {' '.join(args[:2])}. Try again, or restart this computer first.")
 
 
 def digest(data):
@@ -62,7 +67,7 @@ def apply(install, add_shortcuts, no_start):
         return
     old = json.loads(RECEIPT.read_text()) if RECEIPT.exists() else {}
     owned = {HOME / name: value for name, value in old.get("files", {}).items()}
-    owner(UNIT)
+    owner(UNIT, "the Oni Helper service file")
     want_binds = install and (add_shortcuts or bool(old.get("shortcuts")))
     files = {}
     if install:

@@ -24,16 +24,19 @@ PREVIOUS = ["SUPER + slash", COMMAND + " toggle"]
 FAILURES = (OSError, ValueError, subprocess.SubprocessError)
 
 
-def owner(path):
-    # A refusal arrives as a non-zero exit; say who to ask instead of leaking
-    # the subprocess line, which Ryoni shows as the install error.
+def owner(path, what):
+    # A refusal arrives as a non-zero exit. Say what was refused and who to ask,
+    # in words: Ryoni shows the installer's last line, so a path or a subprocess
+    # repr lands on screen as it is.
     try:
         result = subprocess.check_output(["ryoku", "owner", str(path), "--json"])
     except (OSError, subprocess.SubprocessError):
-        raise SystemExit(f"Ryoku did not answer whether you own {path}. Run this from your own Ryoku session.")
+        raise SystemExit(f"Ryoku did not answer whether this account owns {what}. "
+                         "Run this from your own Ryoku session.")
     verdict, = json.loads(result)
     if verdict["class"] not in ("user", "seed") or verdict.get("edit") != str(path):
-        raise SystemExit(f"Ryoku does not authorize edits to {path}")
+        raise SystemExit(f"Ryoku does not let this account change {what}. "
+                         "Run this from your own Ryoku session.")
 
 
 def check_file(path):
@@ -137,7 +140,7 @@ def drop_legacy_block():
     """Take out the niri block an earlier install wrote, if that file is still there."""
     if not LEGACY.is_file() or BEGIN not in LEGACY.read_text():
         return
-    owner(LEGACY)
+    owner(LEGACY, "your niri shortcut file")
     check_file(LEGACY)
     text = LEGACY.read_text()
     binary = json.dumps(str(BINARY), ensure_ascii=False)

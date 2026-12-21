@@ -304,6 +304,21 @@ class HubTest(unittest.TestCase):
         self.hub("remove", "chromium")
         self.assertEqual(self.external.read_text(), old)
 
+    def test_setup_upgrades_each_earlier_system_chromium_record(self):
+        self.signed_packages()
+        self.desktop("chromium")
+        self.external.parent.mkdir(parents=True)
+        for version in ("1.1.0", "1.2.0"):
+            with self.subTest(version=version):
+                old = json.dumps({"external_crx": "/usr/share/ryoku/browser/ryoku-theme.crx",
+                                  "external_version": version})
+                self.external.write_text(old)
+                self.assertTrue(self.hub("setup")["chromium"]["pending"])
+                self.assertEqual(json.loads(self.external.read_text())["external_version"], "1.3.0")
+                self.hub("remove", "chromium")
+                self.assertEqual(self.external.read_text(), old)
+                (self.base / ".disconnected-chromium").unlink()
+
     def test_disconnect_removes_owned_old_chromium_registration_without_a_crx(self):
         self.signed_packages()
         self.desktop("chromium")

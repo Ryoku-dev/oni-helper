@@ -163,18 +163,23 @@ class HubTest(unittest.TestCase):
     def test_default_system_gecko_asks_ryoku_for_the_signed_policy(self):
         self.signed_packages()
         ryoku = self.bin / "ryoku"
-        ryoku.write_text('''#!/bin/sh
-case "$*" in
-  "browser status firefox"|"browser status zen")
-    if [ -f "$HOME/$3-installed" ]; then echo '{"available":true,"installed":true}';
-    else echo '{"available":true,"installed":false}'; fi ;;
-  "browser install firefox"|"browser install zen")
-    printf '%s\\n' "$*" >> "$HOME/requests"
-    : > "$HOME/$3-installed"
-    echo '{"available":true,"installed":true}' ;;
-  *) exit 4 ;;
-esac
-''')
+        # Only the stub directory is on PATH, so this fake uses shell builtins.
+        # An install leaves <name>-on; a remove leaves <name>-off instead.
+        ryoku.write_text("""#!/bin/sh
+name=$3
+if [ "$1$2" = "browserinstall" ]; then
+    echo "$*" >> "$HOME/requests"; : > "$HOME/$name-on"
+elif [ "$1$2" = "browserremove" ]; then
+    echo "$*" >> "$HOME/requests"; : > "$HOME/$name-off"
+elif [ "$1$2" != "browserstatus" ]; then
+    exit 4
+fi
+if [ -e "$HOME/$name-on" ] && [ ! -e "$HOME/$name-off" ]; then
+    echo '{"available":true,"installed":true}'
+else
+    echo '{"available":true,"installed":false}'
+fi
+""")
         ryoku.chmod(0o755)
         for browser in ("firefox", "zen"):
             with self.subTest(browser=browser):
@@ -184,7 +189,11 @@ esac
                 row = self.hub("setup")[browser]
                 self.assertTrue(row["pending"] and row["registered"])
                 self.hub("setup")
-        self.assertEqual((self.home / "requests").read_text().splitlines(), ["browser install firefox", "browser install zen"])
+        self.assertEqual((self.home / "requests").read_text().split(), "browser install firefox browser install zen".split())
+        row = self.hub("remove", "firefox")["firefox"]
+        self.assertFalse(row["installed"])
+        self.assertTrue(row["registered"] is False)
+        self.assertEqual((self.home / "requests").read_text().splitlines()[-1], "browser remove firefox")
 
     def test_default_zen_signed_policy_is_reversible_and_never_launches_a_browser(self):
         self.signed_packages()

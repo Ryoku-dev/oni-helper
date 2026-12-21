@@ -593,6 +593,7 @@ def hub(args):
             if len(args) != 2 or args[0] not in ("install", "remove", "open") or args[1] not in BROWSERS:
                 raise SystemExit("Choose a supported browser and action.")
             action, browser = args
+            row = status(browser)
             if action == "open":
                 open_manager(browser)
             elif action == "install":
@@ -601,10 +602,13 @@ def hub(args):
                 register("remove", browser, BINARY)
                 if gecko(browser):
                     change_policy(browser, remove=True)
+                    if row["system"]:
+                        system_gecko(browser, "remove")
+                        row = status(browser)
                 write(disconnected(browser), b"disconnected\n", 0o600)
                 if browser == "chromium":
                     remove_external()
-                message = "Restart the browser to finish disconnecting. Remove the extension in the browser if you no longer need it."
+                message = "Oni reads nothing more from this browser. Restart it to finish disconnecting. Remove the extension in the browser if you no longer need it."
             if action != "open" and gecko(browser):
                 message += " Firefox, Zen and LibreWolf share this connection."
         rows = [dict(status(browser), default=browser == default) for browser in BROWSERS]

@@ -710,6 +710,7 @@ func (h *oniHelper) siteDisabled(host string) bool {
 
 func (s oniHelperSettings) siteOff(host string) bool {
 	return host != "" && slices.ContainsFunc(s.DisabledSites, func(site string) bool {
+		site = oniStoredSiteHost(site)
 		return host == site || strings.HasSuffix(host, "."+site)
 	})
 }
@@ -823,13 +824,14 @@ func (h *oniHelper) setSiteOff(host string, off bool) error {
 	h.mu.Lock()
 	sites := slices.Clone(h.settings.DisabledSites)
 	h.mu.Unlock()
-	if slices.Contains(sites, host) == off {
+	matches := func(site string) bool { return oniStoredSiteHost(site) == host }
+	if slices.ContainsFunc(sites, matches) == off {
 		return nil
 	}
 	if off {
 		sites = append(sites, host)
 	} else {
-		sites = slices.DeleteFunc(sites, func(site string) bool { return site == host })
+		sites = slices.DeleteFunc(sites, matches)
 	}
 	return h.patchSetting("disabledSites", sites)
 }

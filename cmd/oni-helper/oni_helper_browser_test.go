@@ -214,7 +214,7 @@ func TestOniHelperBrowserSelectionPlacesPill(t *testing.T) {
 func TestBrowserSiteCanBeIncludedAgain(t *testing.T) {
 	newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)
-	if err := d.settings.patch("oni.helper.disabledSites", json.RawMessage(`["first.example","keep.example"]`)); err != nil {
+	if err := d.settings.patch("oni.helper.disabledSites", json.RawMessage(`["First.Example","https://First.Example:443/path","*.first.example.","keep.example"]`)); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -222,7 +222,10 @@ func TestBrowserSiteCanBeIncludedAgain(t *testing.T) {
 			t.Fatalf("Include again was rejected: %v", err)
 		}
 	}
-	if h.siteDisabled("first.example") || !h.siteDisabled("keep.example") {
+	h.mu.Lock()
+	sites := strings.Join(h.settings.DisabledSites, ",")
+	h.mu.Unlock()
+	if sites != "keep.example" || h.siteDisabled("first.example") || !h.siteDisabled("keep.example") {
 		t.Fatal("including a site did not preserve the other exclusions")
 	}
 }
@@ -365,10 +368,10 @@ func TestOniHelperBrowserReplaceAndUndo(t *testing.T) {
 		t.Fatal("replace did not carry the thread's field identity")
 	}
 	req := msg["req"].(float64)
-	if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"done","tab":5,"req":`+jsonNumber(req)+`,"op":"replace","ok":true}}`); err != nil {
+	if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"done","tab":5,"req":`+jsonNumber(req)+`,"op":"replace","ok":true,"background":true}}`); err != nil {
 		t.Fatal(err)
 	}
-	if f := oniHelperTopicFrame(t, h); !f.Undo || f.Notice != "Replaced" {
+	if f := oniHelperTopicFrame(t, h); !f.Undo || f.Notice != "Replaced in example.org" {
 		t.Fatalf("after done: undo %t notice %q", f.Undo, f.Notice)
 	}
 	if _, err := oniHelperCall(t, d, "undo", `{}`); err != nil {

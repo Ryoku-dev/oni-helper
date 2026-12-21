@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,27 +37,28 @@ type browserConnection struct {
 }
 
 type oniHelperBrowserMessage struct {
-	Features []string        `json:"features"`
-	Data     string          `json:"data"`
-	Type     string          `json:"type"`
-	Tab      int64           `json:"tab"`
-	Frame    int64           `json:"frame"`
-	Field    string          `json:"field"`
-	Text     string          `json:"text"`
-	Rect     *oniHelperRectF `json:"rect"`
-	Point    *oniHelperPoint `json:"point"`
-	DPR      float64         `json:"dpr"`
-	Zoom     float64         `json:"zoom"`
-	Mode     string          `json:"mode"`
-	Editable bool            `json:"editable"`
-	URL      string          `json:"url"`
-	Title    string          `json:"title"`
-	Req      uint64          `json:"req"`
-	Op       string          `json:"op"`
-	OK       bool            `json:"ok"`
-	Reason   string          `json:"reason"`
-	Origin   string          `json:"origin"`
-	Off      *bool           `json:"off"`
+	Features   []string        `json:"features"`
+	Data       string          `json:"data"`
+	Type       string          `json:"type"`
+	Tab        int64           `json:"tab"`
+	Frame      int64           `json:"frame"`
+	Field      string          `json:"field"`
+	Text       string          `json:"text"`
+	Rect       *oniHelperRectF `json:"rect"`
+	Point      *oniHelperPoint `json:"point"`
+	DPR        float64         `json:"dpr"`
+	Zoom       float64         `json:"zoom"`
+	Mode       string          `json:"mode"`
+	Editable   bool            `json:"editable"`
+	URL        string          `json:"url"`
+	Title      string          `json:"title"`
+	Req        uint64          `json:"req"`
+	Op         string          `json:"op"`
+	OK         bool            `json:"ok"`
+	Reason     string          `json:"reason"`
+	Origin     string          `json:"origin"`
+	Off        *bool           `json:"off"`
+	Background bool            `json:"background"`
 }
 
 type oniHelperRectF struct {
@@ -209,6 +211,16 @@ func oniHelperSiteHost(raw string) string {
 		return ""
 	}
 	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+}
+
+var oniSiteRule = regexp.MustCompile(`^(?:[a-z][a-z0-9+.-]*://)?(?:\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*)\.?(?::[0-9]+)?(?:[/?#]|$)`)
+
+func oniStoredSiteHost(rule string) string {
+	rule = strings.ToLower(strings.TrimSpace(rule))
+	if m := oniSiteRule.FindStringSubmatch(rule); m != nil {
+		return m[1]
+	}
+	return rule
 }
 
 // Only the selected pixels go into the composer. Do not carry over a text
@@ -384,11 +396,19 @@ func (h *oniHelper) browserDone(epoch uint64, host string, m oniHelperBrowserMes
 	case "replace":
 		h.undo = pending
 		h.frame.Undo = true
-		h.setNoticeLocked("Replaced")
+		if m.Background {
+			h.setNoticeLocked("Replaced in " + pending.browser.host2)
+		} else {
+			h.setNoticeLocked("Replaced")
+		}
 	case "insert":
 		h.undo = nil
 		h.frame.Undo = false
-		h.setNoticeLocked("Inserted")
+		if m.Background {
+			h.setNoticeLocked("Inserted in " + pending.browser.host2)
+		} else {
+			h.setNoticeLocked("Inserted")
+		}
 	case "undo":
 		h.undo = nil
 		h.frame.Undo = false

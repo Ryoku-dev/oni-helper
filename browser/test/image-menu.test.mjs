@@ -20,13 +20,13 @@ async function extension(firefox = false, withMenus = true, permissions) {
     cb(fn(...args));
   };
   const port = { onMessage: event(), onDisconnect: event(), postMessage: m => posted.push(m) };
-  const storage = {}, themes = [], badges = [];
+  const storage = {}, themes = [], badges = [], titles = [];
   const api = {
     runtime: { id: "oni", getManifest: () => permissions ? JSON.parse(source("manifest.firefox.json")) : {},
       getURL: path => "moz-extension://oni/" + path, onMessage: event(), connectNative: () => port },
     permissions: { getAll: async () => ({data_collection: permissions}), onAdded: event(), onRemoved: event() },
     storage: { onChanged: event(), local: { get: method(() => storage), set(data) { Object.assign(storage, data); } } },
-    [firefox ? "browserAction" : "action"]: { setBadgeText: method(data => badges.push(data.text)) },
+    [firefox ? "browserAction" : "action"]: { setBadgeText: method(data => badges.push(data.text)), setTitle: method(data => titles.push(data.title)) },
     theme: firefox ? { update: async data => themes.push(data), reset: async () => themes.push(null) } : undefined,
     contextMenus: { onClicked: event(), removeAll: method(() => menus.splice(0)), create: m => menus.push(m) },
     windows: { get: method(() => win), onFocusChanged: event() },
@@ -78,7 +78,7 @@ async function extension(firefox = false, withMenus = true, permissions) {
     api.runtime.onMessage.emit({ type, ...extra }, { id: "oni", url: api.runtime.getURL("src/popup.html"), ...sender }, value => {result = value});
     return result;
   };
-  return { tab, win, api, context, popup, port, posted, storage, themes, badges, settings, click, menus, requests, sent, images: () => posted.filter(m => m.type === "image") };
+  return { tab, win, api, context, popup, port, posted, storage, themes, badges, titles, settings, click, menus, requests, sent, images: () => posted.filter(m => m.type === "image") };
 }
 
 for (const family of ["chromium", "firefox"]) {
@@ -141,6 +141,15 @@ test("selection routing follows the active tab and focused window", async () => 
   await select();
   api.tabs.onRemoved.emit(tab.id);
   assert.equal(posted.at(-1).type, "clear");
+});
+
+test("write confirmations report whether their tab is in the background", async () => {
+  const { api, tab, posted } = await extension();
+  for (const active of [true, false]) {
+    tab.active = active;
+    api.runtime.onMessage.emit({ type: "ryoku-helper", msg: { type: "done", op: "replace", req: 1, ok: true } }, {id: "oni", tab, url});
+    assert.equal(posted.at(-1).background, !active, "write completion lost the tab's visibility");
+  }
 });
 
 test("a trusted popup can include a previously excluded site", async () => {
@@ -226,11 +235,12 @@ test("unreadable images relay an empty attachment, never a URL or an oversized f
 
 test("Firefox palette needs no page consent, and only a trusted, enabled popup opens Oni", async () => {
   const granted = [];
-  const { api, storage, themes, badges, popup, port, posted, menus, tab } = await extension(true, true, granted);
+  const { api, storage, themes, badges, titles, popup, port, posted, menus, tab } = await extension(true, true, granted);
   const state = () => popup("ryoku-helper-state");
   assert.equal(state().enabled, false);
   assert.equal(state().consent, false);
-  assert.equal(badges.at(-1), "!", "missing selection consent did not show a badge");
+  assert.equal(badges.at(-1), "•", "missing selection consent did not show an attention dot");
+  assert.equal(titles.at(-1), "Allow Oni to read selections");
   assert.equal(menus.length, 0);
   popup("ryoku-compose");
   port.onMessage.emit({colors:{ surface: "#eeeef2", primary: "#4056AB", onSurface: "#101030", error: "red;}", "a;": "#ab1234" }});
@@ -246,6 +256,9 @@ test("Firefox palette needs no page consent, and only a trusted, enabled popup o
   await api.permissions.onAdded.emit();
   await settle();
   assert.equal(state().enabled, true);
+  assert.equal(badges.at(-1), "");
+  assert.equal(titles.at(-1), "Ryoku");
+  assert.equal(posted.findLast(m => m.type === "hello").features.includes("field-id"), true);
   assert.equal(menus.length, 1);
   popup("ryoku-compose", {}, {tab});
   popup("ryoku-compose", {}, {url: "https://reader.example/"});

@@ -325,6 +325,27 @@ func TestClipboardOfferWithPasswordHintIsNotRead(t *testing.T) {
 	}
 }
 
+func TestClipboardDropsTextWhenOfferChanges(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	script := `#!/bin/sh
+marker="${0}.read"
+if [ "$1" = --list-types ]; then
+  printf 'text/plain\n'
+  if [ -f "$marker" ]; then printf 'x-kde-passwordManagerHint\n'; fi
+else
+  touch "$marker"
+  printf 'sample clipboard text'
+fi
+`
+	if err := os.WriteFile(filepath.Join(bin, "wl-paste"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := oniReadSelection(false); err == nil || text != "" {
+		t.Fatal("clipboard text survived a changed offer")
+	}
+}
+
 func TestOniHelperDisabledAppRefuses(t *testing.T) {
 	newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)

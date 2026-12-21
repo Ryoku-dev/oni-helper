@@ -38,14 +38,20 @@ func oniReadSelection(primary bool) (string, error) {
 	defer cancel()
 	args := []string{"--no-newline", "--type", "text/plain"}
 	if primary {
-		args = append(args, "--primary")
-	} else {
-		types, err := oniPaste(ctx, "--list-types")
-		if err != nil || strings.Contains(strings.ToLower(types), "x-kde-passwordmanagerhint") {
-			return "", errors.New("Clipboard text is unavailable")
-		}
+		return oniPaste(ctx, append(args, "--primary")...)
 	}
-	return oniPaste(ctx, args...)
+	types, err := oniPaste(ctx, "--list-types")
+	if err != nil || strings.Contains(strings.ToLower(types), "x-kde-passwordmanagerhint") {
+		return "", errors.New("Clipboard text is unavailable")
+	}
+	text, err := oniPaste(ctx, args...)
+	if err != nil {
+		return "", err
+	}
+	if after, err := oniPaste(ctx, "--list-types"); err != nil || after != types {
+		return "", errors.New("Clipboard text is unavailable")
+	}
+	return text, nil
 }
 
 func oniPaste(ctx context.Context, args ...string) (string, error) {

@@ -118,7 +118,9 @@ let paused = false;
 let initialized = false;
 function syncHelper() {
   const action = api.action || api.browserAction;
-  if (action?.setBadgeText) call(action, "setBadgeText", { text: desktop.enabled && !consent ? "!" : "" }).catch(() => {});
+  const needsConsent = desktop.enabled && !consent;
+  if (action?.setBadgeText) call(action, "setBadgeText", { text: needsConsent ? "•" : "" }).catch(() => {});
+  if (action?.setTitle) call(action, "setTitle", { title: needsConsent ? "Allow Oni to read selections" : "Ryoku" }).catch(() => {});
   applyHelperSettings({
     enabled: initialized && desktop.enabled && consent && !paused,
     disabledSites: desktop.disabledSites,
@@ -341,7 +343,10 @@ function fromContentHelper(m, sender) {
   if (msg.type === "clear") clearSelections(s => s.tab === tab && s.frame === frame, msg.reason === "focus");
   else if (msg.type === "selection") {
     if (sender.tab.active && allow(tab)) forwardSelection(msg, sender.tab);
-  } else postHost(msg);
+  } else {
+    if (msg.type === "done") msg.background = sender.tab.active === false;
+    postHost(msg);
+  }
 }
 
 // The popup's "off on this site" goes to the desktop, which owns the list, so

@@ -35,8 +35,9 @@ to restore it. If the registration changed independently, inspect it first.
 
 The `ryoku_theme` native host sends the current Ryoku palette on connection
 and when it changes. Firefox applies the palette to browser controls via
-`browser.theme.update`. The content script exposes palette roles as CSS
-variables and can recolor pages when enabled in the popup.
+`browser.theme.update`. Pages get no styles while **Recolor web pages** is
+off. Turning it on applies just the page background, text and link colors;
+the extension does not expose palette variables to pages.
 
 ## Oni Helper
 

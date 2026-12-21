@@ -442,7 +442,11 @@ def change_policy(browser, remove=False, owned_only=False):
 def install(browser, row, owned_only=False):
     if gecko(browser):
         register("install", browser, BINARY)
-        if row["system"] and not row["installed"] and not owned_only and not os.environ.get("ONI_HELPER_NO_SYSTEM_SETUP"):
+        # `signed` keeps the old reach of this call: with no add-on in this bundle
+        # there is nothing for the root half to put in the browser, so a Connect must
+        # not open a password prompt for it. The system read is for the removal.
+        if row["signed"] and row["system"] and not row["installed"] and not owned_only \
+                and not os.environ.get("ONI_HELPER_NO_SYSTEM_SETUP"):
             answer = system_gecko(browser, "install")
             state, current = answer.state, answer.current
             if current:
@@ -561,14 +565,18 @@ def status(browser):
         if signed:
             path = XPI
         automatic, external = gecko_status(browser)
-        if signed and not automatic and gecko_policy(browser) is None:
-            answer = system_gecko(browser)
-            state, external = answer.state, answer.current
-            # A read that did not answer still counts as Ryoku's browser: only the
-            # privileged verb can say what it holds, so it is the row's one action.
-            system = answer.managed or state == UNKNOWN
-            unknown = state == UNKNOWN
-            automatic = system
+        # The root half is read whatever this helper carries: Ryoni can be gone with
+        # its add-on while the policy it added stays, and that is a row Disconnect
+        # still has to finish rather than one to call clear.
+        answer = system_gecko(browser)
+        state = answer.state
+        system = answer.managed or state == UNKNOWN
+        unknown = state == UNKNOWN
+        # A read that did not answer still counts as Ryoku's browser: only the
+        # privileged verb can say what it holds, so it is the row's one action.
+        if system and not automatic and gecko_policy(browser) is None:
+            external = answer.current
+            automatic = True
     elif browser == "chromium":
         signed = known_crx() is not None
     required = VERSION if external and (gecko(browser) or (known_crx() or {}).get("external_version") == VERSION) else None

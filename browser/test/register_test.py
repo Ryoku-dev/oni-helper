@@ -573,7 +573,9 @@ fi
         (self.bin / browser).symlink_to("/usr/bin/false")
 
     def requests(self):
-        return (self.home / "requests").read_text().splitlines()
+        # A run that asked root for nothing leaves no file at all.
+        path = self.home / "requests"
+        return path.read_text().splitlines() if path.exists() else []
 
     def hub_message(self, *args):
         command = [sys.executable, "-I", "register.py", "hub", *args]
@@ -647,6 +649,29 @@ echo '{"available":true,"installed":false,"held":true}'
         self.assertIn("browser remove firefox", self.requests())
         self.assertTrue((self.home / "taken-back").exists(), "the removal never asked root")
         self.assertEqual(self.cleanup().stderr, "")
+
+    def test_a_disconnect_after_the_package_left_still_asks_root(self):
+        # Ryoni can leave with the add-on it carried while its root-owned policy
+        # stays in the browser. That row is still Ryoku's, and Disconnect is still
+        # the one control that finishes it, so the system state is read whatever
+        # this helper's own package says.
+        self.system_browser()
+        self.system_ryoku()
+        self.assertTrue(self.hub("setup")["firefox"]["installed"])
+        shutil.rmtree(self.base / "packages")
+        self.assertTrue(self.hub("list")["firefox"]["system"], "the row forgot whose browser it is")
+        self.hub("remove", "firefox")
+        self.assertIn("browser remove firefox", self.requests())
+        self.assertTrue((self.home / "firefox-off").exists(), "the disconnect never took the policy back")
+
+    def test_a_connect_without_the_bundled_addon_never_asks_root(self):
+        # The system read is for the removal. An install has nothing to put in the
+        # browser once the signed add-on went away with Ryoni, so no password here.
+        self.system_browser()
+        self.system_ryoku()
+        shutil.rmtree(self.base / "packages")
+        self.hub("install", "firefox")
+        self.assertNotIn("browser install firefox", self.requests())
 
     def test_uninstall_reports_a_system_policy_it_could_not_take_back(self):
         self.system_browser()

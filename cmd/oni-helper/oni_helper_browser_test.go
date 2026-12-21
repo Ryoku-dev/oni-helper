@@ -211,6 +211,22 @@ func TestOniHelperBrowserSelectionPlacesPill(t *testing.T) {
 	}
 }
 
+func TestBrowserSiteCanBeIncludedAgain(t *testing.T) {
+	newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true)
+	if err := d.settings.patch("oni.helper.disabledSites", json.RawMessage(`["first.example","keep.example"]`)); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":{"type":"site","origin":"https://first.example","off":false}}`); err != nil {
+			t.Fatalf("Include again was rejected: %v", err)
+		}
+	}
+	if h.siteDisabled("first.example") || !h.siteDisabled("keep.example") {
+		t.Fatal("including a site did not preserve the other exclusions")
+	}
+}
+
 func TestOniHelperBrowserRequiresFocusedOwner(t *testing.T) {
 	newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)

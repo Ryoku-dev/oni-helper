@@ -235,7 +235,7 @@ func browserEvent(raw json.RawMessage, capable *bool) json.RawMessage {
 		Type     string   `json:"type"`
 		Features []string `json:"features"`
 		Origin   string   `json:"origin"`
-		Off      bool     `json:"off"`
+		Off      *bool    `json:"off"`
 	}
 	if err := json.Unmarshal(raw, &head); err != nil {
 		return nil
@@ -258,7 +258,7 @@ func browserEvent(raw json.RawMessage, capable *bool) json.RawMessage {
 	case "site":
 		// Version 1.1.0 sends a bare hostname. The daemon expects an
 		// origin and takes only its hostname, regardless of the scheme.
-		if !head.Off || head.Origin == "" || len(head.Origin) > 253 || strings.ContainsAny(head.Origin, " /:@?#\\") {
+		if head.Off == nil || head.Origin == "" || len(head.Origin) > 253 || strings.ContainsAny(head.Origin, " /:@?#\\") {
 			return nil
 		}
 		head.Origin = "https://" + head.Origin

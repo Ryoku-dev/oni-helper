@@ -188,9 +188,11 @@ async function registerHelper() {
   }
 }
 
-function injectOpenTabs() {
+function injectOpenTabs(previousSites) {
   eachTab((t) => {
-    if (t.incognito || core.siteOff(core.hostOf(t.url), helper.disabledSites)) return;
+    const host = core.hostOf(t.url);
+    if (t.incognito || !helper.enabled || core.siteOff(host, helper.disabledSites)) return;
+    if (previousSites && !core.siteOff(host, previousSites)) return;
     if (api.scripting && api.scripting.executeScript) {
       call(api.scripting, "executeScript", { target: { tabId: t.id, allFrames: true }, files: HELPER_FILES }).catch(() => {});
     } else if (api.tabs.executeScript) {
@@ -278,7 +280,7 @@ function applyHelperSettings(next) {
     if (was.enabled !== helper.enabled) await syncImageMenu().catch(() => {});
     if (helper.enabled) {
       await registerHelper();
-      if (!was.enabled) injectOpenTabs();
+      injectOpenTabs(was.enabled ? was.disabledSites : null);
     } else {
       await unregisterHelper();
     }
@@ -345,7 +347,7 @@ function fromContentHelper(m, sender) {
 // every browser agrees; the new list comes back as settings.
 function siteOffFromPopup(m) {
   const host = core.normHost(m.host);
-  if (host) postHost({ type: "site", origin: host, off: true });
+  if (host) postHost({ type: "site", origin: host, off: m.off !== false });
 }
 
 api.tabs.onRemoved?.addListener(tab => clearSelections(s => s.tab === tab));

@@ -106,6 +106,10 @@ func TestBrowserBridge(t *testing.T) {
 	if m := call("oni.helper.browser", "site"); m["origin"] != "https://example.net" {
 		t.Fatalf("%+v", m)
 	}
+	send(`{"type":"site","origin":"example.net","off":false}`)
+	if m := call("oni.helper.browser", "site"); m["origin"] != "https://example.net" || m["off"] != false {
+		t.Fatal("Include again did not reach the daemon")
+	}
 	event(`{"browser":{"host":"chromium-43","tab":1,"msg":{"type":"insert","text":"wrong host"}}}`)
 	event(`{"browser":{"host":"*","tab":5,"msg":{"type":"replace","text":"broadcast denied"}}}`)
 	event(`{"browser":{"host":"chromium-42","tab":12,"msg":{"type":"replace","text":"hello","tab":44}}}`)

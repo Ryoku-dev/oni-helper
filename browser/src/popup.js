@@ -10,7 +10,8 @@ const selections = $("selections");
 let state;
 let host = "";
 let refreshId = 0;
-let waitingForSite = false;
+let waitingForSite = null;
+const exclusion = () => host && state.disabledSites.find(site => core.siteOff(host, [site]));
 
 function notice(message = "") {
   $("notice").textContent = message;
@@ -37,19 +38,20 @@ function render() {
   $("retry").hidden = connected;
   selections.checked = enabled;
   selections.disabled = !desktop;
-  const excluded = host && core.siteOff(host, disabledSites);
-  if (excluded) waitingForSite = false;
+  const excluded = exclusion();
+  if (waitingForSite && disabledSites.includes(waitingForSite.host) === waitingForSite.off) waitingForSite = null;
   $("site").hidden = !enabled || !host;
   $("host").textContent = host;
   $("host").title = host;
-  $("exclude").textContent = excluded ? "Excluded" : waitingForSite ? "Excluding…" : "Exclude site";
-  $("exclude").disabled = !!excluded || waitingForSite;
+  $("exclude").textContent = waitingForSite ? (waitingForSite.off ? "Excluding…" : "Including…") : excluded ? "Include again" : "Exclude site";
+  $("exclude").disabled = !!waitingForSite;
   $("compose").hidden = !enabled || !!excluded;
   let hint;
   if (!connected) hint = "Connect this browser in Ryoni settings, then reconnect here.";
   else if (!desktop) hint = "Turn on Oni Helper and browser access in Ryoni settings.";
   else if (!enabled) hint = "Allow selected text, images and page addresses to reach Oni Helper on this computer.";
-  else if (excluded) hint = "This site is excluded from Oni in all connected browsers.";
+  else if (excluded) hint = excluded === host ? "This site is excluded from Oni in all connected browsers."
+    : `This site is covered by the exclusion for ${excluded}. Include again removes that exclusion.`;
   else if (!host) hint = "Selections work on regular web pages. You can still open Oni here.";
   else hint = "Select text or right-click an image to ask Oni.";
   $("hint").textContent = hint;
@@ -78,7 +80,7 @@ async function init() {
     call(api.tabs, "query", { active: true, currentWindow: true }),
   ]);
   const tab = tabs[0];
-  if (tab && !tab.incognito && core.pageAllowed(tab.url)) host = core.hostOf(tab.url);
+  if (tab && !tab.incognito && core.pageAllowed(tab.url)) host = core.normHost(core.hostOf(tab.url));
   paint(prefs.ryokuPalette);
   $("theme-row").hidden = !api.theme?.update;
   $("follow").checked = prefs.followTheme !== false;
@@ -123,17 +125,18 @@ $("retry").addEventListener("click", async () => {
 });
 
 $("exclude").addEventListener("click", async () => {
-  if (!host || !state.enabled) return;
+  if (!host || !state.enabled || waitingForSite) return;
   notice();
-  waitingForSite = true;
+  const excluded = exclusion();
+  waitingForSite = { host: excluded || core.normHost(host), off: !excluded };
   render();
-  await request("ryoku-helper-site-off", { host }).catch(() => {});
+  await request("ryoku-helper-site-off", waitingForSite).catch(() => {});
   setTimeout(async () => {
     await refresh();
     if (waitingForSite) {
-      waitingForSite = false;
+      waitingForSite = null;
       render();
-      notice("Oni did not confirm this exclusion. Try again.");
+      notice("Oni did not confirm the site change. Try again.");
     }
   }, 1500);
 });

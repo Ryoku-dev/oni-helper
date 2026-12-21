@@ -211,6 +211,7 @@ type oniHelperUndo struct {
 
 type oniHelper struct {
 	mu       sync.Mutex
+	siteMu   sync.Mutex
 	bg       sync.WaitGroup // everything started in the background
 	d        *daemon
 	topic    *stateTopic
@@ -807,11 +808,27 @@ func (h *oniHelper) setModel(model string) error {
 	return h.patchSetting("model.quick", model)
 }
 
+func (h *oniHelper) setSiteOff(host string, off bool) error {
+	h.siteMu.Lock()
+	defer h.siteMu.Unlock()
+	h.mu.Lock()
+	sites := slices.Clone(h.settings.DisabledSites)
+	h.mu.Unlock()
+	if slices.Contains(sites, host) == off {
+		return nil
+	}
+	if off {
+		sites = append(sites, host)
+	} else {
+		sites = slices.DeleteFunc(sites, func(site string) bool { return site == host })
+	}
+	return h.patchSetting("disabledSites", sites)
+}
+
 // disable turns the helper off for now, for a site, for an app or everywhere.
 func (h *oniHelper) disable(scope string) error {
 	h.mu.Lock()
 	sel := h.selection
-	sites := slices.Clone(h.settings.DisabledSites)
 	apps := slices.Clone(h.settings.DisabledApps)
 	h.mu.Unlock()
 	switch scope {
@@ -823,10 +840,7 @@ func (h *oniHelper) disable(scope string) error {
 			return errors.New("This selection is not on a website")
 		}
 		h.dismiss()
-		if slices.Contains(sites, sel.Host) {
-			return nil
-		}
-		return h.patchSetting("disabledSites", append(sites, sel.Host))
+		return h.setSiteOff(sel.Host, true)
 	case "app":
 		if sel.App == "" {
 			return errors.New("Oni Helper cannot tell which app this is")

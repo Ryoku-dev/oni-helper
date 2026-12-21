@@ -53,7 +53,7 @@ type oniHelperBrowserMessage struct {
 	OK       bool            `json:"ok"`
 	Reason   string          `json:"reason"`
 	Origin   string          `json:"origin"`
-	Off      bool            `json:"off"`
+	Off      *bool           `json:"off"`
 }
 
 type oniHelperRectF struct {
@@ -127,18 +127,10 @@ func (h *oniHelper) browserCall(peer int, raw json.RawMessage) (any, error) {
 		h.browserDone(epoch, call.Host, m)
 	case "site":
 		host := oniHelperSiteHost(m.Origin)
-		if !m.Off || host == "" {
+		if m.Off == nil || host == "" {
 			return nil, errors.New("Could not read the site")
 		}
-		h.mu.Lock()
-		sites := append([]string(nil), h.settings.DisabledSites...)
-		h.mu.Unlock()
-		for _, site := range sites {
-			if site == host {
-				return map[string]bool{"ok": true}, nil
-			}
-		}
-		if err := h.patchSetting("disabledSites", append(sites, host)); err != nil {
+		if err := h.setSiteOff(host, *m.Off); err != nil {
 			return nil, err
 		}
 	default:
@@ -213,7 +205,7 @@ func oniHelperSiteHost(raw string) string {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return ""
 	}
-	return strings.ToLower(u.Hostname())
+	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 }
 
 // Only the selected pixels go into the composer. Do not carry over a text

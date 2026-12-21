@@ -135,6 +135,30 @@ test("selection routing follows the active tab and focused window", async () => 
   assert.equal(posted.at(-1).type, "clear");
 });
 
+test("a trusted popup can include a previously excluded site", async () => {
+  const { popup, posted, settings, tab } = await extension();
+  await settings(true, ["reader.example"]);
+  const elements = new Map();
+  const getElementById = (id) => {
+    if (!elements.has(id)) elements.set(id, { toggleAttribute() {}, addEventListener(type, fn) { this[type] = fn; } });
+    return elements.get(id);
+  };
+  const chrome = {
+    runtime: { sendMessage: ({ type, ...fields }, callback) => callback(popup(type, fields)) },
+    tabs: { query: (_, callback) => callback([tab]) },
+    storage: { local: { get: (_, callback) => callback({}) }, onChanged: { addListener() {} } },
+  };
+  const ctx = vm.createContext({ chrome, document: { getElementById }, URL, setTimeout() {} });
+  vm.runInContext(source("src/helper-core.js"), ctx);
+  vm.runInContext(source("src/popup.js"), ctx);
+  await settle();
+  const button = elements.get("exclude");
+  assert.equal(button.textContent, "Include again");
+  assert.equal(button.disabled, false);
+  await button.click();
+  assert.deepEqual(structuredClone(posted.at(-1)), { type: "site", origin: "reader.example", off: false });
+});
+
 test("missing menu permission leaves the helper settings relay intact", async () => {
   const ext = await extension(false, false);
   await ext.settings(false);

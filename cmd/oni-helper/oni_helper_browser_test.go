@@ -434,8 +434,8 @@ func TestLegacyBrowserKeepsCopyWithoutWriting(t *testing.T) {
 			t.Errorf("legacy %s did not explain the extension update: %v", op, err)
 		}
 	}
-	if f := oniHelperTopicFrame(t, h); f.Selection.Replace {
-		t.Fatal("legacy extension offered a write")
+	if f := oniHelperTopicFrame(t, h); f.Selection.Replace || !f.Selection.Update {
+		t.Fatal("legacy selection did not offer the update hint instead of a write")
 	}
 	h.copyText = func(text string) error {
 		if text != "reply" {
@@ -445,6 +445,15 @@ func TestLegacyBrowserKeepsCopyWithoutWriting(t *testing.T) {
 	}
 	if _, err := oniHelperCall(t, d, "copy", `{"text":"reply"}`); err != nil {
 		t.Fatal(err)
+	}
+	var capable bool
+	msg := browserEvent(json.RawMessage(`{"type":"hello","features":["palette","helper","field-id"]}`), &capable)
+	if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","browser":"firefox","msg":`+string(msg)+`}`); err != nil {
+		t.Fatal(err)
+	}
+	state, err = d.dispatch(1, request{Method: "browser.status"})
+	if err != nil || state.(map[string]any)["write"].(map[string]string)["firefox"] != "ready" {
+		t.Fatalf("updated extension still needs an update: %v, %v", state, err)
 	}
 }
 

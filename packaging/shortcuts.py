@@ -95,6 +95,14 @@ def bind_shortcuts(record, asked=True):
     update passes false, so a pair the owner freed stays gone."""
     owned = owned_pairs(record)
     live = current()
+    if live is None:
+        # The desktop did not answer, so nothing is known about what is bound.
+        # Bind nothing and keep every pair the receipt owns: an empty list here
+        # would tell a later uninstall there is nothing left to take back.
+        if record.get("shortcuts") is True:
+            print("Kept the earlier Oni Helper shortcuts: this desktop cannot take them yet.", file=sys.stderr)
+            return True
+        return owned
     moving = record.get("shortcuts") is True
     added, skipped = [], []
     try:

@@ -270,6 +270,23 @@ binds {{
         self.assertTrue(self.shortcuts("repair"))
         self.assertIn(self.toggle, self.keybinds())
 
+    def test_an_update_that_cannot_read_the_desktop_keeps_its_shortcuts(self):
+        # With ryoku-hub unreadable the live list is unknown. Binding nothing is
+        # safe; dropping the pairs from the receipt is not, because uninstall
+        # takes the keys back from that list alone.
+        self.invoke("--no-start", "--shortcuts")
+        receipt = self.ui.parents[1] / ".install.json"
+        self.assertEqual(self.keybinds()[1:], [self.toggle, self.open])
+        self.stub("ryoku-hub", 'echo "ryoku-hub: desktop needs get|defaults" >&2; exit 1')
+        self.invoke("--no-start")
+        self.assertEqual(json.loads(receipt.read_bytes())["shortcuts"], [self.toggle, self.open])
+        self.assertEqual(self.keybinds()[1:], [self.toggle, self.open])
+        # Once the desktop answers again an update may still forget a freed pair.
+        self.stub("ryoku-hub", 'exec python3 -I "$HOME/keybind.py" "$@"')
+        self.binds.write_text(json.dumps([["SUPER + Z", "kitty"]]))
+        self.invoke("--no-start")
+        self.assertEqual(json.loads(receipt.read_bytes())["shortcuts"], [])
+
     def test_a_first_update_from_a_bare_install_keeps_its_new_chords(self):
         # The niri-era slash chord is migrated by an update that was never asked
         # for shortcuts, because the pair it holds is not the recorded one.

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,15 @@ def run(*args):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def revision():
+    try:
+        value = ((ROOT / "REVISION").read_text() if PREBUILT.is_file() else subprocess.check_output(
+            ["git", "-C", ROOT, "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL, timeout=4)).strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return value if re.fullmatch(r"[a-f0-9]{40}", value) else ""
 
 
 def apply(install, add_shortcuts, no_start):
@@ -105,7 +115,7 @@ def apply(install, add_shortcuts, no_start):
         path.unlink(missing_ok=True)
     if install:
         record = {"files": {str(path.relative_to(HOME)): digest(data) for path, data in files.items()},
-                  "shortcuts": binds}
+                  "shortcuts": binds, "revision": revision()}
         write(RECEIPT, json.dumps(record, indent=2).encode(), 0o600)
     if not install:
         RECEIPT.unlink()

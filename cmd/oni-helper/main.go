@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"syscall"
 	"time"
@@ -17,7 +18,7 @@ import (
 	"ryoku/oni/internal/engine"
 )
 
-const usage = "Usage: oni-helper serve | toggle | open | summon | dismiss | settings | preferences | configure | status | enable | disable | shortcuts status|repair | browser status|enable|disable|list|setup|install <id>|remove <id>|open <id>"
+const usage = "Usage: oni-helper serve | toggle | open | summon | dismiss | settings | preferences | configure | status | version | enable | disable | shortcuts status|repair | browser status|enable|disable|list|setup|install <id>|remove <id>|open <id>"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -52,6 +53,17 @@ func run(args []string) error {
 	}
 	action := args[0]
 	switch action {
+	case "version":
+		if info, ok := debug.ReadBuildInfo(); ok {
+			for _, setting := range info.Settings {
+				if setting.Key == "vcs.revision" {
+					fmt.Println(setting.Value)
+					return nil
+				}
+			}
+		}
+		fmt.Println("unknown")
+		return nil
 	case "serve":
 		return serve()
 	case "settings":

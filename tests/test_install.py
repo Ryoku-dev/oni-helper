@@ -125,11 +125,15 @@ binds {{
             (shutil.copytree if source.is_dir() else shutil.copy2)(source, bundle / name)
         (bundle / "bin").mkdir()
         (bundle / "bin/oni-helper").write_bytes(b"bundled-binary")
+        revision = "a" * 40
+        (bundle / "REVISION").write_text(revision + "\n")
         self.stub("go", 'echo "go must not run" >&2; exit 1')
         result = subprocess.run([bundle / "install.sh", "--no-start"], cwd=self.home, env=self.env, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.binary.read_bytes(), b"bundled-binary")
         self.assertTrue(os.access(self.binary, os.X_OK))
+        receipt = json.loads((self.ui.parents[1] / ".install.json").read_text())
+        self.assertEqual(receipt.get("revision"), revision)
 
     def test_bundles_both_extensions_and_restores_host_on_uninstall(self):
         self.invoke("--no-start")

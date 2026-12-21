@@ -237,6 +237,13 @@ binds {{
         return json.loads(subprocess.check_output(
             [sys.executable, "-I", self.ui.parents[1] / "shortcuts.py", action], env=self.env))
 
+    def shortcut_note(self, action):
+        # What the shortcut tool says to the person, which is the one line a repair
+        # leaves behind when it cannot bind what it was asked to bind.
+        result = subprocess.run([sys.executable, "-I", self.ui.parents[1] / "shortcuts.py", action],
+                                env=self.env, capture_output=True, text=True, check=False)
+        return result.stderr
+
     def test_migrate_registered_slash_and_repair_when_missing(self):
         self.invoke("--no-start", "--shortcuts")
         receipt = self.ui.parents[1] / ".install.json"
@@ -286,6 +293,26 @@ binds {{
         self.binds.write_text(json.dumps([["SUPER + Z", "kitty"]]))
         self.invoke("--no-start")
         self.assertEqual(json.loads(receipt.read_bytes())["shortcuts"], [])
+
+    def test_an_asked_install_that_cannot_read_the_desktop_names_the_keys(self):
+        # Nothing was bound and nothing was kept, so the install must not finish in
+        # silence: it was asked for these chords and it says which ones are missing.
+        self.stub("ryoku-hub", 'echo "ryoku-hub: desktop needs get|defaults" >&2; exit 1')
+        out = self.invoke("--no-start", "--shortcuts")
+        self.assertIn("Oni Helper did not add these shortcuts: SUPER + ALT + Space, SUPER + SHIFT + O", out)
+        self.assertIn("Add them by hand in Ryoku Settings.", out)
+        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
+        # A repair is the same ask, and a receipt that already holds both chords has
+        # nothing left to name.
+        self.invoke("--no-start")
+        receipt = self.ui.parents[1] / ".install.json"
+        self.stub("ryoku-hub", 'exec python3 -I "$HOME/keybind.py" "$@"')
+        receipt.write_text(json.dumps(json.loads(receipt.read_bytes()) | {"shortcuts": [self.toggle]}))
+        self.stub("ryoku-hub", 'echo "ryoku-hub: desktop needs get|defaults" >&2; exit 1')
+        self.assertIn(self.open[0], self.shortcut_note("repair"))
+        self.assertNotIn(self.toggle[0], self.shortcut_note("repair"))
+        # An install that was asked again names only what it did not bind.
+        self.assertIn(self.open[0], self.invoke("--no-start", "--shortcuts"))
 
     def test_a_first_update_from_a_bare_install_keeps_its_new_chords(self):
         # The niri-era slash chord is migrated by an update that was never asked

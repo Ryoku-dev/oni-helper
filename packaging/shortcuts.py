@@ -102,6 +102,14 @@ def bind_shortcuts(record, asked=True):
         if record.get("shortcuts") is True:
             print("Kept the earlier Oni Helper shortcuts: this desktop cannot take them yet.", file=sys.stderr)
             return True
+        if asked:
+            # The keys were asked for and none of them landed, so say which ones and
+            # where to put them: a silent return reads as a finished install.
+            missing = [keys for keys, command in SHORTCUTS if [keys, command] not in owned]
+            if missing:
+                print("Oni Helper did not add these shortcuts: " + ", ".join(missing) +
+                      ". Ryoku Settings did not answer. Add them by hand in Ryoku Settings.",
+                      file=sys.stderr)
         return owned
     moving = record.get("shortcuts") is True
     added, skipped = [], []

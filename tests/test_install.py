@@ -256,6 +256,31 @@ binds {{
         self.invoke("--no-start", remove=True)
         self.assertEqual(self.keybinds(), [])
 
+    def test_an_update_leaves_a_deleted_shortcut_deleted(self):
+        # Ryoni re-runs the installer on its own update, so an update must never
+        # press keys the owner freed.
+        self.invoke("--no-start", "--shortcuts")
+        receipt = self.ui.parents[1] / ".install.json"
+        self.assertEqual(self.keybinds()[1:], [self.toggle, self.open])
+        self.binds.write_text(json.dumps([["SUPER + Z", "kitty"]]))
+        self.invoke("--no-start")
+        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
+        self.assertEqual(json.loads(receipt.read_bytes())["shortcuts"], [])
+        # A repair is an explicit ask, so it may bind them again.
+        self.assertTrue(self.shortcuts("repair"))
+        self.assertIn(self.toggle, self.keybinds())
+
+    def test_a_first_update_from_a_bare_install_keeps_its_new_chords(self):
+        # The niri-era slash chord is migrated by an update that was never asked
+        # for shortcuts, because the pair it holds is not the recorded one.
+        self.invoke("--no-start", "--shortcuts")
+        receipt = self.ui.parents[1] / ".install.json"
+        old = ["SUPER + slash", self.toggle[1]]
+        receipt.write_text(json.dumps(json.loads(receipt.read_bytes()) | {"shortcuts": [old, self.open]}))
+        self.binds.write_text(json.dumps([old, self.open]))
+        self.invoke("--no-start")
+        self.assertCountEqual(self.keybinds(), [self.toggle, self.open])
+
     def test_conflict_keeps_owned_slash_until_new_chord_is_available(self):
         self.invoke("--no-start")
         receipt = self.ui.parents[1] / ".install.json"

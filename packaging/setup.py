@@ -109,7 +109,7 @@ def apply(install, add_shortcuts, no_start):
         check_file(path)
         if path.exists() and digest(path.read_bytes()) != owned.get(path):
             raise SystemExit(f"Refusing to overwrite an unrecognized or edited file at {path}")
-    binds = bind_shortcuts(old) if want_binds else []
+    binds = bind_shortcuts(old, asked=add_shortcuts) if want_binds else []
     if not install:
         drop_legacy_block()
         for pair in owned_pairs(old):

@@ -85,8 +85,11 @@ def status(record):
     return {"keys": keys or TOGGLE, "ready": bool(keys) and not pending, "available": pairs is not None}
 
 
-def bind_shortcuts(record):
-    """Preserve custom bindings. Replace a previous default only once the new one works."""
+def bind_shortcuts(record, asked=True):
+    """Preserve custom bindings. Replace a previous default only once the new one works.
+
+    `asked` is a first install that wanted the keys or an explicit repair. An
+    update passes false, so a pair the owner freed stays gone."""
     owned = owned_pairs(record)
     live = current()
     moving = record.get("shortcuts") is True
@@ -99,6 +102,8 @@ def bind_shortcuts(record):
             if pair in (live or []):
                 if pair in owned or moving:
                     added.append(pair)
+                continue
+            if not asked and pair in owned:
                 continue
             try:
                 keybind("add", *pair)

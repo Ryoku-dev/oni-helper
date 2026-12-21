@@ -24,6 +24,16 @@ test("retention says how long each kind is kept", () => {
     assert.match(Payload.keeps, /until you remove it/);
 });
 
+test("closing the pill says it hides, not that it disconnects", () => {
+    const pill = read('ui/helper/SelectionPill.qml');
+    const menu = read('ui/helper/DismissMenu.qml');
+    assert.equal(pill.match(/I18n\.tr\("Hide this time"\)/g)?.length, 2, "the × button and its tip should match");
+    assert.match(menu, /I18n\.tr\("Hide this time"\)/);
+    assert.match(menu, /Oni reads nothing on this site until you turn it back on/);
+    assert.match(menu, /Oni reads nothing in this app until you turn it back on/);
+    assert.ok(!/Uninstall|Disconnect/.test(menu), "hiding must not read as removing the connection");
+});
+
 test("every approval surface repeats the same words", () => {
     assert.equal(core.SELECTION_SENDS, Payload.approval);
     assert.match(read('browser/src/popup.js'), /core\.SELECTION_SENDS/);

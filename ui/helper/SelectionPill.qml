@@ -188,7 +188,8 @@ Bubble {
             glyph: "close"
             tier: "danger"
             glyphSize: 17
-            label: I18n.tr("Hide")
+            // The first row of the menu it opens, so × never reads as a disconnect.
+            label: I18n.tr("Hide this time")
             lit: (root.ring && root.cursor === "close") || root.open === "close"
             focusShown: root.ring && root.cursor === "close"
             onClicked: root.close()
@@ -218,7 +219,7 @@ Bubble {
             const k = root.tipShown;
             if (k === "mark") return I18n.tr("Ask Oni");
             if (k === "more") return I18n.tr("More actions");
-            if (k === "close") return I18n.tr("Hide");
+            if (k === "close") return I18n.tr("Hide this time");
             if (k.endsWith(":list")) return I18n.tr("Choose a language");
             for (let i = 0; i < root.pins.length; i++) {
                 if (root.pins[i].id === k)

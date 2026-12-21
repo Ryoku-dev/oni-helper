@@ -33,7 +33,10 @@ function paint(palette) {
 
 function render() {
   const { connected, streaming, desktop, enabled, consent, disabledSites } = state;
-  $("connection").textContent = connected ? "Connected" : streaming ? "Palette only" : "Offline";
+  // An open host link is not readiness. Oni is ready once a selection has reached
+  // it, which this popup cannot see, so the line says what is still to come.
+  $("connection").textContent = connected ? (enabled ? "Waiting for a selection" : "Palette only")
+    : streaming ? "Palette only" : "Offline";
   $("connection").toggleAttribute("data-online", connected || streaming);
   $("retry").hidden = connected;
   selections.checked = enabled;

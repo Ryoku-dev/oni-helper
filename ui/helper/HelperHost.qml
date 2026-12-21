@@ -1187,7 +1187,7 @@ PanelWindow {
             lifted: false
             groups: {
                 const g = win.helper.modelGroups.slice();
-                g.push({ title: "", rows: [{ id: "@settings", name: I18n.tr("Choose model in Ryoni"), note: "", oni: true }] });
+                g.push({ title: "", rows: [{ id: "@settings", name: I18n.tr("Oni Helper settings"), note: "", oni: true }] });
                 if (win.menu === "regen" && win.shown && win.shown.action === "ask")
                     g.push({ title: "", rows: [{ id: "@save", name: I18n.tr("Save as action"), note: "", oni: true }] });
                 return g;

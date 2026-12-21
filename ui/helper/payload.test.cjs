@@ -55,3 +55,15 @@ test("every approval surface repeats the same words", () => {
     for (const engine of ['firefox', 'chromium'])
         assert.ok(JSON.parse(read(`browser/manifest.${engine}.json`)).description.includes(Payload.approval), engine);
 });
+
+test("the helper menu row names the thing it opens", () => {
+    const host = read('ui/helper/HelperHost.qml');
+    assert.match(host, /id: "@settings", name: I18n\.tr\("Oni Helper settings"\)/);
+    assert.ok(!/Choose model in Ryoni/.test(host), "the chip and the row must not disagree");
+});
+
+test("the add-on waits for a selection before saying ready", () => {
+    const popup = read('browser/src/popup.js');
+    assert.match(popup, /connected \? \(enabled \? "Waiting for a selection" : "Palette only"\)/);
+    assert.ok(!/"Connected"/.test(popup), "an open host link is not a selection");
+});

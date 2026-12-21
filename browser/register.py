@@ -291,36 +291,56 @@ def gecko_policy(browser):
     return path, data, settings
 
 
-def system_status(browser):
-    """Ask Ryoku what a system browser holds right now. It never waits on anyone."""
-    try:
-        result = subprocess.run(["ryoku", "browser", "status", browser], capture_output=True, text=True,
-                                timeout=2, check=True)
-        data = json.loads(result.stdout)
-        return data.get("available") is True, data.get("installed") is True
-    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
-        return False, False
-
+# What the root half answers about a system browser's Ryoku entry. A read that
+# failed, timed out or came back unreadable is unknown: it is never "absent",
+# because the entry may still be there and offer a file that has gone.
+INSTALLED, ABSENT, UNKNOWN = "installed", "absent", "unknown"
+# managed: Ryoku sets this browser up, because it belongs to the distribution.
+# state: whether it holds a Ryoku entry, at any packaged version.
+# current: the entry names the version this helper carries.
+System = namedtuple("System", "managed state current")
 
 # A system install or removal opens a polkit prompt that waits for a typed
 # password. Cutting it short can leave the policy on disk while the caller is
 # told nothing happened, so the verb is waited for and the answer comes from a
-# status read afterwards. The bound stays under Ryoni's own, which is 120 s.
+# status read afterwards. Both bounds stay under the callers that wait on this
+# script: Ryoni gives a browser verb 100 s and the installer 120 s, the Hub 120 s.
 SYSTEM_BOUND = 90
+SYSTEM_READ = 5
+
+
+def system_status(browser):
+    """Ask Ryoku what a system browser holds. A read that did not answer is
+    unknown, so no caller may tell the person the browser is clear of it."""
+    # With no Ryoku command here there is no root half either, so nothing of ours
+    # can be waiting in a system browser. A read that fails with the tool present
+    # stays unknown.
+    if shutil.which("ryoku") is None:
+        return System(False, ABSENT, False)
+    try:
+        result = subprocess.run(["ryoku", "browser", "status", browser], capture_output=True, text=True,
+                                timeout=SYSTEM_READ, check=True)
+        data = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return System(False, UNKNOWN, False)
+    if not data.get("available"):
+        return System(False, ABSENT, False)
+    # An older Ryoku answers without `held`; its `installed` is all it can say.
+    held = data.get("held") is True or data.get("installed") is True
+    return System(True, INSTALLED if held else ABSENT, data.get("installed") is True)
 
 
 def system_gecko(browser, action="status"):
     binary = find_binary(browser)
     if browser not in ("firefox", "zen") or not binary or Path(binary).resolve().is_relative_to(Path.home().resolve()):
-        return False, False
+        return System(False, ABSENT, False)
     if action != "status":
         try:
             subprocess.run(["ryoku", "browser", action, browser], capture_output=True, text=True,
                            timeout=SYSTEM_BOUND, check=True)
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
-        # Ryoku answers with the state it wrote; only the read is the truth here.
-        return system_status(browser)
+    # Ryoku answers with the state it wrote; only the read is the truth here.
     return system_status(browser)
 
 
@@ -412,7 +432,16 @@ def install(browser, row, owned_only=False):
     if gecko(browser):
         register("install", browser, BINARY)
         if row["system"] and not row["installed"] and not owned_only and not os.environ.get("ONI_HELPER_NO_SYSTEM_SETUP"):
-            if not system_gecko(browser, "install")[1]:
+            answer = system_gecko(browser, "install")
+            state, current = answer.state, answer.current
+            if current:
+                pass
+            elif state == UNKNOWN:
+                # A prompt may still be open, so this says what is not known and
+                # names the one control that finishes it.
+                raise SystemExit(f"Ryoku did not answer whether {row['name']} holds the signed extension. "
+                                 "Press Connect again and allow the administrator prompt.")
+            else:
                 raise SystemExit(f"Ryoku did not install the signed extension in {row['name']}. "
                                  "Press Connect again and allow the administrator prompt, or open the signed extension yourself.")
         elif row["automatic"] and gecko_status(browser) == (True, False):
@@ -428,22 +457,34 @@ def install(browser, row, owned_only=False):
         register("install", browser, BINARY)
 
 
+def leftover_note(browser, may, action):
+    # One line per browser that still holds the policy, in both apps, each ending
+    # with the one thing that finishes it.
+    return (f"{BROWSERS[browser].name} " + ("may still hold" if may else "still holds") +
+            " the Ryoku extension that Ryoku's system setup added. " + action)
+
+
 def cleanup():
     # A source checkout may have a separate registration for its own binary.
     left = []
     for browser in BROWSERS:
         if gecko(browser):
             change_policy(browser, remove=True)
-            if system_gecko(browser)[1] and system_gecko(browser, "remove")[1]:
-                left.append(browser)
+            # Ask root whenever the read is not clear of us, unknown included: a
+            # silence must not read as "nothing was left behind".
+            if system_status(browser).state == ABSENT:
+                continue
+            after = system_gecko(browser, "remove").state
+            if after != ABSENT:
+                left.append((browser, after == UNKNOWN))
         root = native_dir(browser)
         if matches(root / "oni-helper-browser-host", command(BINARY)):
             register("remove", browser, BINARY)
     remove_external()
-    for browser in left:
+    for browser, may in left:
         # An unrecorded policy keeps force-offering an XPI that left with Ryoni.
-        print(f"{BROWSERS[browser].name} still holds the Ryoku extension that Ryoku's system setup added. "
-              f"Run ryoku browser remove {browser} to take it back.", file=sys.stderr)
+        print(leftover_note(browser, may, f"Run ryoku browser remove {browser} to take it back."),
+              file=sys.stderr)
 
 
 # Sandboxed builds keep their profile and native-host lookup inside a Flatpak
@@ -501,14 +542,19 @@ def status(browser):
     registered = (executable(BINARY) and executable(launcher) and matches(launcher, command(BINARY))
                   and matches(root / "ryoku_theme.json", host_data(browser)))
     automatic, external = external_status() if browser == "chromium" else (False, False)
-    signed = system = False
+    signed = system = unknown = False
     if gecko(browser):
         signed = known_xpi()
         if signed:
             path = XPI
         automatic, external = gecko_status(browser)
         if signed and not automatic and gecko_policy(browser) is None:
-            system, external = system_gecko(browser)
+            answer = system_gecko(browser)
+            state, external = answer.state, answer.current
+            # A read that did not answer still counts as Ryoku's browser: only the
+            # privileged verb can say what it holds, so it is the row's one action.
+            system = answer.managed or state == UNKNOWN
+            unknown = state == UNKNOWN
             automatic = system
     elif browser == "chromium":
         signed = known_crx() is not None
@@ -520,7 +566,8 @@ def status(browser):
             "reason": (f"{info.name} runs as a Flatpak, whose sandbox does not read this account's "
                        "extension registration. Oni connects the packaged or AUR build instead.")
                       if sandbox and not find_binary(browser) else "",
-            "pending": external and not installed, "automatic": automatic, "signed": signed, "system": system}
+            "pending": external and not installed, "automatic": automatic, "signed": signed,
+            "system": system, "unknown": unknown}
 
 
 def open_manager(browser):
@@ -645,18 +692,22 @@ def hub(args):
                 message = connect(browser)
             else:
                 register("remove", browser, BINARY)
-                name = ""
+                note = ""
                 if gecko(browser):
                     change_policy(browser, remove=True)
-                    if row["system"] and system_gecko(browser, "remove")[1]:
-                        name = row["name"]
+                    # Something to take back, or a read nobody could answer from:
+                    # both ask root, and both get said to the person.
+                    if row["system"]:
+                        after = system_gecko(browser, "remove").state
+                        if after != ABSENT:
+                            note = leftover_note(browser, after == UNKNOWN,
+                                                 "Press Disconnect again and allow the administrator prompt, "
+                                                 f"or run ryoku browser remove {browser}.")
                     row = status(browser)
                 write(disconnected(browser), b"disconnected\n", 0o600)
                 if browser == "chromium":
                     remove_external()
-                message = (f"{name} still holds the Ryoku extension that Ryoku's system setup added. "
-                           f"Press Disconnect again and allow the administrator prompt, or run ryoku browser remove {browser}."
-                           if name else
+                message = (note if note else
                            "Oni reads nothing more from this browser. Restart it to finish disconnecting. Remove the extension in the browser if you no longer need it.")
             if action != "open" and gecko(browser):
                 message += " Firefox, Zen and LibreWolf share this connection."

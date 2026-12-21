@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import zipfile
 from pathlib import Path
@@ -605,6 +606,48 @@ fi
         self.assertIn("still holds the Ryoku extension", message)
         self.assertIn("ryoku browser remove firefox", message)
 
+    def silent_ryoku(self):
+        # A Ryoku that never answers: no JSON, no exit it means. The policy may be
+        # there, and nothing here can prove that it is not.
+        ryoku = self.bin / "ryoku"
+        ryoku.write_text('#!/bin/sh\necho "$1 $2 $3" >> "$HOME/requests"\nexit 1\n')
+        ryoku.chmod(0o755)
+
+    def test_a_silent_read_still_asks_root_and_says_what_may_remain(self):
+        self.system_browser()
+        self.silent_ryoku()
+        self.assertTrue(self.hub("list")["firefox"]["system"])
+        note = self.cleanup().stderr
+        self.assertIn("Firefox may still hold the Ryoku extension", note)
+        self.assertIn("ryoku browser remove firefox", note)
+        self.assertIn("browser remove firefox", self.requests())
+
+    def test_a_silent_disconnect_names_what_may_remain(self):
+        self.system_browser()
+        self.silent_ryoku()
+        message = self.hub_message("remove", "firefox")
+        self.assertNotIn("reads nothing more", message)
+        self.assertIn("Firefox may still hold the Ryoku extension", message)
+        self.assertIn("ryoku browser remove firefox", message)
+
+    def test_an_other_version_policy_is_taken_back_by_the_uninstall(self):
+        self.system_browser()
+        ryoku = self.bin / "ryoku"
+        # installed:false, held:true: the entry names another packaged version.
+        ryoku.write_text("""#!/bin/sh
+echo "$1 $2 $3" >> "$HOME/requests"
+if [ "$2" = remove ]; then : > "$HOME/taken-back"; fi
+if [ "$2" = status ] && [ -e "$HOME/taken-back" ]; then
+  echo '{"available":true,"installed":false,"held":false}'; exit 0
+fi
+echo '{"available":true,"installed":false,"held":true}'
+""")
+        ryoku.chmod(0o755)
+        self.cleanup()
+        self.assertIn("browser remove firefox", self.requests())
+        self.assertTrue((self.home / "taken-back").exists(), "the removal never asked root")
+        self.assertEqual(self.cleanup().stderr, "")
+
     def test_uninstall_reports_a_system_policy_it_could_not_take_back(self):
         self.system_browser()
         self.system_ryoku(ONI_REFUSE_REMOVE="1")
@@ -623,7 +666,10 @@ class SystemGeckoBound(unittest.TestCase):
         self.calls = []
         self.answers = []
         register.find_binary = lambda browser: "/usr/lib/firefox/firefox"
+        # The read only asks for the Ryoku command; the answer comes from the stub.
+        register.shutil = types.SimpleNamespace(which=lambda name: "/usr/bin/ryoku")
         self.addCleanup(delattr, register, "find_binary")
+        self.addCleanup(delattr, register, "shutil")
 
         def run(command, **kwargs):
             self.calls.append((command[2], kwargs.get("timeout")))
@@ -632,25 +678,44 @@ class SystemGeckoBound(unittest.TestCase):
                 raise answer
             return subprocess.CompletedProcess(command, 0, answer, "")
 
+        # register.subprocess is the shared module: put the real run back instead
+        # of deleting it, which would take it from every later test.
+        self.real_run = register.subprocess.run
         register.subprocess.run = run
-        self.addCleanup(delattr, register.subprocess, "run")
+        self.addCleanup(setattr, register.subprocess, "run", self.real_run)
 
     def test_a_privileged_verb_waits_and_is_answered_by_the_read(self):
-        self.assertEqual(register.system_gecko("firefox", "remove"), (True, True))
+        self.assertEqual(register.system_gecko("firefox", "remove").state, register.INSTALLED)
         self.assertEqual(self.calls[0][0], "remove")
         self.assertGreaterEqual(self.calls[0][1], 60, "a password prompt must not be killed on a read timer")
         self.assertEqual(self.calls[-1][0], "status", "the answer is the state the read confirms")
 
     def test_a_refused_prompt_still_answers_with_the_real_state(self):
         # pkexec exits non-zero when the prompt is dismissed; the policy is still there.
-        self.answers = [subprocess.CalledProcessError(1, ["ryoku"]), '{"available":true,"installed":true}']
-        self.assertEqual(register.system_gecko("firefox", "remove"), (True, True))
+        self.answers = [subprocess.CalledProcessError(1, ["ryoku"]), '{"available":true,"installed":true,"held":true}']
+        self.assertEqual(register.system_gecko("firefox", "remove").state, register.INSTALLED)
         self.assertEqual([call[0] for call in self.calls], ["remove", "status"])
 
     def test_a_home_browser_never_asks_root(self):
         register.find_binary = lambda browser: str(Path.home() / ".local/firefox/firefox")
-        self.assertEqual(register.system_gecko("firefox", "install"), (False, False))
+        answer = register.system_gecko("firefox", "install")
+        self.assertEqual((answer.managed, answer.state), (False, register.ABSENT))
         self.assertEqual(self.calls, [])
+
+    def test_a_read_that_did_not_answer_is_unknown(self):
+        # A timeout or an unreadable answer is not evidence that nothing is left.
+        for error in (subprocess.TimeoutExpired(["ryoku"], 5), ValueError("no json"),
+                      subprocess.CalledProcessError(1, ["ryoku"])):
+            with self.subTest(error=type(error).__name__):
+                self.calls.clear()
+                self.answers = [error]
+                self.assertEqual(register.system_gecko("firefox").state, register.UNKNOWN)
+
+    def test_an_entry_from_another_packaged_version_counts(self):
+        # Ryoku says the browser holds a Ryoku entry that is not this version. It
+        # is not installed, and it is still Ryoku's to take back.
+        self.answers = ['{"available":true,"installed":false,"held":true}']
+        self.assertEqual(register.system_gecko("firefox"), register.System(True, register.INSTALLED, False))
 
 
 if __name__ == "__main__":

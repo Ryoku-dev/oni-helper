@@ -429,6 +429,19 @@ fi
         self.hub("open", "brave")
         self.assertEqual((self.home / "opened").read_text().strip(), "brave://extensions/")
 
+    def test_flatpak_browsers_show_with_their_reason(self):
+        (self.home / ".var/app/app.zen_browser.zen").mkdir(parents=True)
+        (self.home / ".var/app/org.mozilla.firefox").mkdir(parents=True)
+        rows = self.hub("list")
+        for browser in ("zen", "firefox"):
+            self.assertTrue(rows[browser]["available"], browser)
+            self.assertIn("Flatpak", rows[browser]["reason"])
+            self.assertFalse(rows[browser]["automatic"])
+        self.assertEqual(rows["chromium"]["reason"], "")
+        (self.bin / "zen").write_text("#!/bin/sh\nexit 0\n")
+        (self.bin / "zen").chmod(0o755)
+        self.assertEqual(self.hub("list")["zen"]["reason"], "")
+
     def test_native_host_is_separate_from_the_extension(self):
         profile = self.config / "microsoft-edge/Profile 1/Extensions" / self.external.stem / "1.1.0_0"
         profile.mkdir(parents=True)

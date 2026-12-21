@@ -418,6 +418,17 @@ def cleanup():
     remove_external()
 
 
+# Sandboxed builds keep their profile and native-host lookup inside a Flatpak
+# instance, which this account's registration does not reach.
+FLATPAK = {"firefox": "org.mozilla.firefox", "zen": "app.zen_browser.zen",
+           "librewolf": "io.gitlab.librewolf-community"}
+
+
+def flatpak(browser):
+    app = FLATPAK.get(browser)
+    return bool(app) and (Path.home() / ".var/app" / app).is_dir()
+
+
 def find_binary(browser):
     for name in BROWSERS[browser].bins:
         if path := shutil.which(name):
@@ -451,6 +462,9 @@ def status(browser):
     profiles = [config() / info.profile]
     family = "firefox" if gecko(browser) else "chromium"
     path = DIST / family
+    sandbox = flatpak(browser)
+    if sandbox:
+        profiles.append(Path.home() / ".var/app" / FLATPAK[browser])
     if gecko(browser):
         profiles.append(Path.home() / ("." + info.profile))
         path /= "manifest.json"
@@ -475,6 +489,9 @@ def status(browser):
     return {"id": browser, "name": info.name, "family": family, "page": info.page, "path": str(path),
             "available": bool(find_binary(browser)) or any(p.is_dir() for p in profiles),
             "registered": registered, "installed": installed or external,
+            "reason": (f"{info.name} runs as a Flatpak, whose sandbox does not read this account's "
+                       "extension registration. Oni connects the packaged or AUR build instead.")
+                      if sandbox and not find_binary(browser) else "",
             "pending": external and not installed, "automatic": automatic, "signed": signed, "system": system}
 
 

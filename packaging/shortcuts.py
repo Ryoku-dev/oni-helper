@@ -25,7 +25,12 @@ FAILURES = (OSError, ValueError, subprocess.SubprocessError)
 
 
 def owner(path):
-    result = subprocess.check_output(["ryoku", "owner", str(path), "--json"])
+    # A refusal arrives as a non-zero exit; say who to ask instead of leaking
+    # the subprocess line, which Ryoni shows as the install error.
+    try:
+        result = subprocess.check_output(["ryoku", "owner", str(path), "--json"])
+    except (OSError, subprocess.SubprocessError):
+        raise SystemExit(f"Ryoku did not answer whether you own {path}. Run this from your own Ryoku session.")
     verdict, = json.loads(result)
     if verdict["class"] not in ("user", "seed") or verdict.get("edit") != str(path):
         raise SystemExit(f"Ryoku does not authorize edits to {path}")

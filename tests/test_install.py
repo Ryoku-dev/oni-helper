@@ -305,6 +305,14 @@ binds {{
         self.assertIn("Mod+Shift+O", self.user.read_text())
         self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
 
+    def test_owner_refusal_names_the_desktop_not_the_subprocess(self):
+        # Ryoni shows the installer's last line, so a refusal must read as words.
+        self.stub("ryoku", 'echo "ryoku $*" >> "$HOME/calls"\nexit 1')
+        error = self.invoke("--no-start", fail=True)
+        self.assertIn("Ryoku did not answer whether you own", error)
+        self.assertNotIn("returned non-zero exit status", error)
+        self.assertFalse(self.binary.exists())
+
     def test_do_not_write_through_ui_symlink(self):
         elsewhere = self.home / "elsewhere"
         elsewhere.mkdir()

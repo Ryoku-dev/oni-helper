@@ -19,8 +19,17 @@ test("the chips change the words and a page never implies an address", () => {
         "Sends: your question · your selected text · site name · page title and address · copied text · what is on screen");
 });
 
+test("an image-only browser ask names the site it sends", () => {
+    // pageLines() adds the Site line for every browser selection, text or not.
+    assert.equal(Payload.sends({ quote: "", browser: true, context: [] }), "Sends: your question \u00b7 site name");
+    assert.equal(Payload.sends({ quote: "", browser: false, context: [] }), "Sends: your question");
+});
+
 test("retention says how long each kind is kept", () => {
     assert.match(Payload.keeps, /two hours/);
+    assert.match(Payload.keeps, /next time you ask/, "threads are dropped on the next ask, not on a timer");
+    assert.match(Payload.keeps, /newest 500/, "excerpts.json keeps 500 and drops the oldest");
+    assert.match(Payload.keeps, /page title and address/);
     assert.match(Payload.keeps, /until you remove it/);
 });
 

@@ -23,8 +23,12 @@ function sends(state) {
         return false;
     };
     var parts = ["your question"];
+    // pageLines() attaches the Site line to every browser ask, so a right-click
+    // on an image sends it with no selected text at all.
     if (state.quote)
-        parts.push(state.browser ? selection : "your selected text");
+        parts.push("your selected text");
+    if (state.browser)
+        parts.push("site name");
     if (on("page"))
         parts.push("page title and address");
     if (on("image"))
@@ -37,10 +41,12 @@ function sends(state) {
 }
 
 // How long the helper holds what it holds. Threads live in the daemon's memory
-// and expire two idle hours after their last use (internal/helper/run.go);
-// only a kept excerpt or a saved action is written to disk, and it stays there
-// until the person removes it.
-var keeps = "Answers stay in memory for two hours after their last use. Text you keep is saved on this computer until you remove it.";
+// and expire two idle hours after their last use, and only when the next ask
+// runs (internal/helper/run.go expireLocked). A kept excerpt is written to disk
+// with its page title and address, newest 500 (internal/helper/store.go), and
+// stays there until the person removes it.
+var keeps = "Answers stay in memory for two hours after their last use and are dropped the next time you ask. "
+    + "Text you keep is saved on this computer with its page title and address, the newest 500, until you remove it.";
 
 if (typeof module !== "undefined")
     module.exports = { sends: sends, keeps: keeps, approval: approval, carries: carries };

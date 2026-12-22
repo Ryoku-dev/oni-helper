@@ -203,3 +203,20 @@ func TestBrowserIDs(t *testing.T) {
 		}
 	}
 }
+
+// Flatpak and compositor app IDs keep their Flathub casing; none may fall through.
+func TestBrowserFlatpakAppIDs(t *testing.T) {
+	for id, want := range map[string]string{
+		"org.mozilla.firefox": "firefox", "app.zen_browser.zen": "zen",
+		"com.google.Chrome": "google-chrome", "org.chromium.Chromium": "chromium",
+		"com.brave.Browser": "brave", "com.vivaldi.Vivaldi": "vivaldi",
+		"com.microsoft.Edge": "microsoft-edge", "io.gitlab.librewolf-community": "librewolf",
+	} {
+		if got := browserAppID(id); got != want {
+			t.Errorf("%s: %q, want %q", id, got, want)
+		}
+	}
+	if got := browserAppID("one.ablaze.floorp"); got != "" {
+		t.Errorf("floorp is not a registered browser, got %q", got)
+	}
+}

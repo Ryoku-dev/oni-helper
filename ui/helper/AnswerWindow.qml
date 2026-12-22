@@ -218,7 +218,7 @@ Bubble {
             x: badge.x + badge.width + Math.round(11 * root.s)
             anchors.verticalCenter: parent.verticalCenter
             width: headButtons.x - x - Math.round(10 * root.s)
-            text: root.title.replace(/\s+/g, " ")
+            text: root.title.split("\n").map(line => line.replace(/\s+/g, " ").trim()).find(line => line !== "") || ""
             px: 16
             w: Font.DemiBold
             Accessible.role: Accessible.Heading

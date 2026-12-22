@@ -61,6 +61,8 @@ cp -R "$ui" "$tmp/anchor-ui"
 cp "$ui/tests/Anchor.qml" "$tmp/anchor-ui/shell.qml"
 cp -R "$ui" "$tmp/compose-ui"
 cp "$ui/tests/Compose.qml" "$tmp/compose-ui/shell.qml"
+cp -R "$ui" "$tmp/title-ui"
+cp "$ui/tests/Title.qml" "$tmp/title-ui/shell.qml"
 cp -R "$ui" "$tmp/pins-ui"
 cp "$ui/tests/Pins.qml" "$tmp/pins-ui/shell.qml"
 echo 'hotkey-overlay { skip-at-startup; }' > "$tmp/niri.kdl"
@@ -91,6 +93,8 @@ cat >> "$tmp/driver.sh" <<'SH'
         grep -q "Oni anchors passed" "$HOME/anchor"
         UI_FIXTURE=1 timeout 15s qs -p "$HOME/compose-ui" > "$HOME/compose" 2>&1
         grep -q "Oni compose passed" "$HOME/compose"
+        UI_FIXTURE=1 timeout 15s qs -p "$HOME/title-ui" > "$HOME/title" 2>&1
+        grep -q "Oni title passed" "$HOME/title"
         for design in lithic material adwaita fluent; do
             UI_FIXTURE=1 LITHIC_DESIGN="$design" timeout 15s qs -p "$HOME/pins-ui" >> "$HOME/pins" 2>&1
             grep -q "Oni pins passed $design" "$HOME/pins"
@@ -125,8 +129,8 @@ env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$tmp:$PATH" UI="$ui" \
     timeout 75s dbus-run-session -- xvfb-run -a "${session[@]}" > "$tmp/output" 2>&1 ||
     { cat "$tmp/output" "$tmp/inner" >&2 2>/dev/null; exit 1; }
 if [[ ! -f "$tmp/image-sent" ]] || ! grep -q "Oni motion passed" "$tmp/motion" ||
-    grep -Eq 'TypeError:|Unable to assign|Binding loop detected|Motion failed|Pins failed|Compose failed|invalid context' "$tmp/motion" "$tmp/pins" "$tmp/anchor" "$tmp/compose"; then
-    cat "$tmp/motion" "$tmp/pins" "$tmp/anchor" "$tmp/compose" >&2
+    grep -Eq 'TypeError:|Unable to assign|Binding loop detected|Motion failed|Pins failed|Compose failed|Title failed|invalid context' "$tmp/motion" "$tmp/pins" "$tmp/anchor" "$tmp/compose" "$tmp/title"; then
+    cat "$tmp/motion" "$tmp/pins" "$tmp/anchor" "$tmp/compose" "$tmp/title" >&2
     exit 1
 fi
 echo "Oni Helper on $compositor: anchors, pins, image, setup, composer, question, follow-up, collapse, dismissal and reopen passed."

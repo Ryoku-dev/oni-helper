@@ -498,30 +498,43 @@ func TestBrowserToolbarDoesNotReadClipboardOrReplaceDraft(t *testing.T) {
 func TestBrowserStatusSaysWhenTheFocusedWindowCannotBeRead(t *testing.T) {
 	newOniHelperFake(t)
 	d, h := newOniHelperTest(t, true)
-	h.hostOwns = func(peer, window int) bool { return peer == 77 && window == 500 }
+	h.hostOwns = func(peer, window int) bool { return window == 500 }
 	h.focused = func() oniHelperWindow { return oniHelperWindow{} }
+	hello := func(peer int, name string) {
+		t.Helper()
+		msg := fmt.Sprintf(`{"host":"%s-%d","browser":"%s","msg":{"type":"hello","features":["palette","helper"]}}`, name, peer, name)
+		if _, err := oniHelperBrowser(t, d, peer, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hello(77, "firefox")
+	hello(78, "chrome")
 	send := `{"host":"firefox-77","msg":{"type":"selection","tab":3,"text":"sample","url":"https://example.org/"}}`
 	if _, err := oniHelperBrowser(t, d, 77, send); err != nil {
 		t.Fatal(err)
 	}
-	focus := func() string {
+	focus := func(name string) string {
 		t.Helper()
 		state, err := d.dispatch(1, request{Method: "browser.status"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, _ := state.(map[string]any)["focus"].(string)
-		return s
+		m, _ := state.(map[string]any)["focus"].(map[string]string)
+		return m[name]
 	}
 	const want = "Oni could not read which window is focused, so it dropped a selection from the browser."
-	if got := focus(); got != want {
+	if got := focus("firefox"); got != want {
 		t.Fatalf("status gave no reason for the dropped selection: %q", got)
 	}
-	h.focused = func() oniHelperWindow { return oniHelperWindow{App: "firefox", Pid: 500, Output: "DP-1"} }
+	if got := focus("chrome"); got != "" {
+		t.Fatalf("another browser got the reason: %q", got)
+	}
+	// Focus reads again, but the selection is then dropped by hostOwns.
+	h.focused = func() oniHelperWindow { return oniHelperWindow{App: "firefox", Pid: 600, Output: "DP-1"} }
 	if _, err := oniHelperBrowser(t, d, 77, send); err != nil {
 		t.Fatal(err)
 	}
-	if got := focus(); got != "" {
-		t.Fatalf("the reason outlived a selection that was accepted: %q", got)
+	if got := focus("firefox"); got != "" {
+		t.Fatalf("the reason outlived a readable focus: %q", got)
 	}
 }

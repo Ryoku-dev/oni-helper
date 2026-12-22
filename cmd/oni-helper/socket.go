@@ -100,8 +100,12 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 		write := map[string]string{}
 		notes := map[string]string{}
 		states := map[string]string{}
+		focus := map[string]string{}
 		for _, host := range h.connected {
 			active := prefs.Enabled && prefs.Browser
+			if host.focus != "" {
+				focus[host.name] = host.focus
+			}
 			connected[host.name] = connected[host.name] || host.helper && active
 			switch {
 			case !active:
@@ -125,7 +129,6 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 				features[host.name] = []string{"palette"}
 			}
 		}
-		focus := h.focusNote
 		h.mu.Unlock()
 		return map[string]any{"focus": focus, "preferences": prefs, "connected": connected, "states": states, "features": features, "write": write, "notes": notes}, nil
 	case "exclusions":

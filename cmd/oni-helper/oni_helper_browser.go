@@ -35,6 +35,8 @@ type browserConnection struct {
 	helper   bool
 	fieldID  bool
 	selected bool
+	// why this host's last selection was dropped for an unreadable focus
+	focus string
 }
 
 type oniHelperBrowserMessage struct {
@@ -272,10 +274,19 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 		// A desktop that cannot say which window has focus drops every selection;
 		// say so in browser status instead of leaving the row at "Waiting".
 		h.mu.Lock()
-		h.focusNote = "Oni could not read which window is focused, so it dropped a selection from the browser."
+		if c, ok := h.connected[peer]; ok {
+			c.focus = "Oni could not read which window is focused, so it dropped a selection from the browser."
+			h.connected[peer] = c
+		}
 		h.mu.Unlock()
 		return nil
 	}
+	h.mu.Lock()
+	if c, ok := h.connected[peer]; ok && c.focus != "" {
+		c.focus = ""
+		h.connected[peer] = c
+	}
+	h.mu.Unlock()
 	if !h.hostOwns(peer, win.Pid) || h.appDisabled(win.App) {
 		return nil
 	}
@@ -309,7 +320,6 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 		h.mu.Unlock()
 		return nil
 	}
-	h.focusNote = ""
 	if connection, ok := h.connected[peer]; ok && connection.helper {
 		connection.selected = true
 		h.connected[peer] = connection

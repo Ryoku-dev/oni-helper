@@ -164,6 +164,7 @@ type preferences struct {
 	Provider   string `json:"provider"`
 	Model      string `json:"model"`
 	Configured bool   `json:"configured"`
+	Voice      string `json:"voice,omitempty"`
 }
 
 func (s *settingsStore) preferences(patch json.RawMessage) (preferences, error) {
@@ -221,7 +222,7 @@ func (s *settingsStore) preferences(patch json.RawMessage) (preferences, error) 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	t := gate.Effective(h.settings.Target)
-	prefs = preferences{Enabled: h.on, Browser: h.settings.browserOn(), Harness: t.Harness, Provider: t.Provider, Model: t.Model, Configured: t.Valid()}
+	prefs = preferences{Enabled: h.on, Browser: h.settings.browserOn(), Harness: t.Harness, Provider: t.Provider, Model: t.Model, Configured: t.Valid(), Voice: h.settings.TTS.Voice}
 	if prefs.Harness == "" {
 		prefs.Harness = "pi"
 	}

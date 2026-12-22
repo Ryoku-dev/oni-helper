@@ -408,3 +408,25 @@ func TestEnableAnswersWhileMenuRefreshIsBusy(t *testing.T) {
 		t.Fatal("menu refresh never started in the background")
 	}
 }
+
+// The Hub names a cloud voice in its Sends line, so the preferences it reads
+// carry the voice the helper reads aloud with, not the voice-typing engine.
+func TestPreferencesCarryTheChosenReadAloudVoice(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("ONI_HELPER_MODEL", "")
+	e := engine.New()
+	t.Cleanup(e.Close)
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"on":true,"helper":{"on":true,"tts":{"voice":"elevenlabs:abc"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := &daemon{engine: e}
+	if err := d.init(path); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.oniHelper.bg.Wait)
+	p, err := d.dispatch(42, request{Method: "preferences"})
+	if err != nil || p.(preferences).Voice != "elevenlabs:abc" {
+		t.Fatalf("voice = %+v, err %v", p, err)
+	}
+}

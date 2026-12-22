@@ -258,6 +258,9 @@ type oniHelper struct {
 	hostOwns    func(hostPID, windowPID int) bool
 
 	captureScreen func(output string) (string, error)
+
+	// why the last browser selection was dropped, kept for browser status
+	focusNote string
 }
 
 // oniHelperWindow is the focused window as the wm seam reports it.

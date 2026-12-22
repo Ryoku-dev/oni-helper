@@ -268,7 +268,15 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 		return nil
 	}
 	win := h.focused()
-	if win.Pid <= 0 || !h.hostOwns(peer, win.Pid) || h.appDisabled(win.App) {
+	if win.Pid <= 0 {
+		// A desktop that cannot say which window has focus drops every selection;
+		// say so in browser status instead of leaving the row at "Waiting".
+		h.mu.Lock()
+		h.focusNote = "Oni could not read which window is focused, so it dropped a selection from the browser."
+		h.mu.Unlock()
+		return nil
+	}
+	if !h.hostOwns(peer, win.Pid) || h.appDisabled(win.App) {
 		return nil
 	}
 	b := &oniHelperBrowserSelection{
@@ -301,6 +309,7 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 		h.mu.Unlock()
 		return nil
 	}
+	h.focusNote = ""
 	if connection, ok := h.connected[peer]; ok && connection.helper {
 		connection.selected = true
 		h.connected[peer] = connection

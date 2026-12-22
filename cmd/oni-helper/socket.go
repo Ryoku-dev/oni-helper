@@ -125,8 +125,9 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 				features[host.name] = []string{"palette"}
 			}
 		}
+		focus := h.focusNote
 		h.mu.Unlock()
-		return map[string]any{"preferences": prefs, "connected": connected, "states": states, "features": features, "write": write, "notes": notes}, nil
+		return map[string]any{"focus": focus, "preferences": prefs, "connected": connected, "states": states, "features": features, "write": write, "notes": notes}, nil
 	case "exclusions":
 		return d.settings.exclusions(nil)
 	case "include":

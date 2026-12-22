@@ -73,3 +73,27 @@ func TestImageIsInline(t *testing.T) {
 		t.Fatalf("image message %s, error %v", b, err)
 	}
 }
+
+// Errors reach the bubble as written, so they must not name environment variables.
+func TestUserMessagesNameNoEnvironmentVariable(t *testing.T) {
+	gone := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	url := gone.URL
+	gone.Close()
+	g := Open(Options{BaseURL: url, Model: "fixture"})
+	defer g.Close()
+	_, err := g.Complete(t.Context(), Completion{Messages: []llm.Message{{Role: llm.RoleUser, Content: "x"}}}, func(string) {})
+	if err == nil {
+		t.Fatal("expected an unreachable error")
+	}
+	msgs := []string{err.Error()}
+	for _, o := range []Options{{BaseURL: "file:///dev/null", Model: "m"}, {BaseURL: "https://example.org/v1", Model: "m"}} {
+		b := Open(o)
+		msgs = append(msgs, b.Usable(""))
+		b.Close()
+	}
+	for _, m := range msgs {
+		if m == "" || strings.Contains(m, "ONI_HELPER") {
+			t.Errorf("message %q is empty or names an environment variable", m)
+		}
+	}
+}

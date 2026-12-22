@@ -49,7 +49,7 @@ func Open(o Options) *Gate {
 	}
 	u, err := url.Parse(base)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Scheme != "http" && u.Scheme != "https") {
-		g.problem = "ONI_HELPER_BASE_URL must be a server address without credentials, query or fragment."
+		g.problem = "The model server address is not valid. Choose a model in Ryoni."
 		return g
 	}
 	host := u.Hostname()
@@ -63,7 +63,7 @@ func Open(o Options) *Gate {
 		}
 	}
 	if !g.local && (!o.AllowRemote || u.Scheme != "https") {
-		g.problem = "Remote models need HTTPS and ONI_HELPER_ALLOW_REMOTE=1."
+		g.problem = "A model on another computer needs an https address and your approval."
 		return g
 	}
 	if g.model == "" {
@@ -136,7 +136,7 @@ func (g *Gate) Complete(ctx context.Context, c Completion, delta func(string)) (
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.endpoint, bytes.NewReader(raw))
 	if err != nil {
-		return out, wire.NewError(wire.CodeInvalid, "Check ONI_HELPER_BASE_URL.")
+		return out, wire.NewError(wire.CodeInvalid, "Could not prepare the question. Try again.")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream, application/json")
@@ -145,7 +145,7 @@ func (g *Gate) Complete(ctx context.Context, c Completion, delta func(string)) (
 	}
 	resp, err := g.client.Do(req)
 	if err != nil {
-		return out, wire.NewError(wire.CodeUnavailable, "Could not reach the model server. Check ONI_HELPER_BASE_URL.")
+		return out, wire.NewError(wire.CodeUnavailable, "Could not reach the model server. Check that it is running, or choose another model in Ryoni.")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

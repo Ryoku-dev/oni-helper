@@ -69,7 +69,9 @@ function grow(left, top, w, h, W, H, anchor, s, minH) {
     var aboveRoom = l.top - g - m;
     // Keep the opener's side of the selection whenever a usable viewport fits.
     var minimum = (minH || 300) * s;
-    if (top >= l.bottom && below >= Math.min(minimum, h))
+    // Below the selection a shorter body still beats jumping above it, away
+    // from the composer the person is looking at.
+    if (top >= l.bottom && below >= Math.min(Math.round(minimum * 0.75), h))
         return { x: x, y: top, h: Math.min(below, h) };
     if (top < l.top && aboveRoom >= Math.min(minimum, h)) {
         var height = Math.min(h, aboveRoom);

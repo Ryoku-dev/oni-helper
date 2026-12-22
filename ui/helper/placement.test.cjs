@@ -72,6 +72,15 @@ test('the answer stays on the same side as its opener when the body can scroll',
     assert.deepEqual(P.grow(280, 300, 460, 400, W, H, up, 1, 300), { x: 280, y: 12, h: 330 });
 });
 
+test('an answer opened from a composer under the selection stays near that composer', () => {
+    // 298 px below the composer is short of 300 but readable; jumping above the
+    // selection put the answer 350 px from where the person was looking
+    const anchor = { x: 400, y: 380, rect: { x: 200, y: 360, w: 400, h: 42 } };
+    const at = P.grow(280, 410, 460, 400, W, 720, anchor, 1, 300);
+    assert.ok(Math.abs(at.y - 410) <= 60, "answer top " + at.y + " is far from the composer at 410");
+    assert.equal(at.h, 720 - 12 - 410);
+});
+
 test('the composer opens centred under the pointer', () => {
     assert.deepEqual(P.atPointer({ x: 640, y: 300 }, 520, 158, W, H, 1), { x: 380, y: 316 });
 });

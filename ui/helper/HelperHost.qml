@@ -9,7 +9,7 @@ import "look"
 import "placement.js" as Placement
 import "languages.js" as Languages
 import "thread.js" as Thread
-import "keys.js" as Keys
+import "keys.js" as KeyHold
 
 // The one window Oni Helper draws in: a transparent overlay over the output
 // that holds the anchor, taking the pointer only on its surfaces (the mask)
@@ -69,7 +69,7 @@ PanelWindow {
         const asked = win.seenSeq;
         win.askingSeq = asked;
         // Wait for the daemon before the layer can cause browser blur.
-        Keys.acquire(win.helper.call, win.seenSeq, seq => win.seenSeq === seq, r => {
+        KeyHold.acquire(win.helper.call, win.seenSeq, seq => win.seenSeq === seq, r => {
             if (win.askingSeq === asked) win.askingSeq = -1;
             if (r.state === "stale") {
                 if (win.wantsKeys && win.passiveBrowserPill) win.holdKeys();

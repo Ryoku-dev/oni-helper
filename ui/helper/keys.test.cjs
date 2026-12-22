@@ -52,3 +52,13 @@ test("a seq that goes stale during the retry is dropped", () => {
     const r = run([[false, null, "x"], [false, null, "x"]], () => ++n < 2);
     assert.deepEqual(r.out, [{ state: "stale" }]);
 });
+
+// A JS import alias that names a QML attached type (Keys.onPressed) hides it, and the whole helper fails to load.
+test("no helper QML import alias shadows a Qt attached type", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const attached = ["Keys", "Drag", "Layout", "Accessible", "ListView", "GridView", "Component", "Window", "Qt"];
+  for (const file of fs.readdirSync(__dirname).filter(name => name.endsWith(".qml"))) {
+    const aliases = [...fs.readFileSync(path.join(__dirname, file), "utf8").matchAll(/^import\s+"[^"]+\.js"\s+as\s+(\w+)/gm)].map(m => m[1]);
+    for (const alias of aliases) assert.ok(!attached.includes(alias), `${file} imports a script as ${alias}`);
+  }
+});

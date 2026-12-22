@@ -9,6 +9,7 @@ import "look"
 import "placement.js" as Placement
 import "languages.js" as Languages
 import "thread.js" as Thread
+import "keys.js" as Keys
 
 // The one window Oni Helper draws in: a transparent overlay over the output
 // that holds the anchor, taking the pointer only on its surfaces (the mask)
@@ -60,16 +61,28 @@ PanelWindow {
     readonly property bool passiveBrowserPill: win.helper && win.helper.surface === "pill"
         && win.sel.source === "browser" && !win.helper.frame.keyboard
     property int heldSeq: -1
-    readonly property bool modal: win.wantsKeys && (!win.passiveBrowserPill || win.heldSeq === win.seenSeq)
+    // set when the daemon would not confirm the hold: the keyboard is taken anyway
+    property int looseSeq: -1
+    readonly property bool modal: win.wantsKeys && (!win.passiveBrowserPill || win.heldSeq === win.seenSeq || win.looseSeq === win.seenSeq)
+    function holdKeys() {
+        // Wait for the daemon before the layer can cause browser blur.
+        Keys.acquire(win.helper.call, win.seenSeq, seq => win.seenSeq === seq, r => {
+            if (r.state === "stale") {
+                if (win.wantsKeys && win.passiveBrowserPill) win.holdKeys();
+                return;
+            }
+            if (!win.wantsKeys) {
+                if (r.state === "held") win.helper.call("focus", { seq: win.seenSeq, held: false }, () => {});
+                return;
+            }
+            if (r.state === "held") win.heldSeq = win.seenSeq;
+            else { win.looseSeq = win.seenSeq; win.note(I18n.tr(r.reason), false); }
+            win.takeKeys();
+        });
+    }
     onWantsKeysChanged: {
         if (win.wantsKeys && win.passiveBrowserPill) {
-            // Wait for the daemon before the layer can cause browser blur.
-            const seq = win.seenSeq;
-            win.helper.call("focus", { seq, held: true }, (ok, held) => {
-                if (!ok || held !== true || win.seenSeq !== seq) return;
-                if (win.wantsKeys) { win.heldSeq = seq; win.takeKeys(); }
-                else win.helper.call("focus", { seq, held: false }, () => {});
-            });
+            win.holdKeys();
         } else if (!win.wantsKeys && win.heldSeq >= 0) {
             win.helper.call("focus", { seq: win.heldSeq, held: false }, () => {});
             win.heldSeq = -1;

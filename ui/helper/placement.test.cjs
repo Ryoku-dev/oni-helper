@@ -107,3 +107,14 @@ test('the tallest composer still ends above the drag when it is placed above', (
     const at = P.atPointer({ x: 640, y: 770, reach: 72, kind: "pointer" }, 504, 270, W, H, 1);
     assert.ok(at.y + 270 <= 770 - 82 - 8);
 });
+
+test('an answer that fits above the selection opens at the composer top, else ends at the selection', () => {
+    const anchor = { x: 640, y: 700, reach: 72, kind: "pointer" };
+    const composer = P.atPointer(anchor, 504, 190, W, H, 1);
+    assert.equal(composer.y, 420);
+    assert.equal(P.grow(composer.x, composer.y, 504, 150, W, H, anchor, 1, 100).y, composer.y);
+    assert.equal(P.grow(composer.x, composer.y, 504, 300, W, H, anchor, 1, 230).y, 700 - 82 - 8 - 300);
+    const low = { x: 640, y: 300, reach: 72, kind: "pointer" };
+    const under = P.atPointer(low, 504, 190, W, H, 1);
+    assert.equal(P.grow(under.x, under.y, 504, 400, W, H, low, 1, 300).y, under.y);
+});

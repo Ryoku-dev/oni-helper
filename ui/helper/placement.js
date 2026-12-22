@@ -73,7 +73,9 @@ function grow(left, top, w, h, W, H, anchor, s, minH) {
         return { x: x, y: top, h: Math.min(below, h) };
     if (top < l.top && aboveRoom >= Math.min(minimum, h)) {
         var height = Math.min(h, aboveRoom);
-        return { x: x, y: l.top - g - height, h: height };
+        // From a composer above the selection, open where it was when it fits
+        var y = top >= m && top + height <= l.top - g ? top : l.top - g - height;
+        return { x: x, y: y, h: height };
     }
     var belowSel = H - m - (l.bottom + g);
     if (h <= belowSel) return { x: x, y: l.bottom + g, h: h };

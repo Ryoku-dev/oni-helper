@@ -31,6 +31,7 @@ Bubble {
     signal openActions()
     signal recall()
     signal close()
+    signal discard()   // the X: a deliberate dismiss, the draft goes with it
     signal settings()
 
     width: Math.round(504 * root.s)
@@ -78,7 +79,7 @@ Bubble {
     }
     function activate(key) {
         if (key === "@chip") root.settings();
-        else if (key === "@close") root.close();
+        else if (key === "@close") root.discard();
         else if (key === "@quote") quoteBlock.toggled();
         else if (key === "@actions") root.openActions();
         else if (key === "@send") root.submit();
@@ -148,7 +149,7 @@ Bubble {
                 label: I18n.tr("Close")
                 lit: root.ring && root.cursor === "@close"
                 focusShown: lit
-                onClicked: root.close()
+                onClicked: root.discard()
             }
             Column {
                 visible: root.onboarding

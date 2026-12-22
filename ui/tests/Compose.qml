@@ -87,6 +87,16 @@ ShellRoot {
                 if (!oni.overlay || !oni.overlay.sized || oni.overlay.view !== "composer") return;
                 tick.composer = test.find(oni.overlay.contentItem);
                 test.check(tick.composer.text === "my half written question", "draft lost after Esc: '" + tick.composer.text + "'");
+                tick.composer.discard();
+                break;
+            case 8:
+                if (oni.overlay) return;
+                test.show(test.pointerY);
+                break;
+            case 9:
+                if (!oni.overlay || !oni.overlay.sized || oni.overlay.view !== "composer") return;
+                tick.composer = test.find(oni.overlay.contentItem);
+                test.check(tick.composer.text === "", "draft kept after the X: '" + tick.composer.text + "'");
                 console.log("Oni compose passed");
                 Qt.quit();
             }

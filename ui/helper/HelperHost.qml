@@ -629,14 +629,19 @@ PanelWindow {
         else delete drafts[win.selText];
         win.helper.drafts = drafts;
     }
+    function forgetDraft() {
+        const drafts = Object.assign({}, win.helper.drafts);
+        delete drafts[win.selText];
+        win.helper.drafts = drafts;
+    }
     function openSettings() {
         win.rememberDraft();
         Quickshell.execDetached(["oni-helper", "settings"]);
         win.closeAll();
     }
-    function closeAll() {
+    function closeAll(forget) {
         if (win.closing) return;
-        win.rememberDraft();
+        if (forget === true) win.forgetDraft(); else win.rememberDraft();
         // Dismiss cancels the stream atomically in the daemon.
         win.helper.call("dismiss");
         win.closeLocal();
@@ -1066,6 +1071,10 @@ PanelWindow {
             onClose: {
                 if (win.origin === "pill") win.fold("pill");
                 else win.closeAll();
+            }
+            onDiscard: {
+                if (win.origin === "pill") { win.forgetDraft(); win.fold("pill"); }
+                else win.closeAll(true);
             }
         }
     }

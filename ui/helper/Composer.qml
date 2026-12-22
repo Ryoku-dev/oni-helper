@@ -35,6 +35,13 @@ Bubble {
 
     width: Math.round(504 * root.s)
     height: col.implicitHeight
+    // the tallest the composer gets, so the host can place it once and keep its top
+    readonly property real lineH: Math.max(1, input.contentHeight / Math.max(1, input.lineCount))
+    readonly property real capHeight: root.lineH * 5
+    readonly property int shownLines: Math.round(view.height / root.lineH)
+    readonly property int lineCount: input.lineCount
+    readonly property real maxHeight: col.implicitHeight - inputRow.height
+        + Math.max(Math.round(66 * root.s), root.capHeight + Math.round(34 * root.s))
 
     readonly property bool onboarding: root.setup !== ""
     readonly property string sendsLine: Payload.sends({
@@ -123,8 +130,9 @@ Bubble {
             }
         }
         Item {
+            id: inputRow
             width: parent.width
-            height: Math.max(Math.round(66 * root.s), input.height + Math.round(34 * root.s))
+            height: Math.max(Math.round(66 * root.s), view.height + Math.round(34 * root.s))
             OniBadge {
                 id: badge
                 x: Math.round(16 * root.s)
@@ -151,15 +159,39 @@ Bubble {
                 Text2 { text: I18n.tr("Oni Helper"); w: Font.DemiBold; px: 16 }
                 Text2 { text: root.setup; color: Lithic.fg2; px: 13; width: parent.width; wrapMode: Text.WordWrap }
             }
-            TextEdit {
-                id: input
+            // Five whole lines show; past that the text scrolls with the caret and
+            // a thin bar says there is more.
+            Flickable {
+                id: view
                 visible: !root.onboarding
-                textFormat: TextEdit.PlainText
                 x: badge.x + badge.width + Math.round(12 * root.s)
                 y: Math.round((parent.height - height) / 2)
-                readonly property real lineHeight: Math.round(23 * root.s)
                 width: closeButton.x - x - Math.round(8 * root.s)
-                height: Math.min(contentHeight, lineHeight * 5)
+                height: Math.min(input.contentHeight, root.capHeight)
+                contentWidth: width
+                contentHeight: input.height
+                clip: true
+                interactive: contentHeight > height
+                boundsBehavior: Flickable.StopAtBounds
+                Rectangle {
+                    visible: view.contentHeight > view.height + 1
+                    parent: view.parent
+                    x: view.x + view.width - width
+                    y: view.y + view.visibleArea.yPosition * view.height
+                    width: Math.max(2, Math.round(3 * root.s))
+                    height: view.visibleArea.heightRatio * view.height
+                    color: Lithic.fg2
+                    opacity: 0.6
+                }
+            TextEdit {
+                id: input
+                textFormat: TextEdit.PlainText
+                width: view.width - Math.round(8 * root.s)
+                onCursorRectangleChanged: {
+                    const r = cursorRectangle;
+                    if (r.y < view.contentY) view.contentY = r.y;
+                    else if (r.y + r.height > view.contentY + view.height) view.contentY = r.y + r.height - view.height;
+                }
                 wrapMode: TextEdit.Wrap
                 color: Lithic.fg
                 selectionColor: Lithic.alpha(Lithic.sel, 0.35)
@@ -214,6 +246,7 @@ Bubble {
                     height: Math.round(18 * root.s)
                     color: Look.accent
                 }
+            }
             }
         }
         Item {

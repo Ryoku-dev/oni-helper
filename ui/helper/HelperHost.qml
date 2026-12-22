@@ -246,8 +246,8 @@ PanelWindow {
         if (win.closing || win.stageNext === "shrunk") return win.exitRect;
         if (win.view === "composer") {
             const at = win.origin === "gesture" || !win.anchor.rect
-                ? Placement.atPointer(win.anchor, composerSize.width, composerSize.height, win.wide, win.tall, win.s)
-                : Placement.settle(win.stageFrom.x, win.stageFrom.y, composerSize.width, composerSize.height, win.wide, win.tall, win.s);
+                ? Placement.atPointer(win.anchor, composerSize.width, composerSize.tallest, win.wide, win.tall, win.s)
+                : Placement.settle(win.stageFrom.x, win.stageFrom.y, composerSize.width, composerSize.tallest, win.wide, win.tall, win.s);
             return Qt.rect(at.x, at.y, composerSize.width, composerSize.height);
         }
         if (win.view === "window") return Qt.rect(win.winX, win.winY, win.winW, win.winH);
@@ -256,7 +256,8 @@ PanelWindow {
         return win.stageFrom;
     }
     // stand-ins that measure what a surface wants before it is shown
-    Item { id: composerSize; visible: false; width: stageLoader.item && win.view === "composer" ? stageLoader.item.width : Math.round(504 * win.s); height: stageLoader.item && win.view === "composer" ? stageLoader.item.height : Math.round(120 * win.s) }
+    // `tallest` is what the composer reaches with a full input: placing by it keeps the top still while typing
+    Item { id: composerSize; visible: false; readonly property real tallest: stageLoader.item && win.view === "composer" ? stageLoader.item.maxHeight : height; width: stageLoader.item && win.view === "composer" ? stageLoader.item.width : Math.round(504 * win.s); height: stageLoader.item && win.view === "composer" ? stageLoader.item.height : Math.round(120 * win.s) }
     Item { id: dictSize; visible: false; width: stageLoader.item && win.view === "dict" ? stageLoader.item.width : Math.round(380 * win.s); height: stageLoader.item && win.view === "dict" ? stageLoader.item.height : Math.round(200 * win.s) }
 
     // Only settle a drag. Streaming and control changes scroll inside the

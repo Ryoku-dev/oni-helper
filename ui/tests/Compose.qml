@@ -23,11 +23,20 @@ ShellRoot {
             throw new Error(why);
         }
     }
+    function find(item) {
+        if (item.hasText !== undefined) return item;
+        for (const child of item.children) {
+            const hit = test.find(child);
+            if (hit) return hit;
+        }
+        return null;
+    }
     Component.onCompleted: test.show(600)
     Timer {
         id: tick
         property int step: 0
         property real top
+        property var composer
         interval: 90
         repeat: true
         running: true
@@ -46,6 +55,26 @@ ShellRoot {
                 const dragTop = win.anchor.y - win.anchor.reach - 10;
                 test.check(box.y + box.height <= dragTop || box.y >= win.anchor.y + 10,
                     "composer covers the selection: " + box.y + "+" + box.height + " vs drag from " + dragTop);
+                tick.top = box.y;
+                break;
+            case 2:
+                tick.composer = test.find(win.contentItem);
+                test.check(tick.composer, "no composer");
+                tick.composer.text = "one line";
+                break;
+            case 3:
+                test.check(win.stageBox.y === tick.top, "composer top moved with one line: " + win.stageBox.y + " vs " + tick.top);
+                tick.composer.text = "a\nb\nc";
+                break;
+            case 4:
+                test.check(win.stageBox.y === tick.top, "composer top moved with three lines: " + win.stageBox.y + " vs " + tick.top);
+                tick.composer.text = "1\n2\n3\n4\n5\n6\n7";
+                break;
+            case 5:
+                test.check(tick.composer.lineCount === 7, "lines " + tick.composer.lineCount);
+                test.check(tick.composer.shownLines === 5, "shows " + tick.composer.shownLines + " lines, not 5 whole ones");
+                test.check(win.stageBox.y === tick.top, "composer top moved with seven lines");
+                test.check(win.stageBox.y + win.stageBox.height <= win.anchor.y - win.anchor.reach - 10, "grown composer covers the selection");
                 console.log("Oni compose passed");
                 Qt.quit();
             }

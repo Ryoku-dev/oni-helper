@@ -341,7 +341,7 @@ def system_status(browser, until=None):
     if not data.get("available"):
         return System(False, ABSENT, False)
     # An older Ryoku answers without `held`; its `installed` is all it can say.
-    held = data.get("held") is True or data.get("installed") is True
+    held = data.get("held") is True or (data.get("installed") is True and not data.get("foreign"))
     return System(True, INSTALLED if held else ABSENT, data.get("installed") is True)
 
 

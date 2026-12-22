@@ -742,6 +742,14 @@ class SystemGeckoBound(unittest.TestCase):
         self.answers = ['{"available":true,"installed":false,"held":true}']
         self.assertEqual(register.system_gecko("firefox"), register.System(True, register.INSTALLED, False))
 
+    def test_a_policy_ryoku_did_not_write_is_not_ours_to_take_back(self):
+        # installed:true with a foreign path and nothing recorded: a password prompt
+        # would change nothing, so it must not read as a leftover to remove.
+        self.answers = ['{"available":true,"installed":true,"held":false,"foreign":"/etc/firefox/policies/policies.json"}']
+        self.assertEqual(register.system_gecko("firefox").state, register.ABSENT)
+        self.answers = ['{"available":true,"installed":true,"held":true,"foreign":"/etc/x"}']
+        self.assertEqual(register.system_gecko("firefox").state, register.INSTALLED, "a recorded entry still is")
+
 
 class CleanupBudget(unittest.TestCase):
     """Firefox and Zen share one time budget in a single uninstall. Two prompts

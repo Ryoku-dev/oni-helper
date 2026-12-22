@@ -16,6 +16,16 @@ sys.path.insert(0, str(SCRIPT.parent))
 import register
 
 
+class RestartWording(unittest.TestCase):
+    # Ryoni's browser row (desktop/electron/oni-browser-controls.mts) says the same
+    # words; change both together or the row and this notice disagree.
+    def test_restart_step_wording_matches_the_ryoni_row(self):
+        src = SCRIPT.read_text()
+        self.assertIn("turn on Help with selections.", src)
+        self.assertIn('"Confirm the extension when prompted."', src)
+        self.assertNotIn("Allow selections in the Ryoku menu", src)
+
+
 class SignedReleases(unittest.TestCase):
     def test_signed_builds_ship_exactly_the_reviewed_extension(self):
         root = SCRIPT.parent

@@ -98,6 +98,7 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 		h.mu.Lock()
 		features := map[string][]string{}
 		write := map[string]string{}
+		notes := map[string]string{}
 		states := map[string]string{}
 		for _, host := range h.connected {
 			active := prefs.Enabled && prefs.Browser
@@ -116,6 +117,7 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 				features[host.name] = []string{"palette", "helper"}
 				if !host.fieldID {
 					write[host.name] = "update needed"
+					notes[host.name] = "The Ryoku add-on needs an update. Install the newest one, then restart the browser."
 				} else if write[host.name] == "" {
 					write[host.name] = "ready"
 				}
@@ -124,7 +126,7 @@ func (d *daemon) dispatch(peer int, r request) (any, error) {
 			}
 		}
 		h.mu.Unlock()
-		return map[string]any{"preferences": prefs, "connected": connected, "states": states, "features": features, "write": write}, nil
+		return map[string]any{"preferences": prefs, "connected": connected, "states": states, "features": features, "write": write, "notes": notes}, nil
 	case "exclusions":
 		return d.settings.exclusions(nil)
 	case "include":

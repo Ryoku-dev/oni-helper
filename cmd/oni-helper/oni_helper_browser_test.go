@@ -429,6 +429,10 @@ func TestLegacyBrowserKeepsCopyWithoutWriting(t *testing.T) {
 	if writes["firefox"] != "update needed" {
 		t.Errorf("browser status did not report update needed: %v", writes)
 	}
+	// A plain sentence the settings page can show beside the state.
+	if notes, _ := state.(map[string]any)["notes"].(map[string]string); notes["firefox"] != "The Ryoku add-on needs an update. Install the newest one, then restart the browser." {
+		t.Errorf("browser status gave no plain update note: %v", notes)
+	}
 	for _, op := range []string{"replace", "insert"} {
 		if _, err := oniHelperCall(t, d, op, `{"text":"reply"}`); err == nil || err.Error() != help {
 			t.Errorf("legacy %s did not explain the extension update: %v", op, err)

@@ -61,22 +61,28 @@ PanelWindow {
     readonly property bool passiveBrowserPill: win.helper && win.helper.surface === "pill"
         && win.sel.source === "browser" && !win.helper.frame.keyboard
     property int heldSeq: -1
-    // set when the daemon would not confirm the hold: the keyboard is taken anyway
-    property int looseSeq: -1
-    readonly property bool modal: win.wantsKeys && (!win.passiveBrowserPill || win.heldSeq === win.seenSeq || win.looseSeq === win.seenSeq)
+    // the seq an ack is in flight for, so one selection never asks twice
+    property int askingSeq: -1
+    readonly property bool modal: win.wantsKeys && (!win.passiveBrowserPill || win.heldSeq === win.seenSeq)
     function holdKeys() {
+        if (win.askingSeq === win.seenSeq) return;
+        const asked = win.seenSeq;
+        win.askingSeq = asked;
         // Wait for the daemon before the layer can cause browser blur.
         Keys.acquire(win.helper.call, win.seenSeq, seq => win.seenSeq === seq, r => {
+            if (win.askingSeq === asked) win.askingSeq = -1;
             if (r.state === "stale") {
                 if (win.wantsKeys && win.passiveBrowserPill) win.holdKeys();
                 return;
             }
+            if (r.state === "refused") return;
             if (!win.wantsKeys) {
                 if (r.state === "held") win.helper.call("focus", { seq: win.seenSeq, held: false }, () => {});
                 return;
             }
-            if (r.state === "held") win.heldSeq = win.seenSeq;
-            else { win.looseSeq = win.seenSeq; win.note(I18n.tr(r.reason), false); }
+            // a fallback also sent a hold, so releasing it later is the same call
+            win.heldSeq = win.seenSeq;
+            if (r.state === "fallback") win.note(I18n.tr(r.reason), false);
             win.takeKeys();
         });
     }

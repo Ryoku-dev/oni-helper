@@ -275,7 +275,7 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 		// say so in browser status instead of leaving the row at "Waiting".
 		h.mu.Lock()
 		if c, ok := h.connected[peer]; ok {
-			c.focus = "Oni could not read which window is focused, so it dropped a selection from the browser."
+			c.focus = "Oni could not read which window is focused, so it dropped a selection from the browser. Check that the desktop is running, then select again."
 			h.connected[peer] = c
 		}
 		h.mu.Unlock()

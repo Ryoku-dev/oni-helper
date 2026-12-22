@@ -522,7 +522,7 @@ func TestBrowserStatusSaysWhenTheFocusedWindowCannotBeRead(t *testing.T) {
 		m, _ := state.(map[string]any)["focus"].(map[string]string)
 		return m[name]
 	}
-	const want = "Oni could not read which window is focused, so it dropped a selection from the browser."
+	const want = "Oni could not read which window is focused, so it dropped a selection from the browser. Check that the desktop is running, then select again."
 	if got := focus("firefox"); got != want {
 		t.Fatalf("status gave no reason for the dropped selection: %q", got)
 	}

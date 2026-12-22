@@ -17,8 +17,8 @@ test("an ack takes the keyboard on the first call", () => {
 });
 
 test("a failed ack is retried once, then the keyboard is taken anyway", () => {
-    const r = run([[false, null, "timeout"], [false, null, "timeout"]]);
-    assert.equal(r.calls.length, 2);
+    const r = run([[false, null, "timeout"], [false, null, "timeout"], [false, null, "timeout"]]);
+    assert.equal(r.calls.length, 3);
     assert.equal(r.out.length, 1);
     assert.equal(r.out[0].state, "fallback");
     assert.match(r.out[0].reason, /\S/);
@@ -29,9 +29,16 @@ test("a retry that works holds the keyboard without a notice", () => {
     assert.deepEqual(r.out, [{ state: "held" }]);
 });
 
-test("a refusal (held is not true) counts as a failure", () => {
-    const r = run([[true, false], [true, false]]);
-    assert.equal(r.out[0].state, "fallback");
+test("a refusal ends quietly: no retry, no fallback", () => {
+    const r = run([[true, false]]);
+    assert.deepEqual(r.out, [{ state: "refused" }]);
+    assert.equal(r.calls.length, 1);
+});
+
+test("the fallback asks the daemon to hold once more before taking the keyboard", () => {
+    const r = run([[false, null, "x"], [false, null, "x"], [false, null, "x"]]);
+    const last = r.calls[r.calls.length - 1];
+    assert.deepEqual(last.args, { seq: 7, held: true });
 });
 
 test("a stale seq is dropped without a retry", () => {

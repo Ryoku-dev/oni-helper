@@ -88,3 +88,22 @@ test('the composer over a cut region goes under it, else above it', () => {
 test('a dragged window comes back inside the margins', () => {
     assert.deepEqual(P.settle(-50, 790, 460, 400, W, H, 1), { x: 12, y: H - 12 - 400 });
 });
+
+// A desktop drag has no rectangle: anchor.reach says how far above the pointer
+// the selected lines may run.
+const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+test('the composer never covers a pointer drag, below or above it', () => {
+    for (const y of [200, 500, 700, 770]) {
+        const anchor = { x: 640, y, reach: 72, kind: "pointer" };
+        const at = P.atPointer(anchor, 504, 190, W, H, 1);
+        const drag = { x: 640 - 200, y: y - 72 - 10, w: 400, h: 72 + 20 };
+        assert.equal(overlap({ x: at.x, y: at.y, w: 504, h: 190 }, drag), false, "pointer y " + y);
+        assert.ok(at.y >= 12 && at.y + 190 <= H - 12);
+    }
+});
+
+test('the tallest composer still ends above the drag when it is placed above', () => {
+    const at = P.atPointer({ x: 640, y: 770, reach: 72, kind: "pointer" }, 504, 270, W, H, 1);
+    assert.ok(at.y + 270 <= 770 - 82 - 8);
+});

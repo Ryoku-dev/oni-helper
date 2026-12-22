@@ -118,7 +118,8 @@ PanelWindow {
     readonly property bool hasSel: win.selText.length > 0
     readonly property var anchor: {
         const a = win.helper ? win.helper.anchor : null;
-        if (a && a.kind !== "probe") return a;
+        // A desktop drag has no rectangle: keep clear of the lines above the pointer.
+        if (a && a.kind !== "probe") return win.hasSel && !a.rect ? Object.assign({ reach: Math.round(72 * win.s) }, a) : a;
         return { x: win.wide / 2, y: win.tall / 3, rect: null, kind: "pointer" };
     }
 
@@ -244,7 +245,7 @@ PanelWindow {
     readonly property rect stageTo: {
         if (win.closing || win.stageNext === "shrunk") return win.exitRect;
         if (win.view === "composer") {
-            const at = win.origin === "gesture"
+            const at = win.origin === "gesture" || !win.anchor.rect
                 ? Placement.atPointer(win.anchor, composerSize.width, composerSize.height, win.wide, win.tall, win.s)
                 : Placement.settle(win.stageFrom.x, win.stageFrom.y, composerSize.width, composerSize.height, win.wide, win.tall, win.s);
             return Qt.rect(at.x, at.y, composerSize.width, composerSize.height);

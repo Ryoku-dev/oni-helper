@@ -10,12 +10,13 @@ function clampX(x, w, W, m) { return clamp(x, m, Math.max(m, W - w - m)); }
 function clampY(y, h, H, m) { return clamp(y, m, Math.max(m, H - h - m)); }
 
 // The selection's lines: the rectangle when known, else a 20 px line under
-// the pointer
+// the pointer, taller by anchor.reach: a desktop drag has no rectangle, so
+// the host says how far up the selected lines may run
 function lines(anchor) {
     if (anchor && anchor.rect && anchor.rect.w > 0 && anchor.rect.h > 0)
         return { top: anchor.rect.y, bottom: anchor.rect.y + anchor.rect.h, left: anchor.rect.x, right: anchor.rect.x + anchor.rect.w };
     var x = anchor ? anchor.x : 0, y = anchor ? anchor.y : 0;
-    return { top: y - 10, bottom: y + 10, left: x, right: x };
+    return { top: y - 10 - (anchor && anchor.reach || 0), bottom: y + 10, left: x, right: x };
 }
 
 // The pill: centred on the pointer-up x, under the last line; above the first
@@ -93,6 +94,11 @@ function grow(left, top, w, h, W, H, anchor, s, minH) {
 function atPointer(anchor, w, h, W, H, s) {
     var m = margin * s;
     var x = clampX(anchor.x - w / 2, w, W, m);
+    if (anchor.reach > 0 && !anchor.rect) {
+        var l = lines(anchor);
+        var under = l.bottom + gap * s, over = l.top - gap * s - h;
+        return { x: x, y: clampY(under + h + m <= H || over < m ? under : over, h, H, m) };
+    }
     if (anchor.rect && anchor.rect.w > 0 && anchor.rect.h > 0) {
         var below = anchor.rect.y + anchor.rect.h + gap * s;
         var above = anchor.rect.y - gap * s - h;

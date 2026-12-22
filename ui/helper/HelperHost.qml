@@ -743,6 +743,7 @@ PanelWindow {
     // What one Send carries, in the composer's own words.
     readonly property string sendsLine: String(stageLoader.item && stageLoader.item.sendsLine || "")
     // The gate's own sentence, as the composer shows it while Oni cannot answer.
+    readonly property real sendsGap: Number(stageLoader.item && stageLoader.item.sendsGap || 0)
     readonly property string setupLine: String(stageLoader.item && stageLoader.item.setup || "")
     readonly property var contextChips: {
         const out = [];

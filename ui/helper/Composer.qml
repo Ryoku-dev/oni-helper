@@ -44,6 +44,8 @@ Bubble {
     readonly property real maxHeight: col.implicitHeight - inputRow.height
         + Math.max(Math.round(66 * root.s), root.capHeight + Math.round(34 * root.s))
 
+    // space between the sends line's text and the card's bottom edge
+    readonly property real sendsGap: root.height - (sendsText.y + sendsText.contentHeight)
     readonly property bool onboarding: root.setup !== ""
     readonly property string sendsLine: Payload.sends({
         quote: root.quote, browser: root.browserQuote, context: root.context, voice: root.voice
@@ -359,9 +361,12 @@ Bubble {
             }
         }
         Text2 {
+            id: sendsText
             visible: !root.onboarding
             x: Math.round(14 * root.s)
             width: parent.width - 2 * x
+            // room below, or the line sits on the card's bottom border
+            bottomPadding: Math.round(10 * root.s)
             text: root.sendsLine
             px: 11
             color: Lithic.fg2

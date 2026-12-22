@@ -138,6 +138,7 @@ ShellRoot {
                 break;
             case 7:
                 if (win.stageT !== 1) return;
+                test.check(win.sendsGap >= 8 * win.s, "the sends line touches the composer's bottom edge: " + win.sendsGap);
                 test.check(win.modal && win.stageOpacity === 1, "old close tore down the new surface");
                 win.closeAll();
                 Lithic.reduceMotion = true;

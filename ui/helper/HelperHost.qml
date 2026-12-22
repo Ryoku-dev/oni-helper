@@ -551,8 +551,8 @@ PanelWindow {
     }
     function daemonClosed() {
         if (win.closing) return;
-        // Keep the draft, not the composer tied to a selection that went away.
-        if (win.origin === "pill" && win.sel.source === "browser") win.rememberDraft();
+        // The daemon closed it (Esc, the shortcut, a selection that went away): keep the draft.
+        win.rememberDraft();
         win.closeLocal();
     }
     Connections {
@@ -636,6 +636,7 @@ PanelWindow {
     }
     function closeAll() {
         if (win.closing) return;
+        win.rememberDraft();
         // Dismiss cancels the stream atomically in the daemon.
         win.helper.call("dismiss");
         win.closeLocal();
@@ -803,7 +804,6 @@ PanelWindow {
     function outsidePress() {
         if (win.stageNext !== "") return;
         if (win.pinned) { win.closeMenu(); return; }
-        win.rememberDraft();
         win.closeAll();
     }
 

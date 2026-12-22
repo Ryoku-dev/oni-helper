@@ -42,7 +42,7 @@ ShellRoot {
         running: true
         onTriggered: {
             const win = oni.overlay;
-            if (!win || !win.sized) return;
+            if (step < 6 && (!win || !win.sized)) return;
             switch (step) {
             case 0:
                 // learn the output height, then drag-select on its bottom line
@@ -75,6 +75,18 @@ ShellRoot {
                 test.check(tick.composer.shownLines === 5, "shows " + tick.composer.shownLines + " lines, not 5 whole ones");
                 test.check(win.stageBox.y === tick.top, "composer top moved with seven lines");
                 test.check(win.stageBox.y + win.stageBox.height <= win.anchor.y - win.anchor.reach - 10, "grown composer covers the selection");
+                tick.composer.text = "my half written question";
+                tick.composer.key({ key: Qt.Key_Escape });
+                break;
+            case 6:
+                // the exit ends and the overlay goes; the shortcut then asks again
+                if (oni.overlay) return;
+                test.show(test.pointerY);
+                break;
+            case 7:
+                if (!oni.overlay || !oni.overlay.sized || oni.overlay.view !== "composer") return;
+                tick.composer = test.find(oni.overlay.contentItem);
+                test.check(tick.composer.text === "my half written question", "draft lost after Esc: '" + tick.composer.text + "'");
                 console.log("Oni compose passed");
                 Qt.quit();
             }

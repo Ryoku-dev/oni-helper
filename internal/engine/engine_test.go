@@ -49,6 +49,10 @@ esac
 		{`{"connected":false}`, `{"state":"signed_in","ember":{"entitlement":false}}`, "Ember needs a Ryoku Ember plan"},
 		{`{"connected":true,"active":true}`, `{}`, ""},
 		{`{}`, `{"state":"unavailable"}`, "Could not check Ryoku Ember. Try again."},
+		{`{"connected":true,"active":false,"reason":"unsupported_country"}`, `{"state":"signed_in","ember":{"entitlement":true}}`, "Ember isn’t available in your country yet."},
+		{`{"connected":true,"active":false,"reason":"account_on_hold"}`, `{"state":"signed_in","ember":{"entitlement":true}}`, "This account is on hold. Write to contact@ryoku.dev."},
+		{`{"connected":true,"active":false,"reason":"consent_required"}`, `{"state":"signed_in","ember":{"entitlement":true}}`, "Accept the current Account terms to use Ember"},
+		{`{"connected":true,"active":false,"reason":"not_entitled"}`, `{}`, "Ember needs a Ryoku Ember plan"},
 	} {
 		t.Setenv("EMBER", c.ember)
 		t.Setenv("ACCOUNT", c.account)

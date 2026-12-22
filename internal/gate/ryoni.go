@@ -75,8 +75,19 @@ func (g *Gate) EmberStatus(ctx context.Context) (why, action string) {
 	if usageOK && usage.Connected && usage.Active && usage.Reason != "limit_reached" {
 		return "", ""
 	}
-	if usageOK && usage.Connected && usage.Reason == "limit_reached" {
-		return "Ember’s usage limit has been reached.", "ember-account"
+	if usageOK && usage.Connected {
+		switch usage.Reason {
+		case "limit_reached":
+			return "Ember’s usage limit has been reached.", "ember-account"
+		case "unsupported_country":
+			return "Ember isn’t available in your country yet.", ""
+		case "account_on_hold":
+			return "This account is on hold. Write to contact@ryoku.dev.", ""
+		case "consent_required":
+			return "Accept the current Account terms to use Ember", "ember-account"
+		case "not_entitled":
+			return "Ember needs a Ryoku Ember plan", "ember-plan"
+		}
 	}
 	var account struct {
 		State string

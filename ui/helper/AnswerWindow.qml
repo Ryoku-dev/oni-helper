@@ -341,9 +341,12 @@ Bubble {
         }
     }
     // scroll cue: a thin thumb and a fade where the thread goes on
+    // clear of the thread's right edge, where the Retry chevron sits
+    readonly property real cueGap: cue.x - (body.x + bodyCol.width)
     Shape {
+        id: cue
         visible: body.contentHeight > body.height + 1
-        x: root.width - root.pad + Math.round(4 * root.s)
+        x: root.width - Math.round(9 * root.s)
         y: body.y + body.visibleArea.yPosition * body.height
         width: Math.round(3 * root.s)
         height: body.visibleArea.heightRatio * body.height

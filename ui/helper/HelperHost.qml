@@ -1121,7 +1121,11 @@ PanelWindow {
             onFollowup: (text, edit) => {
                 answer.follow.text = "";
                 win.expect(edit ? "edit" : "follow", text);
-                win.helper.call("followup", edit ? { prompt: text, edit: true } : { prompt: text }, win.settleCall);
+                // a refused call hands the typed question back to the field
+                win.helper.call("followup", edit ? { prompt: text, edit: true } : { prompt: text }, (ok, value, error) => {
+                    win.settleCall(ok, value, error);
+                    if (!ok && !edit && answer.follow.text === "") answer.follow.text = text;
+                });
             }
             onLink: url => Qt.openUrlExternally(url)
             onDragBy: (dx, dy) => {

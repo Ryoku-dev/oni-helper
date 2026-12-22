@@ -15,6 +15,13 @@ ShellRoot {
             status: { ready: true, model: "Example" }, actions: [],
             pages: [{ turn: 0, action: "ask", prompt: "p1 one\n\np2 two", title: "p1 one\n\np2 two", state: "done", text }] });
     }
+    function showFailed() {
+        oni.take({ on: true, seq: test.seq++, surface: "window", keyboard: true,
+            anchor: { kind: "pointer", x: 550, y: 300 },
+            selection: { mode: "read", text: "Simple sentence." },
+            status: { ready: true, model: "Example" }, actions: [],
+            pages: [{ turn: 0, action: "ask", prompt: "Why did this fail", title: "Why did this fail", state: "error", error: "Boom" }] });
+    }
     function check(ok, why) {
         if (!ok) {
             console.error("Title failed", tick.step, why);
@@ -34,13 +41,25 @@ ShellRoot {
     Timer {
         id: tick
         property int step: 0
+        property int wait: 0
         interval: 90
         repeat: true
         running: true
         onTriggered: {
             const win = oni.overlay;
             if (!win || !win.sized || win.view !== "window" || win.stageT !== 1) return;
-            test.check(test.find(win.contentItem, i => i.text === "p1 one"), "the title is not the first line");
+            if (step === 0) {
+                test.check(test.find(win.contentItem, i => i.text === "p1 one"), "the title is not the first line");
+                test.showFailed();
+                step = 1;
+                return;
+            }
+            // the failed single turn names its question, and the scroll cue keeps off Retry
+            if (!test.find(win.contentItem, i => i.text === "Boom") && ++wait < 40) return;
+            const ask = test.find(win.contentItem, i => i.Accessible.name === "You asked: Why did this fail" && i.visible);
+            test.check(ask, "the failed question is not shown");
+            const answer = test.find(win.contentItem, i => i.cueGap !== undefined);
+            test.check(answer && answer.cueGap >= 8 * win.s, "the scroll cue sits on the error card: " + (answer && answer.cueGap));
             console.log("Oni title passed");
             Qt.exit(0);
         }

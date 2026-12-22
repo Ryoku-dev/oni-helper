@@ -50,10 +50,11 @@ Column {
     }
 
     // the question, at the right as the person's own words
+    // a failed turn always shows its question, so Retry has a clear target
     Item {
-        visible: root.question
+        visible: root.question || root.failed
         width: root.width
-        height: ask.height
+        height: visible ? ask.height : 0
         Shape {
             id: ask
             anchors.right: parent.right

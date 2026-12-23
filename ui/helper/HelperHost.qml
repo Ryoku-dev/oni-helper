@@ -573,7 +573,7 @@ PanelWindow {
         // step away, never a silent switch
         if (win.helper.status.ready === false) {
             win.closeMenu();
-            win.hidePill();
+            if (win.pillUp) win.origin = "pill";
             win.unfold("composer", from);
             win.takeKeys();
             return;

@@ -148,7 +148,7 @@ Scope {
         for (let g = 0; g < oni.modelGroups.length; g++)
             for (let r = 0; r < oni.modelGroups[g].rows.length; r++)
                 if (oni.modelGroups[g].rows[r].chosen) return oni.modelGroups[g].rows[r];
-        return { id: "", name: I18n.tr("Choose a model"), oni: true, letter: "" };
+        return { id: "", name: String(oni.status.model || I18n.tr("Choose a model")), oni: true, letter: "" };
     }
 
     // window size and tone, remembered across windows and sessions

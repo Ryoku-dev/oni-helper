@@ -242,8 +242,9 @@ printf '%s\n' '{"delta":"second answer"}' '{"done":true}'
 		t.Fatal(err)
 	}
 	e := setup(t, server.URL, "first")
-	if _, err := e.Call(t.Context(), nil, "helper", "models"); err != nil {
-		t.Fatal(err)
+	// the local server is the chosen model, though Ryoni does not list it
+	if b, err := e.Call(t.Context(), nil, "helper", "models"); err != nil || !strings.Contains(string(b), `"id":"pi/local/next"`) || !strings.Contains(string(b), `"name":"first"`) {
+		t.Fatalf("models = %s, %v", b, err)
 	}
 	ask := func(args wire.HelperRunArgs) (start, last wire.HelperEvent, err error) {
 		payload, _ := json.Marshal(args)

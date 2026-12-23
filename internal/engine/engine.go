@@ -209,8 +209,7 @@ func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte
 // current model alone, as the helper can still answer on it.
 func (e *Engine) models(ctx context.Context, session *session) []map[string]any {
 	out := []map[string]any{}
-	rows, err := gate.Models(ctx)
-	if err != nil {
+	current := func() {
 		if session.gate.Usable("") == "" {
 			model, provider := session.gate.Names("")
 			id := ""
@@ -220,6 +219,10 @@ func (e *Engine) models(ctx context.Context, session *session) []map[string]any 
 			why, action := session.gate.EmberStatus(ctx)
 			out = append(out, map[string]any{"id": id, "name": model, "group": "chosen", "provider": provider, "local": session.gate.Local(), "why": why, "action": action})
 		}
+	}
+	rows, err := gate.Models(ctx)
+	if err != nil {
+		current()
 		return out
 	}
 	listed := map[gate.Target]string{}
@@ -235,6 +238,10 @@ func (e *Engine) models(ctx context.Context, session *session) []map[string]any 
 			"group": row.Group, "default": row.Default, "vision": row.Vision, "local": row.Local, "why": row.Why, "action": action})
 	}
 	e.listed.Store(&listed)
+	// a server named by ONI_HELPER_MODEL, or a model Ryoni no longer lists
+	if _, ok := listed[session.target]; !ok {
+		current()
+	}
 	return out
 }
 

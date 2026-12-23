@@ -155,10 +155,7 @@ type oniHelperSettings struct {
 	Target  gate.Target `json:"target"`
 	Browser *bool       `json:"browser"`
 	On      bool        `json:"on"`
-	Model   struct {
-		Quick string `json:"quick"`
-	} `json:"model"`
-	Pins struct {
+	Pins    struct {
 		Read  []string `json:"read"`
 		Write []string `json:"write"`
 	} `json:"pins"`
@@ -219,6 +216,7 @@ type oniHelper struct {
 	outbound *stateTopic
 	on       bool
 	epoch    uint64
+	soft     gate.Target // the model setTarget is saving
 	settings oniHelperSettings
 	frame    oniHelperFrame
 
@@ -366,11 +364,15 @@ func (h *oniHelper) configure(oniOn bool, raw json.RawMessage) {
 	on := oniOn && s.On
 	h.mu.Lock()
 	changed := s.Target != h.settings.Target
+	// A model picked in the popup keeps what it shows; one changed in
+	// Ryoni's page starts over, as the old thread was not asked about it.
+	reset := changed && s.Target != h.soft
+	h.soft = gate.Target{}
 	browserOff := !s.browserOn() && h.settings.browserOn()
-	if h.on != on || changed || browserOff {
+	if h.on != on || reset || browserOff {
 		h.epoch++
 	}
-	if h.on && (!on || changed || browserOff && h.selection.Source == "browser") {
+	if h.on && (!on || reset || browserOff && h.selection.Source == "browser") {
 		if h.runStop != nil {
 			h.runStop()
 		}
@@ -385,12 +387,12 @@ func (h *oniHelper) configure(oniOn bool, raw json.RawMessage) {
 			h.connected[pid] = connection
 		}
 	}
-	if !on || changed || browserOff {
+	if !on || reset || browserOff {
 		h.browser = nil
 		h.pending = nil
 		h.publishOutboundLocked("*", 0, map[string]any{"type": "dismiss"})
 	}
-	if !on || changed {
+	if !on || reset {
 		h.refresh = time.Time{}
 		h.frame = oniHelperFrame{Seq: h.frame.Seq}
 	}
@@ -411,9 +413,9 @@ func (h *oniHelper) configure(oniOn bool, raw json.RawMessage) {
 	h.frame.Languages = oniHelperStrings(s.Languages, oniHelperLanguagesMax)
 	t := gate.Effective(s.Target)
 	h.frame.Harness = t.Harness
-	h.frame.Model = s.Model.Quick
+	h.frame.Model = ""
 	if t.Valid() {
-		h.frame.Model = t.Model
+		h.frame.Model = t.ID()
 	}
 	h.frame.Speak.Speed = s.TTS.Speed
 	if h.frame.Speak.Speed <= 0 {
@@ -816,12 +818,40 @@ func (h *oniHelper) setLanguage(language string) error {
 	return h.patchSetting("languages", oniHelperStrings(list, oniHelperLanguagesMax))
 }
 
-// setModel keeps the model chip's choice for every later action; "" is Auto.
-func (h *oniHelper) setModel(model string) error {
-	if len(model) > 256 || !utf8.ValidString(model) || strings.ContainsAny(model, " \t\n") {
+// setTarget saves the popup's model for every surface, Ryoni's page too.
+// Only a row of the last list is taken; Ember is always offered.
+func (h *oniHelper) setTarget(t gate.Target) error {
+	if !t.Valid() {
 		return errors.New("Choose a model")
 	}
-	return h.patchSetting("model.quick", model)
+	h.mu.Lock()
+	listed := t == gate.Ember || oniHelperListed(h.frame.Models, t.ID())
+	if listed {
+		h.soft = t
+	}
+	h.mu.Unlock()
+	if !listed {
+		return errors.New("Choose a model from the list")
+	}
+	if h.d == nil || h.d.settings == nil {
+		return errOniHelperNoSetting
+	}
+	raw, _ := json.Marshal(t)
+	_, err := h.d.settings.preferences(raw)
+	return err
+}
+
+func oniHelperListed(models json.RawMessage, id string) bool {
+	var rows []struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(models, &rows)
+	for _, row := range rows {
+		if row.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *oniHelper) setSiteOff(host string, off bool) error {

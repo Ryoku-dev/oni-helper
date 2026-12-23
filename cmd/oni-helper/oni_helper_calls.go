@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"errors"
+
+	"ryoku/oni/internal/gate"
 )
 
 // registerCalls serves oni.helper.* on the bus. Every call answers at once:
@@ -165,14 +167,12 @@ func (h *oniHelper) registerCalls(d *daemon) {
 		}
 		return none(h.setLanguage(a.Language))
 	})
-	call("setModel", "helper-run", func(raw json.RawMessage) (any, error) {
-		var a struct {
-			Model string `json:"model"`
-		}
+	call("setTarget", "helper-run", func(raw json.RawMessage) (any, error) {
+		var a gate.Target
 		if err := decode(raw, &a); err != nil {
 			return nil, err
 		}
-		return none(h.setModel(a.Model))
+		return none(h.setTarget(a))
 	})
 	call("speak", "helper-run", func(raw json.RawMessage) (any, error) {
 		var a struct {

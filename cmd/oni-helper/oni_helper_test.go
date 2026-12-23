@@ -841,19 +841,44 @@ func TestOniHelperExtentsAnchor(t *testing.T) {
 	}
 }
 
-func TestOniHelperSetModel(t *testing.T) {
-	newOniHelperFake(t)
-	// the quick model belongs to a local ONI_HELPER_MODEL server
-	t.Setenv("ONI_HELPER_MODEL", "local")
-	d, h := newOniHelperTest(t, true)
-	if _, err := oniHelperCall(t, d, "setModel", `{"model":"p1/fast"}`); err != nil {
+// A model picked in the popup is saved for every surface and leaves the
+// open answer alone; a change made in Ryoni's page still starts over.
+func TestOniHelperSetTargetKeepsAnswer(t *testing.T) {
+	fake := newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true, fake)
+	h.readContext = func() (oniContext, error) { return oniContext{Text: "Bonjour", Source: "selection"}, nil }
+	if err := h.open(); err != nil {
 		t.Fatal(err)
 	}
-	if f := oniHelperTopicFrame(t, h); f.Model != "p1/fast" {
-		t.Fatalf("model %q", f.Model)
+	if _, err := oniHelperCall(t, d, "run", `{"action":"translate","title":"Translate","language":"English"}`); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := oniHelperCall(t, d, "setModel", `{"model":""}`); err != nil || oniHelperTopicFrame(t, h).Model != "" {
-		t.Fatalf("auto: %v", err)
+	before := oniHelperWaitFrame(t, h, "answer done", func(f oniHelperFrame) bool { return len(f.Pages) == 1 && f.Pages[0].State == "done" })
+	h.mu.Lock()
+	h.frame.Models = json.RawMessage(`[{"id":"pi/local/b","name":"B"},{"id":"pi/local/c","name":"C"}]`)
+	h.mu.Unlock()
+	if _, err := oniHelperCall(t, d, "setTarget", `{"harness":"pi","provider":"local","model":"b"}`); err != nil {
+		t.Fatal(err)
+	}
+	f := oniHelperTopicFrame(t, h)
+	if f.Surface != before.Surface || f.Thread != before.Thread || len(f.Pages) != 1 || f.Model != "pi/local/b" {
+		t.Fatalf("after setTarget: surface %s thread %q pages %d model %q", f.Surface, f.Thread, len(f.Pages), f.Model)
+	}
+	saved, _ := os.ReadFile(d.settings.path)
+	if !strings.Contains(string(saved), `"model": "b"`) || !strings.Contains(string(saved), `"harness": "pi"`) {
+		t.Fatalf("settings: %s", saved)
+	}
+	if prefs, err := d.settings.preferences(nil); err != nil || prefs.Model != "b" || prefs.Harness != "pi" {
+		t.Fatalf("Ryoni's page reads %+v, %v", prefs, err)
+	}
+	if _, err := oniHelperCall(t, d, "setTarget", `{"harness":"pi","provider":"local","model":"unlisted"}`); err == nil {
+		t.Fatal("saved a model that is not in the list")
+	}
+	if _, err := d.settings.preferences(json.RawMessage(`{"harness":"pi","provider":"local","model":"c"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if f := oniHelperTopicFrame(t, h); f.Surface != "none" || len(f.Pages) != 0 || f.Model != "pi/local/c" {
+		t.Fatalf("a change from Ryoni kept the answer: surface %s pages %d model %q", f.Surface, len(f.Pages), f.Model)
 	}
 }
 

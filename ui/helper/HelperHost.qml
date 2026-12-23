@@ -639,6 +639,11 @@ PanelWindow {
         Quickshell.execDetached(["oni-helper", "settings"]);
         win.closeAll();
     }
+    // Ember's fixes: the Ryoku Account page, or its plans
+    function openAccount(action) {
+        if (action === "ember-plan") Qt.openUrlExternally("https://ai.ryoku.dev/pricing");
+        else Quickshell.execDetached(["ryoku-shell", "hub", "open", "ryoku-account"]);
+    }
     function closeAll(forget) {
         if (win.closing) return;
         if (forget === true) win.forgetDraft(); else win.rememberDraft();
@@ -1224,7 +1229,7 @@ PanelWindow {
             lifted: false
             groups: {
                 const g = win.helper.modelGroups.slice();
-                g.push({ title: "", rows: [{ id: "@settings", name: I18n.tr("Oni Helper settings"), note: "", oni: true }] });
+                g.push({ title: "", rows: [{ id: "@settings", name: I18n.tr("Oni Helper settings…"), note: I18n.tr("Opens Ryoni"), oni: true }] });
                 if (win.menu === "regen" && win.shown && win.shown.action === "ask")
                     g.push({ title: "", rows: [{ id: "@save", name: I18n.tr("Save as action"), note: "", oni: true }] });
                 return g;
@@ -1233,6 +1238,7 @@ PanelWindow {
             ring: win.ring
             maxHeight: menuDrop.at.h
             onPick: id => win.pickModel(id)
+            onAct: action => win.openAccount(action)
         }
     }
     Component {

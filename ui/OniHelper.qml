@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Ryoku.Ui.Singletons
 import "helper"
+import "helper/models.js" as Models
 
 // Keep the transport alive while idle. Create the overlay only for a visible
 // surface, then release it once all its exit animations have finished.
@@ -140,42 +141,14 @@ Scope {
         oni.lastQuestion = "";
     }
 
-    // the model chip: the models as the daemon sends it, in groups
-    readonly property var modelGroups: {
-        const names = { auto: "", chosen: I18n.tr("Your models"), light: I18n.tr("Light"), standard: I18n.tr("Standard"), strong: I18n.tr("Strong") };
-        const tints = ["lapis", "amber", "jasper", "jade"];
-        const groups = [];
-        const index = {};
-        const list = oni.models.length ? oni.models : [{ id: "", name: I18n.tr("Auto"), group: "auto" }];
-        for (let i = 0; i < list.length; i++) {
-            const m = list[i];
-            const g = String(m.group || "");
-            if (index[g] === undefined) {
-                index[g] = groups.length;
-                groups.push({ title: names[g] !== undefined ? names[g] : "", rows: [] });
-            }
-            const name = String(m.name || m.id || "");
-            groups[index[g]].rows.push({
-                id: String(m.id || ""),
-                name: name,
-                note: String(m.note || (g === "auto" ? I18n.tr("Picks a model for each question") : "")),
-                provider: g === "auto" ? "" : String(m.provider || ""),
-                vision: m.vision === true,
-                tools: m.tools === true,
-                local: m.local === true,
-                oni: g === "auto",
-                letter: name.charAt(0).toUpperCase(),
-                tint: tints[(name.charCodeAt(0) || 0) % tints.length],
-                chosen: String(m.id || "") === oni.model
-            });
-        }
-        return groups;
-    }
+    // the model menu: Ryoni's list in groups; without one, the current model
+    readonly property var modelGroups: Models.groups(oni.models.length ? oni.models
+        : [{ id: oni.model, name: String(oni.status.model || I18n.tr("Current model")), group: "chosen" }], oni.model, I18n.tr)
     readonly property var modelNow: {
         for (let g = 0; g < oni.modelGroups.length; g++)
             for (let r = 0; r < oni.modelGroups[g].rows.length; r++)
-                if (oni.modelGroups[g].rows[r].id === oni.model) return oni.modelGroups[g].rows[r];
-        return { id: "", name: I18n.tr("Auto"), oni: true, letter: "" };
+                if (oni.modelGroups[g].rows[r].chosen) return oni.modelGroups[g].rows[r];
+        return { id: "", name: I18n.tr("Choose a model"), oni: true, letter: "" };
     }
 
     // window size and tone, remembered across windows and sessions

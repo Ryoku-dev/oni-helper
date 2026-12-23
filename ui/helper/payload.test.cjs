@@ -74,7 +74,7 @@ test("every approval surface repeats the same words", () => {
 
 test("the helper menu row names the thing it opens", () => {
     const host = read('ui/helper/HelperHost.qml');
-    assert.match(host, /id: "@settings", name: I18n\.tr\("Oni Helper settings"\)/);
+    assert.match(host, /id: "@settings", name: I18n\.tr\("Oni Helper settings…"\), note: I18n\.tr\("Opens Ryoni"\)/);
     assert.ok(!/Choose model in Ryoni/.test(host), "the chip and the row must not disagree");
 });
 

@@ -4,15 +4,16 @@ import QtQuick
 import Lithic
 import Ryoku.Ui.Singletons
 import "look"
+import "models.js" as Models
 
-// The grouped model list the chip (or Regenerate's ▾) opens: a search over
-// it, then Auto first, the models chosen for the helper, the Gate's models by
-// class. Each row: the model's full name (it wraps, never cut), its provider,
-// and whether it reads pictures and uses tools. Typing filters it at once;
-// Up and Down move, Enter picks.
+// The grouped model list a model chip (or Regenerate's ▾) opens: a search
+// over it, then Ryoni, Ember, Pi and OMP. Each row: the model's full name
+// (it wraps, never cut), its provider, and whether it reads pictures. A row
+// that cannot answer shows why and cannot be picked. Typing filters it at
+// once; Up and Down move, Enter picks.
 Bubble {
     id: root
-    // [{ title, rows: [{ id, name, provider, note, vision, tools, local, oni, letter, tint, chosen }] }]
+    // [{ title, rows: [{ id, name, provider, note, vision, tools, local, disabled, action, oni, letter, tint, chosen }] }]
     property var groups: []
     property string cursor: ""
     property bool ring: false
@@ -20,24 +21,12 @@ Bubble {
     property string query: ""
     readonly property bool holdsEscape: root.query !== ""
     signal pick(string id)
+    signal act(string action)
 
-    function matches(r, words) {
-        const hay = (String(r.name || "") + " " + String(r.provider || "") + " " + String(r.id || "") + " " + String(r.note || "")
-            + (r.vision ? " vision pictures images" : "") + (r.tools ? " tools" : "") + (r.local ? " local" : "")).toLowerCase();
-        for (let i = 0; i < words.length; i++)
-            if (hay.indexOf(words[i]) < 0) return false;
-        return true;
+    function choose(id) {
+        if (Models.pickable(root.shown, id)) root.pick(id);
     }
-    readonly property var shown: {
-        const words = root.query.toLowerCase().split(/\s+/).filter(w => w.length > 0);
-        if (!words.length) return root.groups;
-        const out = [];
-        for (let g = 0; g < root.groups.length; ++g) {
-            const rows = root.groups[g].rows.filter(r => !String(r.id).startsWith("@") && root.matches(r, words));
-            if (rows.length) out.push({ title: root.groups[g].title, rows: rows });
-        }
-        return out;
-    }
+    readonly property var shown: Models.filter(root.groups, root.query)
     readonly property var ids: {
         const out = [];
         for (let g = 0; g < root.shown.length; ++g)
@@ -72,7 +61,7 @@ Bubble {
         if (k === Qt.Key_Down || k === Qt.Key_Tab) { root.move(1); return true; }
         if (k === Qt.Key_Up || k === Qt.Key_Backtab) { root.move(-1); return true; }
         if (k === Qt.Key_Return || k === Qt.Key_Enter) {
-            if (root.ids.indexOf(root.cursor) >= 0) root.pick(root.cursor);
+            root.choose(root.cursor);
             return true;
         }
         if (k === Qt.Key_Escape && root.query !== "") { root.query = ""; return true; }
@@ -81,7 +70,7 @@ Bubble {
             return true;
         }
         if (k === Qt.Key_Space && root.query === "") {
-            if (root.ids.indexOf(root.cursor) >= 0) root.pick(root.cursor);
+            root.choose(root.cursor);
             return true;
         }
         if (!ctrl && event.text.length > 0 && event.text.charCodeAt(0) >= 32 && root.query.length < 60) {
@@ -228,13 +217,14 @@ Bubble {
                             fill: r.cur ? Look.cursorRow : "transparent"
                             Accessible.role: Accessible.MenuItem
                             Accessible.name: r.modelData.name + (r.sub ? ", " + r.sub : "") + (r.modelData.vision ? ", " + I18n.tr("reads pictures") : "") + (r.modelData.tools ? ", " + I18n.tr("uses tools") : "")
-                            Accessible.onPressAction: root.pick(r.modelData.id)
+                            Accessible.disabled: !!r.modelData.disabled
+                            Accessible.onPressAction: root.choose(r.modelData.id)
                             MouseArea {
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: r.modelData.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor
                                 onContainsMouseChanged: if (containsMouse) { root.cursor = r.modelData.id; root.ring = false; }
-                                onClicked: root.pick(r.modelData.id)
+                                onClicked: root.choose(r.modelData.id)
                             }
                             Avatar {
                                 x: Math.round(9 * root.s)
@@ -257,7 +247,7 @@ Bubble {
                                     w: Font.Medium
                                     wrapMode: Text.WordWrap
                                     elide: Text.ElideNone
-                                    color: r.cur ? Look.cursorInk : Lithic.fg
+                                    color: r.modelData.disabled ? Lithic.fg3 : r.cur ? Look.cursorInk : Lithic.fg
                                 }
                                 Text2 {
                                     visible: r.sub !== ""
@@ -267,6 +257,15 @@ Bubble {
                                     wrapMode: Text.WordWrap
                                     elide: Text.ElideNone
                                     color: Lithic.fg3
+                                }
+                                // Ember's fix lives in the Ryoku Account, never in a silent switch
+                                Chip {
+                                    visible: r.modelData.action !== undefined && r.modelData.action !== ""
+                                    x: -Math.round(12 * root.s)
+                                    h: 28
+                                    px: 12
+                                    text: r.modelData.action === "ember-plan" ? I18n.tr("See plans") : I18n.tr("Open Ryoku Account")
+                                    onClicked: root.act(r.modelData.action)
                                 }
                             }
                             Row {

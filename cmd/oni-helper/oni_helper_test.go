@@ -854,10 +854,11 @@ func TestOniHelperSetTargetKeepsAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := oniHelperWaitFrame(t, h, "answer done", func(f oniHelperFrame) bool { return len(f.Pages) == 1 && f.Pages[0].State == "done" })
+	// the menu read that opening started would replace the list below
+	h.bg.Wait()
 	h.mu.Lock()
 	h.frame.Models = json.RawMessage(`[{"id":"pi/local/b","name":"B"},{"id":"pi/local/c","name":"C"}]`)
 	h.mu.Unlock()
-	h.bg.Wait()
 	statusReads := strings.Count(fake.calls(), "helper status")
 	if _, err := oniHelperCall(t, d, "setTarget", `{"harness":"pi","provider":"local","model":"b"}`); err != nil {
 		t.Fatal(err)

@@ -169,3 +169,10 @@ test('the error card offers Retry and another model, never Ryoni settings', () =
     const host = fs.readFileSync(path.join(__dirname, 'HelperHost.qml'), 'utf8');
     assert.match(host, /const retry = win\.view === "window" && win\.phase === "error";[\s\S]*?else if \(retry\) \{[\s\S]*?win\.helper\.call\("regenerate", \{\}, win\.settleCall\)/);
 });
+
+// the host places the note by the surface that made the choice
+test('the note opens by the open surface, not at the bottom of the screen', () => {
+    const host = fs.readFileSync(path.join(__dirname, 'HelperHost.qml'), 'utf8');
+    assert.match(host, /function note\(text, undo\) \{[\s\S]*?win\.noteAt = win\.view !== "" && win\.view !== "shrunk" \? Placement\.note\(win\.stageBox/);
+    assert.match(host, /id: placard[\s\S]*?x: win\.noteAt \? win\.noteAt\.x[\s\S]*?y: win\.noteAt \? win\.noteAt\.y/);
+});

@@ -154,3 +154,18 @@ test('a composer that fits neither side covers fewer of the selection lines', ()
     const at = P.atPointer(anchor, 460, 380, W, H, 1);
     assert.equal(at.y, 12);
 });
+
+// a note about a choice made in a window shows by that window: under it,
+// else over it, centred on it and inside the margins; with no window, the
+// placard keeps its own place at the bottom
+test('a note sits right under the window that made the choice', () => {
+    const box = { x: 600, y: 200, width: 504, height: 360 };
+    assert.deepEqual(P.note(box, 400, 48, W, H, 1), { x: 652, y: 568 });
+    const low = { x: 600, y: 380, width: 504, height: 360 };
+    assert.deepEqual(P.note(low, 400, 48, W, H, 1), { x: 652, y: 380 - 8 - 48 });
+    const edge = { x: 1000, y: 100, width: 270, height: 300 };
+    assert.equal(P.note(edge, 400, 48, W, H, 1).x, W - 400 - 12);
+    const tall = { x: 100, y: 20, width: 504, height: 760 };
+    assert.deepEqual(P.note(tall, 400, 48, W, H, 1), { x: 152, y: 780 - 8 - 48 });
+    assert.equal(P.note(null, 400, 48, W, H, 1), null);
+});

@@ -1093,6 +1093,8 @@ PanelWindow {
         Placard {
             id: placard
             parent: stage
+            x: win.noteAt ? win.noteAt.x : (parent.width - width) / 2
+            y: win.noteAt ? win.noteAt.y : Math.max(0, parent.height - Lithic.style.size.placardBottom - height)
             onActionTriggered: {
                 win.helper.call("undo");
                 placard.close();
@@ -1100,8 +1102,12 @@ PanelWindow {
             onClosed: win.checkDone()
         }
     }
+    // where the note shows, taken when it opens: by the open surface, so a
+    // choice made there is read there, and still while that surface goes
+    property var noteAt: null
     function note(text, undo) {
         if (!text) return;
+        win.noteAt = win.view !== "" && win.view !== "shrunk" ? Placement.note(win.stageBox, placard.width, placard.height, win.wide, win.tall, win.s) : null;
         placard.message = text;
         placard.actionText = undo ? I18n.tr("Undo") : "";
         placard.close();

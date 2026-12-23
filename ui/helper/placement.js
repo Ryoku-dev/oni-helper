@@ -136,5 +136,19 @@ function settle(x, y, w, h, W, H, s) {
     return { x: clampX(x, w, W, m), y: clampY(y, h, H, m) };
 }
 
+// A note about a choice made in a window: under it, else over it, else
+// inside its foot; centred on it. Null without a window: the placard keeps
+// its own place.
+function note(box, w, h, W, H, s) {
+    if (!box || !(box.width > 0)) return null;
+    var m = margin * s, g = gap * s;
+    var x = clampX(box.x + (box.width - w) / 2, w, W, m);
+    var below = box.y + box.height + g;
+    if (below + h + m <= H) return { x: x, y: below };
+    var above = box.y - g - h;
+    if (above >= m) return { x: x, y: above };
+    return { x: x, y: clampY(box.y + box.height - g - h, h, H, m) };
+}
+
 if (typeof module !== "undefined")
-    module.exports = { margin: margin, lines: lines, pill: pill, menu: menu, side: side, grow: grow, atPointer: atPointer, settle: settle };
+    module.exports = { margin: margin, lines: lines, pill: pill, menu: menu, side: side, grow: grow, atPointer: atPointer, settle: settle, note: note };

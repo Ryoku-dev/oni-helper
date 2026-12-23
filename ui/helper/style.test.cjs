@@ -173,6 +173,14 @@ test('the error card offers Retry and another model, never Ryoni settings', () =
     assert.match(host, /const retry = win\.view === "window" && win\.phase === "error";[\s\S]*?else if \(retry\) \{[\s\S]*?win\.helper\.call\("regenerate", \{\}, win\.settleCall\)/);
 });
 
+// From the keyboard a failed answer's ring lands on Retry, and Copy with
+// nothing to copy does nothing: Enter used to copy an empty answer and close.
+test('the keyboard reaches Retry on a failed answer, never an empty Copy', () => {
+    const win = fs.readFileSync(path.join(__dirname, 'AnswerWindow.qml'), 'utf8');
+    assert.match(win, /onWritingChanged: [^\n]*root\.cursor = root\.writing \|\| root\.failed \? "regen" : "primary"/);
+    assert.match(win, /function primaryAction\(\) \{\s*if \(root\.copiedNote \|\| !root\.hasAnswer\) return;/);
+});
+
 // the host places the note by the surface that made the choice
 test('the note opens by the open surface, not at the bottom of the screen', () => {
     const host = fs.readFileSync(path.join(__dirname, 'HelperHost.qml'), 'utf8');

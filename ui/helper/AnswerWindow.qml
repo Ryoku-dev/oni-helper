@@ -108,7 +108,7 @@ Bubble {
     // reduced motion close at once.
     property bool copiedNote: false
     function primaryAction() {
-        if (root.copiedNote) return;
+        if (root.copiedNote || !root.hasAnswer) return;
         if (root.write || Look.still) { root.primary(); return; }
         root.copyText(String(root.lastTurn.text || ""));
         root.copiedNote = true;
@@ -233,8 +233,8 @@ Bubble {
         if (k === Qt.Key_Up || k === Qt.Key_PageUp) { body.flick(k === Qt.Key_Up ? -40 : -body.height * 0.9); return true; }
         return false;
     }
-    // while it writes it holds Stop; on done the primary
-    onWritingChanged: if (root.cursor === "" || root.cursor === "regen" || root.cursor === "primary") root.cursor = root.writing ? "regen" : "primary"
+    // while it writes it holds Stop; on done the primary, on a failure Retry
+    onWritingChanged: if (root.cursor === "" || root.cursor === "regen" || root.cursor === "primary") root.cursor = root.writing || root.failed ? "regen" : "primary"
 
     // holds the keyboard when no field does; its keys rise to the window's
     Item { id: keys }

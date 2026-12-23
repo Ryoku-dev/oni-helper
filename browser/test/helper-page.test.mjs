@@ -476,3 +476,28 @@ test("dormant while off, and on the site's off list", async () => {
   p.deliver({ type: "ryoku-helper-settings", enabled: true, disabledSites: ["org"] });
   assert.equal(p.listening(), 0, "a parent domain on the list covers the site");
 });
+
+test("the same text selected again after a dismiss shows the pill again", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const area = p.field("textarea", { value: "one paragraph of text" });
+  drag(p, area, 0, 21);
+  await settle();
+  p.deliver({ type: "ryoku-helper", msg: { type: "dismiss" } });
+  // A plain click that leaves the highlight in place sends nothing.
+  p.fire("mousedown");
+  p.fire("mouseup", { detail: 1, clientX: 10, clientY: 10 });
+  p.fire("selectionchange");
+  await settle();
+  assert.deepEqual(p.sent.map((m) => m.type), ["selection"], "a click on the highlight reopened the pill");
+  // A triple click lands on the same paragraph: that is a new selection.
+  p.fire("mousedown", { detail: 3, clientX: 10, clientY: 10 });
+  p.fire("mouseup", { detail: 3, clientX: 10, clientY: 10 });
+  await settle();
+  assert.deepEqual(p.sent.map((m) => m.type), ["selection", "selection"], "the same paragraph did not show the pill");
+  // So does a drag that ends on the same text.
+  p.deliver({ type: "ryoku-helper", msg: { type: "dismiss" } });
+  p.fire("mousedown", { clientX: 10, clientY: 10 });
+  p.fire("mouseup", { detail: 1, clientX: 90, clientY: 10 });
+  await settle();
+  assert.deepEqual(p.sent.map((m) => m.type), ["selection", "selection", "selection"]);
+});

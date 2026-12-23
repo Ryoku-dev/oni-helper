@@ -28,6 +28,7 @@
   let lastUp = null; // {x, y, t}: the last pointer-up, viewport CSS px
   let dragging = false;
   let beforeDrag = null;
+  let downAt = null; // {x, y}: where the pointer went down
   let afterDrag = null;
   let gesture = 0;
   let selectAll = false; // Ctrl/Cmd+A made the selection: no pill for it
@@ -249,6 +250,7 @@
       gesture = 0;
       lastUp = afterDrag = null;
       beforeDrag = readSelection();
+      downAt = { x: e.clientX, y: e.clientY };
       selectAll = false;
     }
   }
@@ -256,9 +258,13 @@
     if (!e.isTrusted || e.button !== 0 || !dragging) return;
     dragging = false;
     const now = readSelection();
-    const changed = now && !sameSelection(beforeDrag, now);
-    beforeDrag = null;
+    // A double or triple click, or a drag, that lands on the text still
+    // highlighted from before is a new selection: only a plain click is not.
+    const again = e.detail >= 2 || (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) >= 4);
+    const changed = now && (again || !sameSelection(beforeDrag, now));
+    beforeDrag = downAt = null;
     if (!changed) return;
+    if (again) sel = null;
     afterDrag = now;
     gesture = Date.now();
     lastUp = { x: e.clientX, y: e.clientY, t: gesture };

@@ -299,12 +299,23 @@ func (h *oniHelper) regenerate(model, language, title string) (int, error) {
 		h.mu.Unlock()
 		return 0, errOniHelperOff
 	}
-	if h.frame.Thread == "" || len(h.frame.Pages) == 0 {
+	if len(h.frame.Pages) == 0 {
 		h.mu.Unlock()
 		return 0, errOniHelperNoAnswer
 	}
 	last := h.frame.Pages[len(h.frame.Pages)-1]
+	// A first answer refused before Ryoni kept a thread (a model that cannot
+	// answer) is asked again from the selection, so Retry and another model work.
+	fresh := h.frame.Thread == ""
+	if fresh && (last.Turn != 0 || h.first.Action == "") {
+		h.mu.Unlock()
+		return 0, errOniHelperNoAnswer
+	}
 	args := oniHelperRunArgs{Action: last.Action, Prompt: last.Prompt, Language: last.Language, Thread: h.frame.Thread, Model: model, Regenerate: true}
+	if fresh {
+		args = h.first
+		args.Model = model
+	}
 	if title == "" || language == "" {
 		title = last.Title
 	}

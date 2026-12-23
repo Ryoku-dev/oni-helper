@@ -491,6 +491,47 @@ func TestOniHelperTranslateAgainInAnotherLanguage(t *testing.T) {
 	}
 }
 
+// A first answer refused before Ryoni kept a thread (a model that cannot
+// answer) is asked again on Retry, on another model, or in another
+// language: the selection again, as the next page of the same turn.
+func TestOniHelperRetryFirstAnswerWithoutThread(t *testing.T) {
+	fake := newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true, fake)
+	h.readContext = func() (oniContext, error) { return oniContext{Text: "Bonjour", Source: "selection"}, nil }
+	if err := h.open(); err != nil {
+		t.Fatal(err)
+	}
+	fake.mode(t, "fail")
+	if _, err := oniHelperCall(t, d, "run", `{"action":"translate","title":"Translate to Italian","language":"Italian"}`); err != nil {
+		t.Fatal(err)
+	}
+	oniHelperWaitFrame(t, h, "refused", func(f oniHelperFrame) bool { return len(f.Pages) == 1 && f.Pages[0].State == "error" })
+	fake.mode(t, "")
+	if _, err := oniHelperCall(t, d, "regenerate", `{"model":"m2"}`); err != nil {
+		t.Fatalf("retry on another model: %v", err)
+	}
+	f := oniHelperWaitFrame(t, h, "retried", func(f oniHelperFrame) bool { return len(f.Pages) == 2 && f.Pages[1].State == "done" })
+	if p := f.Pages[1]; p.Turn != 0 || p.Language != "Italian" || p.Title != "Translate to Italian" {
+		t.Fatalf("retried page: %+v", p)
+	}
+	if a := fake.input(t, 1); a.Text != "Bonjour" || a.Language != "Italian" || a.Model != "m2" || a.Thread != "" || a.Regenerate {
+		t.Fatalf("retry input: %+v", a)
+	}
+	fake.mode(t, "fail")
+	if _, err := oniHelperCall(t, d, "regenerate", `{"language":"German","title":"Translate to German"}`); err != nil {
+		t.Fatal(err)
+	}
+	oniHelperWaitFrame(t, h, "refused again", func(f oniHelperFrame) bool { return len(f.Pages) == 3 && f.Pages[2].State == "error" })
+	fake.mode(t, "")
+	if _, err := oniHelperCall(t, d, "regenerate", `{"language":"Spanish","title":"Translate to Spanish"}`); err != nil {
+		t.Fatalf("another language after a refusal: %v", err)
+	}
+	f = oniHelperWaitFrame(t, h, "spanish", func(f oniHelperFrame) bool { return len(f.Pages) == 4 && f.Pages[3].State == "done" })
+	if p := f.Pages[3]; p.Language != "Spanish" || p.Turn != 0 {
+		t.Fatalf("spanish page: %+v", p)
+	}
+}
+
 // The window is a thread: a follow-up is the next turn, a regenerate and an
 // edited question are other answers to the last turn, and an edit of the
 // first question asks it again on the same selection.

@@ -9,12 +9,12 @@ ShellRoot {
     id: test
     OniHelper { id: oni }
 
-    function frame(seq, surface, state, selection, status) {
+    function frame(seq, surface, state, selection, status, text) {
         oni.take({ on: true, seq, surface, keyboard: true, selection: selection || {},
             status: status || { ready: true },
             anchor: { kind: "pointer", x: 310, y: 200 },
             copied: surface === "composer" ? "private sample" : "",
-            pages: state ? [{ turn: 0, action: "ask", prompt: "Hello", state, text: "A reply" }] : [] });
+            pages: state ? [{ turn: 0, action: "ask", prompt: "Hello", state, text: text || "A reply" }] : [] });
     }
     function check(ok, why) {
         if (!ok) {
@@ -110,10 +110,12 @@ ShellRoot {
                 if (oni.up) return;
                 test.check(!oni.pages.length, "closed chat retained its answer");
                 Lithic.motionScale = 1;
-                test.frame(2, "window", "done");
+                test.frame(2, "window", "done", {}, undefined, "A long reply\n\n".repeat(60));
                 break;
             case 5:
                 if (!win || win.stageT !== 1 || win.stageOpacity !== 1) return;
+                if (win.answerScroll.end <= 0) return;
+                test.check(win.answerScroll.y === 0, "a finished answer opened at its tail: " + win.answerScroll.y);
                 test.checkFocus(win);
                 win.outsidePress();
                 test.frame(2, "none");

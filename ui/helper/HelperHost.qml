@@ -741,6 +741,7 @@ PanelWindow {
         win.context = next;
     }
     // What one Send carries, in the composer's own words.
+    readonly property var answerScroll: stageLoader.item && stageLoader.item.scroll ? stageLoader.item.scroll : ({ y: 0, end: 0 })
     readonly property string sendsLine: String(stageLoader.item && stageLoader.item.sendsLine || "")
     // The gate's own sentence, as the composer shows it while Oni cannot answer.
     readonly property real sendsGap: Number(stageLoader.item && stageLoader.item.sendsGap || 0)

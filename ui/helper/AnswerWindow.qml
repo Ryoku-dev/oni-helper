@@ -32,6 +32,8 @@ Bubble {
     property alias follow: followUp
     readonly property bool writing: root.phase === "writing"
     readonly property bool failed: root.phase === "error"
+    // where the thread is scrolled, for the smoke test
+    readonly property var scroll: ({ y: body.contentY, end: body.end })
     readonly property var lastTurn: root.turns.length ? root.turns[root.turns.length - 1] : ({})
     readonly property bool hasAnswer: !root.writing && !root.failed && String(root.lastTurn.text || "") !== ""
     signal close()
@@ -299,8 +301,14 @@ Bubble {
             color: Lithic.alpha(Look.bubble, 0.995)
         }
         // while it writes the answer follows its tail, until the reader scrolls
-        // up; coming back to the end follows again
-        property bool following: true
+        // up; coming back to the end follows again. A finished answer is read
+        // from its top, so it settles at the start of the newest turn.
+        property bool following: root.writing
+        function settle() {
+            const it = root.lastItem();
+            following = false;
+            contentY = it ? Math.min(end, it.y) : 0;
+        }
         readonly property real end: Math.max(0, contentHeight - height)
         function flick(by) {
             contentY = Math.max(0, Math.min(end, contentY + by));
@@ -308,6 +316,16 @@ Bubble {
         }
         onMovementEnded: following = contentY >= end - 1
         onEndChanged: if (following) contentY = end
+        Component.onCompleted: if (!root.writing) settleSoon.restart()
+        // after the thread has laid out; a timer dies with the window
+        Timer { id: settleSoon; interval: 0; onTriggered: body.settle() }
+        Connections {
+            target: root
+            function onWritingChanged() {
+                if (root.writing) body.following = true;
+                else settleSoon.restart();
+            }
+        }
         WheelHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: event => body.flick(-event.angleDelta.y / 2)

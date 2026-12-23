@@ -128,6 +128,14 @@ test('an answer that fits above the selection opens at the composer top, else en
     assert.equal(P.grow(under.x, under.y, 504, 400, W, H, low, 1, 300).y, under.y);
 });
 
+test('a window near the bottom keeps a readable body: it goes above, not a sliver below', () => {
+    // 240 px under the selection leaves the body about 50 px
+    const anchor = { x: 400, y: 580, rect: { x: 200, y: 500, w: 400, h: 40 } };
+    const at = P.grow(280, 548, 460, 400, W, H, anchor, 1, 300);
+    assert.ok(at.h >= 270, `body left ${at.h}px`);
+    assert.deepEqual([at.y, at.h], [500 - 8 - 400, 400]);
+});
+
 test('with little room both ways a window takes the roomier side, never the selection', () => {
     const SH = 500;
     const anchor = { x: 400, y: 250, rect: { x: 200, y: 200, w: 400, h: 100 } };

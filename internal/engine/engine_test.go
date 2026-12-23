@@ -220,24 +220,67 @@ func TestReadAloudUsesLocalVoicesOnly(t *testing.T) {
 	}
 }
 
-func TestSwitchingHarnessDoesNotForwardOldConversation(t *testing.T) {
+// A model change keeps the open thread, and Regenerate can answer it once
+// on another listed model. A model outside the list is refused.
+func TestRunTargetKeepsThread(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"choices":[{"message":{"content":"first answer"}}]}`)
 	}))
 	defer server.Close()
-	e := setup(t, server.URL, "first")
-	var event wire.HelperEvent
-	if err := e.Stream(t.Context(), []byte(`{"prompt":"private first question"}`), func(raw []byte) {
-		json.Unmarshal(raw, &event)
-	}, "helper", "run"); err != nil || event.Thread == "" {
-		t.Fatal("missing original thread", err)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	script := `#!/bin/sh
+if [ "$*" = "oni-helper models" ]; then
+	echo '[{"harness":"pi","provider":"local","model":"next","name":"Next Model","group":"pi"}]'
+	exit 0
+fi
+/usr/bin/cat >> "$(/usr/bin/dirname "$0")/asked"
+printf '%s\n' '{"delta":"second answer"}' '{"done":true}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "ryoku-ryoni-engine"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
 	}
+	e := setup(t, server.URL, "first")
+	if _, err := e.Call(t.Context(), nil, "helper", "models"); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(args wire.HelperRunArgs) (start, last wire.HelperEvent, err error) {
+		payload, _ := json.Marshal(args)
+		err = e.Stream(t.Context(), payload, func(raw []byte) {
+			var ev wire.HelperEvent
+			json.Unmarshal(raw, &ev)
+			if ev.Kind == "start" {
+				start = ev
+			}
+			last = ev
+		}, "helper", "run")
+		return
+	}
+	_, first, err := ask(wire.HelperRunArgs{Prompt: "private first question"})
+	if err != nil || first.Kind != "done" || first.Thread == "" {
+		t.Fatal("first answer", first, err)
+	}
+	start, again, err := ask(wire.HelperRunArgs{Thread: first.Thread, Regenerate: true, Model: "pi/local/next"})
+	if err != nil || again.Text != "second answer" || again.Thread != first.Thread || start.ModelName != "Next Model" {
+		t.Fatalf("regenerate on another model: start %+v, last %+v, %v", start, again, err)
+	}
+	asked, _ := os.ReadFile(filepath.Join(bin, "asked"))
+	if !strings.Contains(string(asked), "private first question") || !strings.Contains(string(asked), `"model":"next"`) {
+		t.Fatalf("the regenerate did not carry the thread to the chosen model: %s", asked)
+	}
+	_, follow, err := ask(wire.HelperRunArgs{Thread: first.Thread, Prompt: "and more"})
+	if err != nil || follow.Text != "first answer" || follow.Thread != first.Thread {
+		t.Fatal("follow-up on the chosen model", follow, err)
+	}
+	// the chosen model changes; the thread goes on with it
 	e.SetTarget(gate.Target{Harness: "pi", Provider: "local", Model: "next"})
-	t.Setenv("PATH", t.TempDir())
-	payload, _ := json.Marshal(wire.HelperRunArgs{Thread: event.Thread, Prompt: "more"})
-	err := e.Stream(t.Context(), payload, func([]byte) { t.Error("old conversation escaped its model") }, "helper", "run")
-	if err == nil || !strings.Contains(err.Error(), "no longer kept") {
-		t.Fatal("old thread should not be reachable", err)
+	_, moved, err := ask(wire.HelperRunArgs{Thread: first.Thread, Prompt: "once more"})
+	if err != nil || moved.Text != "second answer" || moved.Thread != first.Thread {
+		t.Fatal("thread after a model change", moved, err)
+	}
+	if _, _, err = ask(wire.HelperRunArgs{Thread: first.Thread, Prompt: "elsewhere", Model: "pi/local/other"}); err == nil || !strings.Contains(err.Error(), "not in Oni Helper's list") {
+		t.Fatalf("an unlisted model ran: %v", err)
 	}
 }
 

@@ -40,7 +40,7 @@ func (s *Service) blocked(set settings.Helper, model string) (why, fix, action s
 	case problem == "":
 		return "", "", ""
 	case model != "":
-		return problem, "Choose the configured model.", wire.HelperFixModel
+		return problem, "Choose another model.", wire.HelperFixModel
 	case gs.KuraLocked:
 		return "Kura is locked, so the Gate cannot use the providers that need a key.", "Unlock Kura.", wire.HelperFixKuraUnlock
 	}

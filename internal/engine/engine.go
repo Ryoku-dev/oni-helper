@@ -21,13 +21,13 @@ import (
 type session struct {
 	gate   *gate.Gate
 	target gate.Target // empty for a server named by ONI_HELPER_MODEL
-	helper *helper.Service
 }
 
 type Engine struct {
 	current    atomic.Pointer[session]
+	listed     atomic.Pointer[map[gate.Target]string] // the last model list, by name
+	helper     *helper.Service
 	standalone *gate.Gate
-	options    helper.Options
 	speaker    *speak.Speaker
 }
 
@@ -46,7 +46,10 @@ func New() *Engine {
 		APIKey:      key,
 		AllowRemote: os.Getenv("ONI_HELPER_ALLOW_REMOTE") == "1",
 	})
-	options := helper.Options{
+	e := &Engine{standalone: g, speaker: speak.New(speak.Options{})}
+	e.SetTarget(gate.Target{})
+	e.helper = helper.New(helper.Options{
+		Gate:     router{e},
 		Dir:      filepath.Join(data, "oni-helper"),
 		Settings: func() settings.Helper { return settings.Helper{On: true} },
 		Scrub: func(s string) string {
@@ -55,28 +58,81 @@ func New() *Engine {
 			}
 			return s
 		},
-	}
-	e := &Engine{standalone: g, options: options, speaker: speak.New(speak.Options{})}
-	e.SetTarget(gate.Target{})
+	})
 	return e
 }
 
-// SetTarget starts a fresh conversation space. A previously accepted run
-// retains its own session until cancellation and cannot change destinations.
+// SetTarget changes the model later runs use. Open threads stay: their
+// next turn goes to the new model, as the person chose.
 func (e *Engine) SetTarget(t gate.Target) {
 	g := e.standalone
 	if t = gate.Effective(t); t != (gate.Target{}) {
 		g = gate.Ryoni(t)
 	}
-	opts := e.options
-	opts.Gate = g
-	e.current.Store(&session{gate: g, target: t, helper: helper.New(opts)})
+	e.current.Store(&session{gate: g, target: t})
 }
 
 func (e *Engine) Close() {
 	e.speaker.Close()
-	e.current.Load().helper.Close()
+	e.helper.Close()
 	e.standalone.Close()
+}
+
+// route is the gate one run asks: "" is the chosen model, an id is one row
+// of the last model list (Ember is always offered). Anything else is refused.
+func (e *Engine) route(model string) (*gate.Gate, string, string) {
+	s := e.current.Load()
+	t := gate.ParseID(model)
+	if model == "" || t == s.target {
+		name, _ := s.gate.Names("")
+		if listed := e.listed.Load(); listed != nil && (*listed)[s.target] != "" {
+			name = (*listed)[s.target]
+		}
+		return s.gate, name, ""
+	}
+	listed := e.listed.Load()
+	name := ""
+	if listed != nil {
+		name = (*listed)[t]
+	}
+	if !t.Valid() || name == "" && t != gate.Ember {
+		return nil, "", "This model is not in Oni Helper's list."
+	}
+	if name == "" {
+		name = "Ryoku Ember"
+	}
+	return gate.Ryoni(t), name, ""
+}
+
+// router hands each helper run the gate its model names.
+type router struct{ e *Engine }
+
+func (r router) Status() wire.GateStatus { return wire.GateStatus{On: true} }
+
+func (r router) Usable(model string) string {
+	g, _, why := r.e.route(model)
+	if why != "" {
+		return why
+	}
+	return g.Usable("")
+}
+
+func (r router) Names(model string) (string, string) {
+	g, name, why := r.e.route(model)
+	if why != "" {
+		return model, ""
+	}
+	_, provider := g.Names("")
+	return name, provider
+}
+
+func (r router) Complete(ctx context.Context, c gate.Completion, delta func(string)) (gate.CompletionResult, error) {
+	g, _, why := r.e.route(c.Model)
+	if why != "" {
+		return gate.CompletionResult{}, wire.NewError(wire.CodeUnavailable, why)
+	}
+	c.Model = ""
+	return g.Complete(ctx, c, delta)
 }
 
 var errRequest = errors.New("Invalid Oni Helper request.")
@@ -99,7 +155,7 @@ func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte
 	}
 	switch args[1] {
 	case "status":
-		st := session.helper.Status(ctx)
+		st := e.helper.Status(ctx)
 		if st.Ready {
 			st.Model, _ = session.gate.Names("")
 			st.Why, st.FixAction = session.gate.EmberStatus(ctx)
@@ -109,7 +165,7 @@ func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte
 		}
 		return json.Marshal(st)
 	case "actions":
-		return result(session.helper.Actions())
+		return result(e.helper.Actions())
 	case "models":
 		return json.Marshal(e.models(ctx, session))
 	case "keep":
@@ -117,23 +173,23 @@ func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte
 		if json.Unmarshal(stdin, &a) != nil {
 			return nil, errRequest
 		}
-		return result(session.helper.Keep(a))
+		return result(e.helper.Keep(a))
 	case "excerpts":
-		return result(session.helper.Excerpts())
+		return result(e.helper.Excerpts())
 	case "action":
 		if len(args) == 3 && args[2] == "save" {
 			var a wire.HelperActionSaveArgs
 			if json.Unmarshal(stdin, &a) != nil {
 				return nil, errRequest
 			}
-			return result(session.helper.SaveAction(a))
+			return result(e.helper.SaveAction(a))
 		}
 		if len(args) == 4 && args[2] == "remove" {
-			return result(struct{}{}, session.helper.RemoveAction(args[3]))
+			return result(struct{}{}, e.helper.RemoveAction(args[3]))
 		}
 	case "continue":
 		if len(args) == 3 {
-			return result(session.helper.Continue(args[2]))
+			return result(e.helper.Continue(args[2]))
 		}
 	case "voices":
 		v := e.speaker.Voices(ctx)
@@ -166,7 +222,9 @@ func (e *Engine) models(ctx context.Context, session *session) []map[string]any 
 		}
 		return out
 	}
+	listed := map[gate.Target]string{}
 	for _, row := range rows {
+		listed[row.Target] = row.Name
 		action := ""
 		if row.Target == gate.Ember {
 			if why, fix := gate.Ryoni(gate.Ember).EmberStatus(ctx); why != "" {
@@ -176,13 +234,13 @@ func (e *Engine) models(ctx context.Context, session *session) []map[string]any 
 		out = append(out, map[string]any{"id": row.ID(), "harness": row.Harness, "provider": row.Provider, "model": row.Model, "name": row.Name,
 			"group": row.Group, "default": row.Default, "vision": row.Vision, "local": row.Local, "why": row.Why, "action": action})
 	}
+	e.listed.Store(&listed)
 	return out
 }
 
 // Stream emits one JSON object per event. It waits for callbacks to finish
 // even after cancellation so the caller can safely release its window.
 func (e *Engine) Stream(ctx context.Context, stdin []byte, emit func([]byte), args ...string) error {
-	session := e.current.Load()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -198,12 +256,12 @@ func (e *Engine) Stream(ctx context.Context, stdin []byte, emit func([]byte), ar
 		if json.Unmarshal(stdin, &a) != nil {
 			return errRequest
 		}
-		res, finished, err := session.helper.Run(a, func(ev wire.HelperEvent) { send(ev) })
+		res, finished, err := e.helper.Run(a, func(ev wire.HelperEvent) { send(ev) })
 		if err != nil {
 			return err
 		}
 		done = finished
-		stop = func() { session.helper.Cancel(res.Run) }
+		stop = func() { e.helper.Cancel(res.Run) }
 	case "speak":
 		var a wire.HelperSpeakArgs
 		if json.Unmarshal(stdin, &a) != nil {

@@ -24,6 +24,7 @@ function row(page, index, turn, members, last) {
         prompt: String(page.prompt || ""),
         title: String(page.title || page.prompt || page.action || ""),
         action: String(page.action || ""),
+        language: String(page.language || ""),
         text: String(page.text || ""),
         state: String(page.state || "writing"),
         error: String(page.error || ""),
@@ -38,9 +39,10 @@ function row(page, index, turn, members, last) {
     };
 }
 
-function writingRow(turn, prompt, title, members, last) {
+function writingRow(turn, prompt, title, members, last, from) {
     return {
-        key: "t" + turn, turn: turn, page: -1, prompt: prompt, title: title || prompt, action: "ask",
+        key: "t" + turn, turn: turn, page: -1, prompt: prompt, title: title || prompt,
+        action: from ? from.action : "ask", language: from ? from.language : "",
         text: "", state: "writing", error: "", fix: "", fixAction: "", model: "", provider: "",
         alt: members.length, alts: members.length + 1, pages: members, last: last
     };
@@ -76,7 +78,8 @@ function turns(pages, shown, pending) {
             out.push(writingRow(end.turn + 1, String(pending.prompt || ""), "", [], true));
         } else {
             var prompt = pending.kind === "edit" ? String(pending.prompt || "") : end.prompt;
-            out[out.length - 1] = writingRow(end.turn, prompt, pending.kind === "edit" ? prompt : end.title, end.pages, true);
+            out[out.length - 1] = writingRow(end.turn, prompt, pending.kind === "edit" ? prompt : end.title, end.pages, true,
+                pending.kind === "regen" ? end : null);
         }
     }
     return out;

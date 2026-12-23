@@ -38,6 +38,8 @@ Bubble {
     readonly property var scroll: ({ y: body.contentY, end: body.end, empty: Math.max(0, body.height - body.contentHeight),
         top: root.lastItem() ? root.lastItem().y - body.contentY : 0 })
     readonly property var lastTurn: root.turns.length ? root.turns[root.turns.length - 1] : ({})
+    // a translation's first answer can be asked again in another language
+    readonly property string language: root.turns.length === 1 && root.lastTurn.action === "translate" ? String(root.lastTurn.language || "") : ""
     readonly property bool hasAnswer: !root.writing && !root.failed && String(root.lastTurn.text || "") !== ""
     signal close()
     signal settings()
@@ -45,6 +47,7 @@ Bubble {
     signal stop()
     signal regenerate()
     signal regenerateMenu()
+    signal languageMenu()
     signal go(int page)
     signal primary()
     signal insert()
@@ -65,7 +68,7 @@ Bubble {
     height: Math.round(400 * root.s)
 
     readonly property var order: {
-        const out = ["settings", "pin", "close"];
+        const out = root.language !== "" ? ["lang", "settings", "pin", "close"] : ["settings", "pin", "close"];
         if (quoteBlock.visible) out.push("quote");
         if (root.writing) {
             out.push("regen");
@@ -139,6 +142,11 @@ Bubble {
         const p = modelButton.mapToItem(root, 0, 0);
         return Qt.rect(p.x, p.y, modelButton.width, modelButton.height);
     }
+    // the header's language chip, for the language list
+    function langRect() {
+        const p = langChip.mapToItem(root, 0, 0);
+        return Qt.rect(p.x, p.y, langChip.width, langChip.height);
+    }
     function startEdit(prompt) {
         root.editing = true;
         followUp.text = prompt;
@@ -153,6 +161,7 @@ Bubble {
     }
     function activate(key) {
         switch (key) {
+        case "lang": root.languageMenu(); break;
         case "settings": root.settings(); break;
         case "pin": root.pinToggle(); break;
         case "close": root.close(); break;
@@ -263,6 +272,20 @@ Bubble {
             anchors.rightMargin: Math.round(10 * root.s)
             anchors.verticalCenter: parent.verticalCenter
             spacing: Math.round(2 * root.s)
+            Chip {
+                id: langChip
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.language !== ""
+                text: root.language
+                trailing: "expand_more"
+                h: 30
+                px: 12
+                maxTextWidth: Math.round(110 * root.s)
+                lit: root.lit("lang")
+                focusShown: lit
+                Accessible.name: I18n.tr("Language · %1").arg(root.language)
+                onClicked: root.languageMenu()
+            }
             IconButton {
                 id: modelButton
                 box: 30

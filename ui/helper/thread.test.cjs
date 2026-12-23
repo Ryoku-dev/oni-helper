@@ -50,3 +50,13 @@ test('the window height holds the thread and no more, within its bounds', () => 
     // a screen too small for the least still gets the least
     assert.equal(Thread.fit(100, 172, 300, 250), 300);
 });
+
+// the answer header's language chip reads the shown translation's language,
+// and keeps it while that page is asked again
+test('a translation turn carries its language, also while it is asked again', () => {
+    const pages = [page(0, "", "Ciao", { action: "translate", title: "Translate to Italian", language: "Italian" })];
+    const t = Thread.turns(pages, 0, null)[0];
+    assert.deepEqual([t.action, t.language, t.title], ["translate", "Italian", "Translate to Italian"]);
+    const regen = Thread.turns(pages, 0, { kind: "regen" })[0];
+    assert.deepEqual([regen.action, regen.language, regen.state], ["translate", "Italian", "writing"]);
+});

@@ -100,12 +100,14 @@ func (h *oniHelper) registerCalls(d *daemon) {
 	})
 	call("regenerate", "helper-run", func(raw json.RawMessage) (any, error) {
 		var a struct {
-			Model string `json:"model"`
+			Model    string `json:"model"`
+			Language string `json:"language"`
+			Title    string `json:"title"`
 		}
 		if err := decode(raw, &a); err != nil {
 			return nil, err
 		}
-		page, err := h.regenerate(a.Model)
+		page, err := h.regenerate(a.Model, a.Language, a.Title)
 		return map[string]int{"page": page}, err
 	})
 	call("cancel", "helper-quick", func(json.RawMessage) (any, error) { h.cancel(); return nil, nil })

@@ -583,6 +583,7 @@ PanelWindow {
         // the window's title is the action's name, not its id
         if (!args.title && a && a.title) args.title = String(a.title);
         if (win.optionOf(a, "language") && !args.language) args.language = win.language;
+        if (id === "translate" && !(extra && extra.title)) args.title = win.translateTitle(args.language);
         if (win.optionOf(a, "tone") && !args.tone) args.tone = win.helper.tone;
         const dict = id === "translate" && Languages.isWord(win.selText) && !args.prompt;
         win.pendingTurn = { kind: "run", prompt: args.prompt || "", title: args.prompt || args.title || id };
@@ -709,10 +710,17 @@ PanelWindow {
         const on = win.pinIds.indexOf(key) < 0;
         win.helper.call("pin", { id: key, mode: win.helper.mode, on: on });
     }
+    function translateTitle(name) { return I18n.tr("Translate to %1").arg(name); }
     function pickLanguage(name) {
         win.helper.call("setLanguage", { language: name });
         const owner = win.menuOwner;
         win.closeMenu();
+        // from the answer's header: the same text again, as the next page
+        if (owner === "window" && win.view === "window") {
+            win.expect("regen", "");
+            win.helper.call("regenerate", { language: name, title: win.translateTitle(name) }, win.settleCall);
+            return;
+        }
         win.run("translate", owner === "pill" ? win.pillRect : win.stageTo, { language: name });
     }
     function pickTone(t) {
@@ -967,6 +975,10 @@ PanelWindow {
                     return Qt.rect(win.stageTo.x + c.x, win.stageTo.y + c.y, c.width, c.height);
                 }
                 if (win.menuOwner === "composer") return win.stageTo;
+                if (win.menuOwner === "window" && win.menu === "lang" && stageLoader.item && stageLoader.item.langRect) {
+                    const l = stageLoader.item.langRect();
+                    return Qt.rect(win.winX + l.x, win.winY + l.y, l.width, l.height);
+                }
                 // the answer's header Model button, where AnswerWindow placed it
                 if (win.menuOwner === "window" && win.menu === "model" && stageLoader.item && stageLoader.item.modelRect) {
                     const m = stageLoader.item.modelRect();
@@ -1160,6 +1172,7 @@ PanelWindow {
                 win.helper.call("regenerate", {}, win.settleCall);
             }
             onRegenerateMenu: win.openMenu("regen", "window")
+            onLanguageMenu: win.openMenu("lang", "window")
             onGo: index => win.helper.call("page", { index: index })
             onPrimary: win.closeAfter(answer.write ? "replace" : "copy")
             onInsert: win.closeAfter("insert")

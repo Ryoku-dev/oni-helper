@@ -116,3 +116,20 @@ test("the answer's model menu is anchored on AnswerWindow.modelRect()", () => {
     assert.match(host, /win\.menu === "model" && stageLoader\.item && stageLoader\.item\.modelRect\)/);
     assert.doesNotMatch(host, /winW - Math\.round\(104/);
 });
+
+// Translate keeps a language chip in the answer header that asks the same
+// text again in another language, as a new page; the title names the language
+test('a translation names its language and changes it from the answer header', () => {
+    const win = fs.readFileSync(path.join(__dirname, 'AnswerWindow.qml'), 'utf8');
+    const host = fs.readFileSync(path.join(__dirname, 'HelperHost.qml'), 'utf8');
+    const head = win.slice(win.indexOf('id: headButtons'), win.indexOf('id: modelButton'));
+    assert.match(head, /id: langChip[\s\S]*?visible: root\.language !== ""[\s\S]*?text: root\.language[\s\S]*?onClicked: root\.languageMenu\(\)/);
+    assert.match(win, /readonly property string language: root\.turns\.length === 1 && root\.lastTurn\.action === "translate"/);
+    assert.match(win, /function langRect\(\)[\s\S]*?langChip\.mapToItem\(root/);
+    assert.match(host, /onLanguageMenu: win\.openMenu\("lang", "window"\)/);
+    assert.match(host, /win\.menuOwner === "window" && win\.menu === "lang" && stageLoader\.item && stageLoader\.item\.langRect/);
+    // in the window it is a new page of the same answer, never a new thread on screen
+    assert.match(host, /function pickLanguage\(name\)[\s\S]*?owner === "window"[\s\S]*?win\.helper\.call\("regenerate", \{ language: name, title: win\.translateTitle\(name\) \}/);
+    assert.match(host, /function translateTitle\(name\) \{ return I18n\.tr\("Translate to %1"\)\.arg\(name\); \}/);
+    assert.match(host, /if \(id === "translate" && !\(extra && extra\.title\)\) args\.title = win\.translateTitle\(args\.language\)/);
+});

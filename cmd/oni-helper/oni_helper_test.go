@@ -446,6 +446,43 @@ func TestOniHelperRunStreamsAnswer(t *testing.T) {
 
 }
 
+// A translation asked again in another language is another page of the same
+// turn: the selection again, in a new thread, titled by the language.
+func TestOniHelperTranslateAgainInAnotherLanguage(t *testing.T) {
+	fake := newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true, fake)
+	h.readContext = func() (oniContext, error) { return oniContext{Text: "Bonjour", Source: "selection"}, nil }
+	if err := h.open(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oniHelperCall(t, d, "run", `{"action":"translate","title":"Translate to Italian","language":"Italian"}`); err != nil {
+		t.Fatal(err)
+	}
+	f := oniHelperWaitFrame(t, h, "first done", func(f oniHelperFrame) bool { return len(f.Pages) == 1 && f.Pages[0].State == "done" })
+	if f.Pages[0].Language != "Italian" || f.Pages[0].Title != "Translate to Italian" {
+		t.Fatalf("first page: %+v", f.Pages[0])
+	}
+	if _, err := oniHelperCall(t, d, "regenerate", `{"language":"Japanese","title":"Translate to Japanese"}`); err != nil {
+		t.Fatal(err)
+	}
+	f = oniHelperWaitFrame(t, h, "second done", func(f oniHelperFrame) bool { return len(f.Pages) == 2 && f.Pages[1].State == "done" })
+	p := f.Pages[1]
+	if p.Turn != 0 || p.Language != "Japanese" || p.Title != "Translate to Japanese" || f.Page != 1 || f.Pages[0].Language != "Italian" {
+		t.Fatalf("second page: %+v (shown %d)", p, f.Page)
+	}
+	if a := fake.input(t, 1); a.Action != "translate" || a.Text != "Bonjour" || a.Language != "Japanese" || a.Thread != "" || a.Regenerate {
+		t.Fatalf("second input: %+v", a)
+	}
+	// only a translation's first answer has a language to change
+	if _, err := oniHelperCall(t, d, "followup", `{"prompt":"Why?"}`); err != nil {
+		t.Fatal(err)
+	}
+	oniHelperWaitFrame(t, h, "follow-up done", func(f oniHelperFrame) bool { return len(f.Pages) == 3 && f.Pages[2].State == "done" })
+	if _, err := oniHelperCall(t, d, "regenerate", `{"language":"German"}`); err == nil {
+		t.Fatal("a follow-up changed its language")
+	}
+}
+
 // The window is a thread: a follow-up is the next turn, a regenerate and an
 // edited question are other answers to the last turn, and an edit of the
 // first question asks it again on the same selection.

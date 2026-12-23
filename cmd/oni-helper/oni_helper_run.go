@@ -286,8 +286,10 @@ func (h *oniHelper) followup(prompt, model string, edit bool) (int, error) {
 
 // regenerate runs the thread's last question again, on another model when
 // one is named. Only the last turn can be answered again: the thread holds
-// the later turns on its answer.
-func (h *oniHelper) regenerate(model string) (int, error) {
+// the later turns on its answer. A language asks a translation's first
+// answer again in that language: the selection in a new thread, as an
+// edited first question is.
+func (h *oniHelper) regenerate(model, language, title string) (int, error) {
 	epoch, err := h.access()
 	if err != nil {
 		return 0, err
@@ -303,8 +305,21 @@ func (h *oniHelper) regenerate(model string) (int, error) {
 	}
 	last := h.frame.Pages[len(h.frame.Pages)-1]
 	args := oniHelperRunArgs{Action: last.Action, Prompt: last.Prompt, Thread: h.frame.Thread, Model: model, Regenerate: true}
+	if title == "" || language == "" {
+		title = last.Title
+	}
+	if language = strings.TrimSpace(language); language != "" {
+		if last.Action != "translate" || last.Turn != 0 || h.first.Action != "translate" || len(language) > 64 || !utf8.ValidString(language+title) {
+			h.mu.Unlock()
+			return 0, errors.New("Only a translation can change its language")
+		}
+		args = h.first
+		args.Language, args.Model = language, model
+		h.first.Language = language
+		h.frame.Thread = ""
+	}
 	stop := h.runStop
-	index := h.beginPageLocked(args, last.Title, last.Turn)
+	index := h.beginPageLocked(args, title, last.Turn)
 	h.mu.Unlock()
 	if stop != nil {
 		stop()
@@ -328,6 +343,9 @@ func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn in
 		h.frame.Pages[n-1].State = "cancelled"
 	}
 	page := oniHelperPage{Turn: turn, Action: args.Action, Prompt: args.Prompt, Title: oniHelperPreview(title, 200), State: "writing"}
+	if args.Action == "translate" {
+		page.Language = args.Language
+	}
 	if args.Regenerate {
 		page.pick = args.Model
 	}

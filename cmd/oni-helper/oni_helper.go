@@ -86,6 +86,7 @@ type oniHelperPage struct {
 	Action       string `json:"action"`
 	Title        string `json:"title"`
 	Prompt       string `json:"prompt"`
+	Language     string `json:"language,omitempty"`
 	State        string `json:"state"`
 	Text         string `json:"text"`
 	Model        string `json:"model"`

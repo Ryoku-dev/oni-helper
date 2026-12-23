@@ -304,7 +304,7 @@ func (h *oniHelper) regenerate(model, language, title string) (int, error) {
 		return 0, errOniHelperNoAnswer
 	}
 	last := h.frame.Pages[len(h.frame.Pages)-1]
-	args := oniHelperRunArgs{Action: last.Action, Prompt: last.Prompt, Thread: h.frame.Thread, Model: model, Regenerate: true}
+	args := oniHelperRunArgs{Action: last.Action, Prompt: last.Prompt, Language: last.Language, Thread: h.frame.Thread, Model: model, Regenerate: true}
 	if title == "" || language == "" {
 		title = last.Title
 	}

@@ -473,11 +473,19 @@ func TestOniHelperTranslateAgainInAnotherLanguage(t *testing.T) {
 	if a := fake.input(t, 1); a.Action != "translate" || a.Text != "Bonjour" || a.Language != "Japanese" || a.Thread != "" || a.Regenerate {
 		t.Fatalf("second input: %+v", a)
 	}
+	// a plain Regenerate of it stays in that language, so the chip stays
+	if _, err := oniHelperCall(t, d, "regenerate", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	f = oniHelperWaitFrame(t, h, "regenerate done", func(f oniHelperFrame) bool { return len(f.Pages) == 3 && f.Pages[2].State == "done" })
+	if p := f.Pages[2]; p.Language != "Japanese" || p.Title != "Translate to Japanese" || p.Turn != 0 {
+		t.Fatalf("regenerated page: %+v", p)
+	}
 	// only a translation's first answer has a language to change
 	if _, err := oniHelperCall(t, d, "followup", `{"prompt":"Why?"}`); err != nil {
 		t.Fatal(err)
 	}
-	oniHelperWaitFrame(t, h, "follow-up done", func(f oniHelperFrame) bool { return len(f.Pages) == 3 && f.Pages[2].State == "done" })
+	oniHelperWaitFrame(t, h, "follow-up done", func(f oniHelperFrame) bool { return len(f.Pages) == 4 && f.Pages[3].State == "done" })
 	if _, err := oniHelperCall(t, d, "regenerate", `{"language":"German"}`); err == nil {
 		t.Fatal("a follow-up changed its language")
 	}

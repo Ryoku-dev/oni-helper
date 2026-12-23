@@ -19,11 +19,15 @@ Bubble {
     property bool ring: false
     property real maxHeight: 100000
     property string query: ""
+    // { id, name, note }: a row that is not a model, kept at the foot
+    property var footer: null
+    readonly property real footH: root.footer ? Math.round(52 * root.s) : 0
     readonly property bool holdsEscape: root.query !== ""
     signal pick(string id)
     signal act(string action)
 
     function choose(id) {
+        if (root.footer && id === root.footer.id) { root.pick(id); return; }
         if (Models.pickable(root.shown, id)) root.pick(id);
     }
     readonly property var shown: Models.filter(root.groups, root.query)
@@ -31,11 +35,12 @@ Bubble {
         const out = [];
         for (let g = 0; g < root.shown.length; ++g)
             for (let r = 0; r < root.shown[g].rows.length; ++r) out.push(root.shown[g].rows[r].id);
+        if (root.footer) out.push(root.footer.id);
         return out;
     }
     onIdsChanged: if (root.query !== "" && root.ids.indexOf(root.cursor) < 0) root.cursor = root.ids.length ? root.ids[0] : ""
     readonly property real searchH: Math.round(46 * root.s)
-    readonly property real fullHeight: root.searchH + col.implicitHeight + Math.round(12 * root.s)
+    readonly property real fullHeight: root.searchH + col.implicitHeight + Math.round(12 * root.s) + root.footH
     width: Math.round(336 * root.s)
     height: Math.min(root.fullHeight, root.maxHeight)
 
@@ -132,7 +137,7 @@ Bubble {
         x: Math.round(6 * root.s)
         y: root.searchH
         width: root.width - Math.round(12 * root.s)
-        height: root.height - root.searchH - Math.round(6 * root.s)
+        height: root.height - root.searchH - Math.round(6 * root.s) - root.footH
         contentWidth: width
         contentHeight: col.implicitHeight
         clip: true
@@ -315,6 +320,50 @@ Bubble {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // the foot: always in view, whatever the list's length or the screen's height
+    Item {
+        id: foot
+        visible: !!root.footer
+        x: Math.round(6 * root.s)
+        y: root.height - root.footH
+        width: root.width - Math.round(12 * root.s)
+        height: root.footH
+        readonly property bool cur: !!root.footer && root.cursor === root.footer.id
+        Rule { anchors.horizontalCenter: parent.horizontalCenter; width: parent.width - Math.round(16 * root.s) }
+        Shape {
+            x: 0
+            y: Math.round(5 * root.s)
+            width: parent.width
+            height: parent.height - Math.round(11 * root.s)
+            part: "menuItem"
+            fill: foot.cur ? Look.cursorRow : "transparent"
+            Accessible.role: Accessible.MenuItem
+            Accessible.name: root.footer ? root.footer.name + ", " + root.footer.note : ""
+            Accessible.onPressAction: if (root.footer) root.choose(root.footer.id)
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onContainsMouseChanged: if (containsMouse && root.footer) { root.cursor = root.footer.id; root.ring = false; }
+                onClicked: if (root.footer) root.choose(root.footer.id)
+            }
+            Avatar { x: Math.round(9 * root.s); anchors.verticalCenter: parent.verticalCenter; oni: true; box: 22 }
+            Column {
+                x: Math.round(41 * root.s)
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - x - Math.round(8 * root.s)
+                Text2 { width: parent.width; text: root.footer ? root.footer.name : ""; px: 13; w: Font.Medium; color: foot.cur ? Look.cursorInk : Lithic.fg }
+                Text2 { width: parent.width; text: root.footer ? root.footer.note : ""; px: 11; color: Lithic.fg3 }
+            }
+            FocusRing {
+                anchors.fill: parent
+                anchors.margins: -outset
+                keyboardFocusVisible: root.ring && foot.cur
+                part: "menuItem"
             }
         }
     }

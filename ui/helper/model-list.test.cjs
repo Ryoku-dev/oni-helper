@@ -71,3 +71,22 @@ test('a pick is named from its own row, not from the model the frame shows', () 
     assert.equal(Models.row(groups, "omp/anthropic/x").name, "X");
     assert.equal(Models.row(groups, "nope/x/y"), null);
 });
+
+// the settings row is the menu's fixed foot, outside the list that scrolls,
+// so it shows at any screen height without a scroll
+test("the model menu's settings row is a fixed footer outside the scrolling list", () => {
+    const fs = require('node:fs');
+    const p = require('node:path');
+    const host = fs.readFileSync(p.join(__dirname, 'HelperHost.qml'), 'utf8');
+    const modelC = host.slice(host.indexOf('id: modelC'), host.indexOf('id: langC'));
+    assert.doesNotMatch(modelC, /g\.push\(\{ title: "", rows: \[\{ id: "@settings"/);
+    assert.match(modelC, /footer: \(\{ id: "@settings", name: I18n\.tr\("Oni Helper settings…"\), note: I18n\.tr\("Opens Ryoni"\) \}\)/);
+    const list = fs.readFileSync(p.join(__dirname, 'ModelList.qml'), 'utf8');
+    const flick = list.slice(list.indexOf('id: flick'), list.indexOf('id: foot'));
+    assert.match(flick, /height: root\.height - root\.searchH - Math\.round\(6 \* root\.s\) - root\.footH/);
+    assert.match(list, /readonly property real fullHeight: root\.searchH \+ col\.implicitHeight \+ Math\.round\(12 \* root\.s\) \+ root\.footH/);
+    assert.match(list, /id: foot[\s\S]*?y: root\.height - root\.footH/);
+    // the keys reach it last, and a pick of it is not a model
+    assert.match(list, /if \(root\.footer\) out\.push\(root\.footer\.id\)/);
+    assert.match(list, /if \(root\.footer && id === root\.footer\.id\) \{ root\.pick\(id\); return; \}/);
+});

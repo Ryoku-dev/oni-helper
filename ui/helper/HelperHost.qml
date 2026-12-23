@@ -1292,11 +1292,11 @@ PanelWindow {
             lifted: false
             groups: {
                 const g = win.helper.modelGroups.slice();
-                g.push({ title: "", rows: [{ id: "@settings", name: I18n.tr("Oni Helper settings…"), note: I18n.tr("Opens Ryoni"), oni: true }] });
                 if (win.menu === "regen" && win.shown && win.shown.action === "ask")
                     g.push({ title: "", rows: [{ id: "@save", name: I18n.tr("Save as action"), note: "", oni: true }] });
                 return g;
             }
+            footer: ({ id: "@settings", name: I18n.tr("Oni Helper settings…"), note: I18n.tr("Opens Ryoni") })
             cursor: win.helper.model
             ring: win.ring
             maxHeight: menuDrop.at.h

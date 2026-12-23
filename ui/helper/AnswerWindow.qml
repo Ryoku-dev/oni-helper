@@ -4,6 +4,7 @@ import QtQuick
 import Lithic
 import Ryoku.Ui.Singletons
 import "look"
+import "thread.js" as Thread
 
 // The floating answer. It grows out of the composer (or the menu row, or the
 // pill) and holds one thread: Oni's mark and the subject over it, the quote
@@ -33,7 +34,9 @@ Bubble {
     readonly property bool writing: root.phase === "writing"
     readonly property bool failed: root.phase === "error"
     // where the thread is scrolled, for the smoke test
-    readonly property var scroll: ({ y: body.contentY, end: body.end })
+    // empty: room left under a thread that fits; top: where the newest turn starts in view
+    readonly property var scroll: ({ y: body.contentY, end: body.end, empty: Math.max(0, body.height - body.contentHeight),
+        top: root.lastItem() ? root.lastItem().y - body.contentY : 0 })
     readonly property var lastTurn: root.turns.length ? root.turns[root.turns.length - 1] : ({})
     readonly property bool hasAnswer: !root.writing && !root.failed && String(root.lastTurn.text || "") !== ""
     signal close()
@@ -104,6 +107,18 @@ Bubble {
         copiedHold.restart();
     }
     Timer { id: copiedHold; interval: 600; onTriggered: root.primary() }
+    property int seen: 0
+    // Fit the height to the thread, between the least a window may be and 70%
+    // of the screen. It goes through resizeBy and never resizeDone, so the size
+    // the person chose stays what the next window opens at.
+    function fitHeight() {
+        const screen = root.Window.window ? root.Window.window.height : 0;
+        const chrome = root.bodyTop + Math.round(10 * root.s) + deck.height + root.deckGap;
+        const want = Thread.fit(body.contentHeight, chrome, Math.round(300 * root.s), screen > 0 ? Math.round(0.7 * screen) : root.height);
+        if (Math.abs(want - root.height) < 2) return;
+        root.resizeBy(0, want - root.height);
+        root.dragDone();
+    }
     function lastItem() { return turnList.count ? turnList.itemAt(turnList.count - 1) : null; }
     // the last turn's pages, by the pager's place
     function goAlt(by) {
@@ -328,14 +343,42 @@ Bubble {
         }
         onMovementEnded: following = contentY >= end - 1
         onEndChanged: if (following) contentY = end
-        Component.onCompleted: if (!root.writing) settleSoon.restart()
+        property bool ready: false
+        Component.onCompleted: {
+            ready = true;
+            root.seen = root.turns.length;
+            if (!root.writing) fitSoon.restart();
+        }
         // after the thread has laid out; a timer dies with the window
         Timer { id: settleSoon; interval: 0; onTriggered: body.settle() }
+        // A finished thread sizes the window to itself, then shows its newest turn
+        Timer {
+            id: fitSoon
+            interval: 0
+            onTriggered: {
+                body.fitting = true;
+                fitWindow.restart();
+                root.fitHeight();
+                settleSoon.restart();
+            }
+        }
+        // the thread lays out a moment after it arrives: refit while it does
+        property bool fitting: false
+        Timer { id: fitWindow; interval: 400; onTriggered: body.fitting = false }
+        onContentHeightChanged: if (fitting && !root.writing) fitSoon.restart()
         Connections {
             target: root
             function onWritingChanged() {
                 if (root.writing) body.following = true;
-                else settleSoon.restart();
+                else fitSoon.restart();
+            }
+            // a reply that was not streamed, or an error and its Retry, add a turn
+            // without a writing phase: bring the newest turn into view
+            function onTurnsChanged() {
+                const n = root.turns.length;
+                const grew = n > root.seen;
+                root.seen = n;
+                if (grew && !root.writing && body.ready) fitSoon.restart();
             }
         }
         WheelHandler {

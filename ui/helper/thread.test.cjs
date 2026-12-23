@@ -41,3 +41,12 @@ test('the pager does not count a failed try', () => {
     const bad = Thread.turns(pages, 1, null)[0];
     assert.deepEqual([bad.page, bad.alt, bad.alts], [1, 1, 3]);
 });
+
+test('the window height holds the thread and no more, within its bounds', () => {
+    // 62 of head and 110 of deck around a 40 tall thread would be under the least
+    assert.equal(Thread.fit(40, 172, 300, 700), 300);
+    assert.equal(Thread.fit(200, 172, 300, 700), 372);
+    assert.equal(Thread.fit(5000, 172, 300, 700), 700);
+    // a screen too small for the least still gets the least
+    assert.equal(Thread.fit(100, 172, 300, 250), 300);
+});

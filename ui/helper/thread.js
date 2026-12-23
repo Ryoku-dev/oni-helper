@@ -82,4 +82,10 @@ function turns(pages, shown, pending) {
     return out;
 }
 
-if (typeof module !== "undefined") module.exports = { turns: turns };
+// The window height that holds the thread with nothing to spare: what is above
+// and below it (chrome) plus the thread itself, kept between min and max.
+function fit(content, chrome, min, max) {
+    return Math.round(Math.max(min, Math.min(Math.max(min, max), Number(chrome) + Number(content))));
+}
+
+if (typeof module !== "undefined") module.exports = { turns: turns, fit: fit };

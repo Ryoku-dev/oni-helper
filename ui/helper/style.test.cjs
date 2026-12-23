@@ -144,3 +144,12 @@ test("the answer header's Model button is a labelled chip and the byline opens i
     const host = fs.readFileSync(path.join(__dirname, 'HelperHost.qml'), 'utf8');
     assert.match(host, /modelName: win\.modelName\s+modelOni: !!win\.helper\.modelNow\.oni[\s\S]*?modelOpen: win\.menu === "model" && win\.menuOwner === "window"/);
 });
+
+// accent belongs to the one main button: an open model chip stays a quiet
+// chip, shown open by its state layer, never the accent-filled chipOn paint
+test('the model chip stays quiet while its menu is open', () => {
+    const chip = fs.readFileSync(path.join(__dirname, 'ModelChip.qml'), 'utf8');
+    assert.doesNotMatch(chip, /chipOn/);
+    assert.match(chip, /part: "chip"/);
+    assert.match(chip, /fill: Lithic\.stateFill\(Lithic\.paint\("chip"\), root\.ink, root\.hovered \|\| root\.open, false\)/);
+});

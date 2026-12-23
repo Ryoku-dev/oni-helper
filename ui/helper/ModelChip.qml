@@ -35,13 +35,14 @@ Shape {
     }
     readonly property bool shortened: root.shortName !== root.name
 
-    // a chip, chosen while its list is open
-    part: root.open ? "chipOn" : "chip"
+    // a quiet chip: while its list is open it keeps the hover layer, never
+    // the accent fill, which is the main button's alone
+    part: "chip"
     height: Math.round(root.h * root.s)
     width: row.implicitWidth + Math.round((root.compact ? 12 : 18) * root.s)
-    readonly property color ink: Lithic.paint(root.open ? "chipOnInk" : "chipInk")
-    fill: Lithic.stateFill(Lithic.paint(root.open ? "chipOn" : "chip"), root.ink, root.hovered, false)
-    strokeColor: root.open ? "transparent" : Lithic.paint("chipStroke")
+    readonly property color ink: Lithic.paint("chipInk")
+    fill: Lithic.stateFill(Lithic.paint("chip"), root.ink, root.hovered || root.open, false)
+    strokeColor: Lithic.paint("chipStroke")
     strokeWidth: Look.edge(strokeColor)
     Behavior on fill { ColorAnimation { duration: Look.dur(root.hovered ? Look.hoverInMs : Look.hoverOutMs) } }
 

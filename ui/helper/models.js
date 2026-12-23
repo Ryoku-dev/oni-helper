@@ -52,11 +52,16 @@ function filter(list, query) {
     return out;
 }
 
-function pickable(list, id) {
+function row(list, id) {
     for (var g = 0; g < list.length; ++g)
         for (var r = 0; r < list[g].rows.length; ++r)
-            if (list[g].rows[r].id === id) return !list[g].rows[r].disabled;
-    return false;
+            if (list[g].rows[r].id === id) return list[g].rows[r];
+    return null;
+}
+
+function pickable(list, id) {
+    var r = row(list, id);
+    return !!r && !r.disabled;
 }
 
 function target(id) {
@@ -72,4 +77,4 @@ function call(menu, id) {
     return menu === "regen" ? { method: "regenerate", args: { model: String(id) } } : { method: "setTarget", args: t };
 }
 
-if (typeof module !== "undefined") module.exports = { groups: groups, filter: filter, pickable: pickable, target: target, call: call };
+if (typeof module !== "undefined") module.exports = { groups: groups, filter: filter, row: row, pickable: pickable, target: target, call: call };

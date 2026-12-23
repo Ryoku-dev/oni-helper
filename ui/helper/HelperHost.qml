@@ -741,9 +741,12 @@ PanelWindow {
             return;
         }
         const answered = win.view === "window" && win.turns.length > 0;
+        // the picked row names the note: the reply can beat the frame that moves modelNow
+        const picked = Models.row(win.helper.modelGroups, id);
+        const name = picked ? picked.name : id;
         win.helper.call("setTarget", call.args, (ok, value, error) => {
             if (!ok) win.note(String(error || I18n.tr("Could not change the model.")), false);
-            else if (answered) win.note(I18n.tr("Next answers use %1. Regenerate to try it here.").arg(win.helper.modelNow.name), false);
+            else if (answered) win.note(I18n.tr("Next answers use %1. Regenerate to try it here.").arg(name), false);
         });
     }
     function sendQuestion(text) {

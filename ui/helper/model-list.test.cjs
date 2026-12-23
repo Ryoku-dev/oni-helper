@@ -65,3 +65,9 @@ test('no model chip opens Ryoni: only the menu\'s settings row does', () => {
     const composer = fs.readFileSync(require('node:path').join(__dirname, 'Composer.qml'), 'utf8');
     assert.match(composer, /Key_Down && \(event\.modifiers & Qt\.AltModifier\)\) \{ root\.model\(\)/);
 });
+
+test('a pick is named from its own row, not from the model the frame shows', () => {
+    const groups = Models.groups(rows, "ryoni/pool/auto", tr);
+    assert.equal(Models.row(groups, "omp/anthropic/x").name, "X");
+    assert.equal(Models.row(groups, "nope/x/y"), null);
+});

@@ -134,6 +134,11 @@ Bubble {
         const p = it.split.mapToItem(root, 0, 0);
         return Qt.rect(p.x, p.y, it.split.width, it.split.height);
     }
+    // the header's Model button, in the window's coordinates, for the model menu
+    function modelRect() {
+        const p = modelButton.mapToItem(root, 0, 0);
+        return Qt.rect(p.x, p.y, modelButton.width, modelButton.height);
+    }
     function startEdit(prompt) {
         root.editing = true;
         followUp.text = prompt;
@@ -261,7 +266,7 @@ Bubble {
             IconButton {
                 id: modelButton
                 box: 30
-                glyph: "tune"
+                glyph: "expand_more"
                 glyphSize: 17
                 label: I18n.tr("Model")
                 lit: root.lit("settings")

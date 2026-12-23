@@ -93,6 +93,9 @@ test('the deck has exactly one solid chip and the header buttons have tooltips',
     for (const key of ['settings', 'pin', 'close'])
         assert.ok(src.includes(`root.headHover("${key}", hovered)`), `${key} has no tooltip`);
     assert.match(src, /label: I18n\.tr\("Model"\)/);
+    // the Model button opens a menu, so it wears the same caret as the composer's model chip
+    assert.match(src, /id: modelButton\s+box: 30\s+glyph: "expand_more"/);
+    assert.match(src, /function modelRect\(\)[\s\S]*?modelButton\.mapToItem\(root/);
 });
 
 // lists say what is true when they are empty, and a notes line is never cut off

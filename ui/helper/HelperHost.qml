@@ -817,11 +817,6 @@ PanelWindow {
             if (menuLoader.item.key(event)) return true;
             return true;
         }
-        // Alt+Down opens the model menu from the answer, as the composer does
-        if (event.key === Qt.Key_Down && (event.modifiers & Qt.AltModifier) && win.view === "window") {
-            win.openMenu("model", "window");
-            return true;
-        }
         if (win.view === "" && win.pillUp) return pill.key(event);
         if (win.reading) return readPill.key(event);
         return false;
@@ -863,6 +858,14 @@ PanelWindow {
         focus: true
         readonly property real lithicScale: win.s
         Keys.onPressed: event => event.accepted = win.routeKey(event)
+        // Alt+Down opens the model menu from the answer, as in the composer;
+        // a shortcut, because the answer's own keys take Down first
+        Shortcut {
+            sequences: ["Alt+Down"]
+            enabled: win.view === "window" && !win.menuOpen
+            context: Qt.WindowShortcut
+            onActivated: win.openMenu("model", "window")
+        }
         // while a surface holds the keyboard the whole output is ours: a
         // press that reaches no surface is a press elsewhere
         MouseArea {

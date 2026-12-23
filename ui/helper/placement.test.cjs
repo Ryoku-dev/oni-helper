@@ -58,11 +58,11 @@ test('a window keeps its top under the selection, else goes above, else caps its
     assert.deepEqual(capped, { x: 280, y: 428, h: H - 12 - 428 });
 });
 
-test('a window too tall for either side is clamped over the selection', () => {
+test('a window too tall for either side takes the roomier one, and covers the lines only on a tiny screen', () => {
     const anchor = { x: 400, y: 400, rect: { x: 200, y: 200, w: 400, h: 400 } };
-    const at = P.grow(280, 608, 460, 560, W, H, anchor, 1, 300);
-    assert.equal(at.h, 560);
-    assert.equal(at.y, H - 12 - 560);
+    assert.deepEqual(P.grow(280, 608, 460, 560, W, H, anchor, 1, 300), { x: 280, y: 608, h: 180 });
+    const tiny = P.grow(280, 308, 460, 560, W, 400, { x: 400, y: 150, rect: { x: 200, y: 100, w: 400, h: 200 } }, 1, 300);
+    assert.equal(tiny.y, 400 - 12 - tiny.h);
 });
 
 test('the answer stays on the same side as its opener when the body can scroll', () => {
@@ -126,4 +126,18 @@ test('an answer that fits above the selection opens at the composer top, else en
     const low = { x: 640, y: 300, reach: 72, kind: "pointer" };
     const under = P.atPointer(low, 504, 190, W, H, 1);
     assert.equal(P.grow(under.x, under.y, 504, 400, W, H, low, 1, 300).y, under.y);
+});
+
+test('with little room both ways a window takes the roomier side, never the selection', () => {
+    const SH = 500;
+    const anchor = { x: 400, y: 250, rect: { x: 200, y: 200, w: 400, h: 100 } };
+    const at = P.grow(280, 308, 460, 400, W, SH, anchor, 1, 300);
+    assert.ok(at.y >= 300 || at.y + at.h <= 200, `window ${at.y}..${at.y + at.h} covers the lines 200..300`);
+});
+
+test('a composer that fits neither side covers fewer of the selection lines', () => {
+    // under would clamp to 408..788 over lines 380..500; above clamps to 12..392
+    const anchor = { x: 400, y: 440, rect: { x: 200, y: 380, w: 400, h: 120 } };
+    const at = P.atPointer(anchor, 460, 380, W, H, 1);
+    assert.equal(at.y, 12);
 });

@@ -19,6 +19,9 @@ function lines(anchor) {
     return { top: y - 10 - (anchor && anchor.reach || 0), bottom: y + 10, left: x, right: x };
 }
 
+// How far a box at y, h tall, runs over the selection's lines
+function overlap(y, h, l) { return Math.max(0, Math.min(y + h, l.bottom) - Math.max(y, l.top)); }
+
 // The pill: centred on the pointer-up x, under the last line; above the first
 // line when there is no room below or the drag went up and to the left
 function pill(anchor, w, h, W, H, s) {
@@ -87,8 +90,24 @@ function grow(left, top, w, h, W, H, anchor, s, minH) {
         if (room === belowSel) return { x: x, y: l.bottom + g, h: room };
         return { x: x, y: m, h: room };
     }
+    // Too little room on either side: take the roomier one at half the
+    // minimum rather than cover the selection; only a screen with less than
+    // that keeps the old clamp over it.
+    if (room >= minimum / 2) {
+        if (room === belowSel) return { x: x, y: l.bottom + g, h: room };
+        return { x: x, y: m, h: room };
+    }
     var capped = Math.min(h, H - 2 * m);
     return { x: x, y: clampY(top, capped, H, m), h: capped };
+}
+
+// Under the selection if it fits, else above if that fits, else whichever
+// clamped spot covers fewer of its lines (under on a tie)
+function roomier(under, over, h, H, m, l) {
+    if (under + h + m <= H) return clampY(under, h, H, m);
+    if (over >= m) return clampY(over, h, H, m);
+    var u = clampY(under, h, H, m), o = clampY(over, h, H, m);
+    return overlap(o, h, l) < overlap(u, h, l) ? o : u;
 }
 
 // The composer from the shortcut with nothing selected: centred on
@@ -101,13 +120,12 @@ function atPointer(anchor, w, h, W, H, s) {
     if (anchor.reach > 0 && !anchor.rect) {
         var l = lines(anchor);
         var under = l.bottom + gap * s, over = l.top - gap * s - h;
-        return { x: x, y: clampY(under + h + m <= H || over < m ? under : over, h, H, m) };
+        return { x: x, y: roomier(under, over, h, H, m, l) };
     }
     if (anchor.rect && anchor.rect.w > 0 && anchor.rect.h > 0) {
         var below = anchor.rect.y + anchor.rect.h + gap * s;
         var above = anchor.rect.y - gap * s - h;
-        var fits = below + h + m <= H;
-        return { x: x, y: clampY(fits || above < m ? below : above, h, H, m) };
+        return { x: x, y: roomier(below, above, h, H, m, lines(anchor)) };
     }
     return { x: x, y: clampY(anchor.y + 16 * s, h, H, m) };
 }

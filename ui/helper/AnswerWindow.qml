@@ -26,6 +26,10 @@ Bubble {
     property bool writeUpdateNeeded: false
     readonly property string writeUpdateHelp: I18n.tr("Update the Ryoku browser extension to write here.")
     property bool pinned: false
+    property string modelName: ""
+    property bool modelOni: true
+    property string modelLetter: ""
+    property bool modelOpen: false
     property bool ring: false
     property string cursor: ""
     property bool editing: false
@@ -286,16 +290,19 @@ Bubble {
                 Accessible.name: I18n.tr("Language · %1").arg(root.language)
                 onClicked: root.languageMenu()
             }
-            IconButton {
+            // which model answers, by name: the composer's chip, one click to change
+            ModelChip {
                 id: modelButton
-                box: 30
-                glyph: "expand_more"
-                glyphSize: 17
-                label: I18n.tr("Model")
+                anchors.verticalCenter: parent.verticalCenter
+                name: root.modelName
+                oni: root.modelOni
+                letter: root.modelLetter
+                open: root.modelOpen
+                h: 30
+                room: 120
                 lit: root.lit("settings")
                 focusShown: lit
                 onClicked: root.settings()
-                onHoveredChanged: root.headHover("settings", hovered)
             }
             IconButton {
                 id: pinButton
@@ -344,7 +351,7 @@ Bubble {
         id: headTip
         z: 5
         visible: root.headShown !== ""
-        readonly property Item at: root.headShown === "settings" ? modelButton : root.headShown === "pin" ? pinButton : closeButton
+        readonly property Item at: root.headShown === "pin" ? pinButton : closeButton
         text: at.label
         x: Math.max(Math.round(8 * root.s), Math.min(root.width - width - Math.round(8 * root.s),
             headButtons.x + at.x + (at.width - width) / 2))
@@ -464,6 +471,7 @@ Bubble {
                     onCopyCode: text => root.copyText(text)
                     onRegenerate: root.regenerate()
                     onRegenerateMenu: root.regenerateMenu()
+                    onModel: root.settings()
                     onStop: root.stop()
                     onEdit: prompt => root.startEdit(prompt)
                     onGo: page => root.go(page)

@@ -90,11 +90,8 @@ test('the deck has exactly one solid chip and the header buttons have tooltips',
     assert.equal(tiers.filter(t => /"accent"/.test(t)).length, 1, 'one accent chip: ' + tiers.join(' | '));
     assert.ok(!tiers.some(t => /"tonal"/.test(t)), 'no grey chip beside it');
     assert.match(deck, /text: I18n\.tr\("Insert below"\)\s+tier: "quiet"/);
-    for (const key of ['settings', 'pin', 'close'])
+    for (const key of ['pin', 'close'])
         assert.ok(src.includes(`root.headHover("${key}", hovered)`), `${key} has no tooltip`);
-    assert.match(src, /label: I18n\.tr\("Model"\)/);
-    // the Model button opens a menu, so it wears the same caret as the composer's model chip
-    assert.match(src, /id: modelButton\s+box: 30\s+glyph: "expand_more"/);
     assert.match(src, /function modelRect\(\)[\s\S]*?modelButton\.mapToItem\(root/);
 });
 
@@ -132,4 +129,18 @@ test('a translation names its language and changes it from the answer header', (
     assert.match(host, /function pickLanguage\(name\)[\s\S]*?owner === "window"[\s\S]*?win\.helper\.call\("regenerate", \{ language: name, title: win\.translateTitle\(name\) \}/);
     assert.match(host, /function translateTitle\(name\) \{ return I18n\.tr\("Translate to %1"\)\.arg\(name\); \}/);
     assert.match(host, /if \(id === "translate" && !\(extra && extra\.title\)\) args\.title = win\.translateTitle\(args\.language\)/);
+});
+
+// the answer's Model button says which model answers, a quiet chip with the
+// composer's caret; the model named under an answer opens the same menu
+test("the answer header's Model button is a labelled chip and the byline opens it too", () => {
+    const win = fs.readFileSync(path.join(__dirname, 'AnswerWindow.qml'), 'utf8');
+    assert.match(win, /ModelChip \{\s+id: modelButton[\s\S]*?name: root\.modelName[\s\S]*?open: root\.modelOpen[\s\S]*?onClicked: root\.settings\(\)/);
+    assert.doesNotMatch(win, /IconButton \{\s+id: modelButton/);
+    assert.match(win, /onModel: root\.settings\(\)/);
+    const turn = fs.readFileSync(path.join(__dirname, 'Turn.qml'), 'utf8');
+    assert.match(turn, /signal model\(\)/);
+    assert.match(turn, /id: bylineArea[\s\S]*?enabled: root\.last && !root\.writing && byline\.modelName !== ""[\s\S]*?onClicked: root\.model\(\)/);
+    const host = fs.readFileSync(path.join(__dirname, 'HelperHost.qml'), 'utf8');
+    assert.match(host, /modelName: win\.modelName\s+modelOni: !!win\.helper\.modelNow\.oni[\s\S]*?modelOpen: win\.menu === "model" && win\.menuOwner === "window"/);
 });

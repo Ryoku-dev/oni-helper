@@ -30,6 +30,7 @@ Column {
     signal copyCode(string text)
     signal regenerate()
     signal regenerateMenu()
+    signal model()
     signal stop()
     signal edit(string prompt)
     signal go(int page)
@@ -164,10 +165,10 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - Math.round(27 * root.s)
                 px: 12
-                color: Lithic.fg3
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
                 textFormat: Text.StyledText
+                color: bylineArea.containsMouse ? Lithic.fg : Lithic.fg3
                 readonly property string modelName: String(root.turn.model || "")
                 readonly property string providerName: String(root.turn.provider || "")
                 readonly property string who: byline.modelName === "" ? ""
@@ -176,6 +177,18 @@ Column {
                     if (root.writing) return byline.who ? I18n.tr("Writing · %1").arg(byline.who) : I18n.tr("Writing…");
                     if (root.turn.state === "cancelled") return byline.who ? I18n.tr("Stopped · %1").arg(byline.who) : I18n.tr("Stopped");
                     return byline.who;
+                }
+                // the last answer's model name opens the model menu, as the header chip does
+                MouseArea {
+                    id: bylineArea
+                    width: Math.min(parent.width, byline.contentWidth)
+                    height: parent.height
+                    enabled: root.last && !root.writing && byline.modelName !== ""
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    Accessible.role: Accessible.Button
+                    Accessible.name: I18n.tr("Model · %1").arg(byline.modelName)
+                    onClicked: root.model()
                 }
             }
         }

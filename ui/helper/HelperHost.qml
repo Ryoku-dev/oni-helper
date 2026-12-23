@@ -1159,6 +1159,10 @@ PanelWindow {
             write: win.sel.mode === "write" && win.sel.replace === true
             writeUpdateNeeded: win.sel.updateNeeded === true
             pinned: win.pinned
+            modelName: win.modelName
+            modelOni: !!win.helper.modelNow.oni
+            modelLetter: win.helper.modelNow.letter || ""
+            modelOpen: win.menu === "model" && win.menuOwner === "window"
             onSettings: win.openMenu("model", "window")
             onClose: win.closeAll()
             onPinToggle: win.pinned = !win.pinned

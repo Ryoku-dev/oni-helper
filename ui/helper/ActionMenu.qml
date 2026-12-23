@@ -4,6 +4,7 @@ import QtQuick
 import Lithic
 import Ryoku.Ui.Singletons
 import "look"
+import "keys.js" as Nav
 
 // Every action, unfolded from the pill's ⋮ (or under the composer). Pinned rows
 // sit on the pill too. Its foot names who answers (the model chip).
@@ -70,11 +71,9 @@ Bubble {
         return Qt.rect(p.x, p.y, modelChip.width, modelChip.height);
     }
     function move(by, withFoot) {
-        const list = withFoot ? root.keys : root.keys.filter(k => k[0] !== "@");
-        if (!list.length) return;
-        let i = list.indexOf(root.cursor);
-        i = i < 0 ? (by > 0 ? 0 : list.length - 1) : (i + by + list.length) % list.length;
-        root.cursor = list[i];
+        const next = Nav.step(root.keys, root.cursor, by, withFoot);
+        if (next === "") return;
+        root.cursor = next;
         root.ring = true;
         const r = root.rowRect(root.cursor);
         if (r.y < root.pad) flick.contentY = Math.max(0, flick.contentY + r.y - root.pad);

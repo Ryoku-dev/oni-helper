@@ -62,3 +62,21 @@ test("no helper QML import alias shadows a Qt attached type", () => {
     for (const alias of aliases) assert.ok(!attached.includes(alias), `${file} imports a script as ${alias}`);
   }
 });
+
+// ActionMenu's rows: Read aloud first, then the actions, Copy and Keep last
+const rows = ["@read", "translate", "explain", "rewrite", "@copy", "@keep"];
+
+test("the first Down from the lit first row goes to the second row", () => {
+    assert.equal(Keys.step(rows, "@read", 1, false), "translate");
+});
+
+test("Down from nothing lit goes to the first row, Up to the last", () => {
+    assert.equal(Keys.step(rows, "", 1, false), "@read");
+    assert.equal(Keys.step(rows, "", -1, false), "@keep");
+});
+
+test("the arrows reach Read aloud, Copy and Keep; only the foot chip waits for Tab", () => {
+    const withFoot = rows.concat(["@chip"]);
+    assert.equal(Keys.step(withFoot, "@keep", 1, false), "@read");
+    assert.equal(Keys.step(withFoot, "@keep", 1, true), "@chip");
+});

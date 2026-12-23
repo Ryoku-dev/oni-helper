@@ -127,12 +127,17 @@ func (r router) Names(model string) (string, string) {
 }
 
 func (r router) Complete(ctx context.Context, c gate.Completion, delta func(string)) (gate.CompletionResult, error) {
-	g, _, why := r.e.route(c.Model)
+	g, name, why := r.e.route(c.Model)
 	if why != "" {
 		return gate.CompletionResult{}, wire.NewError(wire.CodeUnavailable, why)
 	}
 	c.Model = ""
-	return g.Complete(ctx, c, delta)
+	res, err := g.Complete(ctx, c, delta)
+	// the answer is labelled with the name the menu showed
+	if name != "" {
+		res.ModelName = name
+	}
+	return res, err
 }
 
 var errRequest = errors.New("Invalid Oni Helper request.")

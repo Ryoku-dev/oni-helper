@@ -263,7 +263,7 @@ printf '%s\n' '{"delta":"second answer"}' '{"done":true}'
 		t.Fatal("first answer", first, err)
 	}
 	start, again, err := ask(wire.HelperRunArgs{Thread: first.Thread, Regenerate: true, Model: "pi/local/next"})
-	if err != nil || again.Text != "second answer" || again.Thread != first.Thread || start.ModelName != "Next Model" {
+	if err != nil || again.Text != "second answer" || again.Thread != first.Thread || start.ModelName != "Next Model" || again.ModelName != "Next Model" {
 		t.Fatalf("regenerate on another model: start %+v, last %+v, %v", start, again, err)
 	}
 	asked, _ := os.ReadFile(filepath.Join(bin, "asked"))

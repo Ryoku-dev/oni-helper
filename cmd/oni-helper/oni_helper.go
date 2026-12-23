@@ -97,6 +97,9 @@ type oniHelperPage struct {
 	Code         string `json:"code"`
 	Fix          string `json:"fix"`
 	FixAction    string `json:"fixAction"`
+	// pick is the model a Regenerate chevron asked for. It is a one-off
+	// for that answer, so follow-ups on it stay on it.
+	pick string
 }
 
 type oniHelperStatus struct {

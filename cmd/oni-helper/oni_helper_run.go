@@ -251,6 +251,9 @@ func (h *oniHelper) followup(prompt, model string, edit bool) (int, error) {
 		return 0, errOniHelperNoAnswer
 	}
 	last := h.frame.Pages[len(h.frame.Pages)-1]
+	if model == "" {
+		model = last.pick
+	}
 	args := oniHelperRunArgs{Action: "ask", Prompt: prompt, Thread: h.frame.Thread, Model: model}
 	turn := last.Turn + 1
 	if edit {
@@ -324,7 +327,11 @@ func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn in
 	if n := len(h.frame.Pages); n > 0 && h.frame.Pages[n-1].State == "writing" {
 		h.frame.Pages[n-1].State = "cancelled"
 	}
-	h.frame.Pages = append(h.frame.Pages, oniHelperPage{Turn: turn, Action: args.Action, Prompt: args.Prompt, Title: oniHelperPreview(title, 200), State: "writing"})
+	page := oniHelperPage{Turn: turn, Action: args.Action, Prompt: args.Prompt, Title: oniHelperPreview(title, 200), State: "writing"}
+	if args.Regenerate {
+		page.pick = args.Model
+	}
+	h.frame.Pages = append(h.frame.Pages, page)
 	index := len(h.frame.Pages) - 1
 	h.frame.Page = index
 	h.frame.Surface = "window"

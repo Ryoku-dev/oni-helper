@@ -432,6 +432,14 @@ func TestOniHelperRunStreamsAnswer(t *testing.T) {
 	if f.Page != 2 {
 		t.Fatalf("shown page %d", f.Page)
 	}
+	// A follow-up on a chevron pick stays on that model; the shared one is untouched.
+	if _, err := oniHelperCall(t, d, "followup", `{"prompt":"And in Dutch?"}`); err != nil {
+		t.Fatal(err)
+	}
+	oniHelperWaitFrame(t, h, "follow-up on pick done", func(f oniHelperFrame) bool { return len(f.Pages) == 4 && f.Pages[3].State == "done" })
+	if args := fake.input(t, 3); args.Model != "p1/big" || args.Regenerate {
+		t.Fatalf("follow-up after a chevron pick: %+v", args)
+	}
 	if _, err := oniHelperCall(t, d, "page", `{"index":0}`); err != nil || oniHelperTopicFrame(t, h).Page != 0 {
 		t.Fatalf("pager: %v", err)
 	}

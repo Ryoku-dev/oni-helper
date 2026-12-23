@@ -7,11 +7,14 @@ import "look"
 import "payload.js" as Payload
 
 // The prompt owns focus immediately. Tab walks the visible attachments,
-// model settings and send button. The selection can be inspected in place.
+// the model chip and send button. The selection can be inspected in place.
 Bubble {
     id: root
     part: "dialog"
     property string setup: ""
+    // the status's fix: an ember-* one is solved in the Ryoku Account
+    property string fix: ""
+    readonly property bool ember: root.fix.indexOf("ember") === 0
     property string harness: ""
     property string quote: ""
     property string quoteSource: ""
@@ -22,8 +25,11 @@ Bubble {
     // [{ key, glyph, text, on }]
     property var context: []
     property string modelName: ""
+    property bool oniModel: true
+    property string modelLetter: ""
+    property bool modelOpen: false
     property bool ring: false
-    property string cursor: "@input"      // a chip key, @chip, @input, @send
+    property string cursor: "@input"      // a chip key, @chip, @alt, @input, @send
     property alias text: input.text
     readonly property bool hasText: input.text.trim().length > 0
     signal send(string text)
@@ -33,6 +39,8 @@ Bubble {
     signal close()
     signal discard()   // the X: a deliberate dismiss, the draft goes with it
     signal settings()
+    signal model()     // the model menu, in place
+    signal account()   // Ember's fix in the Ryoku Account
 
     width: Math.round(504 * root.s)
     height: col.implicitHeight
@@ -53,7 +61,7 @@ Bubble {
     })
     readonly property string modelLabel: (root.harness === "pi" ? "Pi · " : root.harness === "omp" ? "OMP · " : "") + root.modelName
     readonly property var order: {
-        if (root.onboarding) return ["@chip", "@close"];
+        if (root.onboarding) return ["@chip", "@alt", "@close"];
         const out = ["@input"];
         if (root.quote) out.push("@quote");
         for (const item of root.context) out.push(item.key);
@@ -80,8 +88,16 @@ Bubble {
         if (root.cursor === "@input") input.forceActiveFocus();
         else keys.forceActiveFocus();
     }
+    // the model chip's place in the card, for the menu to unfold from
+    function chipRect() {
+        const it = root.onboarding ? setupMain : modelChip;
+        const p = it.mapToItem(root, 0, 0);
+        return Qt.rect(p.x, p.y, it.width, it.height);
+    }
     function activate(key) {
-        if (key === "@chip") root.settings();
+        if (key === "@chip" && root.onboarding) { if (root.ember) root.model(); else root.settings(); }
+        else if (key === "@alt") { if (root.ember) root.account(); else root.model(); }
+        else if (key === "@chip") root.model();
         else if (key === "@close") root.discard();
         else if (key === "@quote") quoteBlock.toggled();
         else if (key === "@actions") root.openActions();
@@ -90,19 +106,19 @@ Bubble {
         else root.toggleContext(key);
     }
     function submit() {
-        if (root.onboarding) root.settings();
+        if (root.onboarding) root.activate("@chip");
         else if (root.hasText) root.send(input.text.trim());
     }
     // keys that reach the composer while the input does not hold them
     function key(event) {
         const k = event.key;
         if (root.onboarding && (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space)) {
-            root.activate(root.cursor === "@close" ? "@close" : "@chip");
+            root.activate(root.cursor === "@close" || root.cursor === "@alt" ? root.cursor : "@chip");
             return true;
         }
         if (k === Qt.Key_Tab) { root.step(1); return true; }
         if (k === Qt.Key_Backtab) { root.step(-1); return true; }
-        if (k === Qt.Key_Down && (event.modifiers & Qt.AltModifier)) { root.settings(); return true; }
+        if (k === Qt.Key_Down && (event.modifiers & Qt.AltModifier)) { root.model(); return true; }
         if (k === Qt.Key_Escape) { root.close(); return true; }
         if (root.cursor !== "@input" && (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space)) {
             root.activate(root.cursor);
@@ -322,42 +338,42 @@ Bubble {
                 focusShown: lit
                 onClicked: root.submit()
             }
-            IconButton {
+            ModelChip {
                 id: modelChip
                 visible: !root.onboarding
-                label: I18n.tr("Oni Helper settings") + " · " + root.modelLabel
-                glyph: "tune"
-                glyphSize: 16
-                glyphCenter: Math.round(15 * root.s)
-                width: modelLabel.width + Math.round(40 * root.s)
+                name: root.modelLabel
+                oni: root.oniModel
+                letter: root.modelLetter
+                open: root.modelOpen
+                h: 30
+                room: Math.max(40, (sendButton.x - contextRow.x - contextRow.width - Math.round(80 * root.s)) / root.s)
                 anchors.right: sendButton.left
                 anchors.rightMargin: Math.round(8 * root.s)
-                y: Math.round(5 * root.s)
+                y: Math.round(6 * root.s)
                 lit: root.ring && root.cursor === "@chip"
                 focusShown: lit
-                onClicked: root.settings()
-                Text2 {
-                    id: modelLabel
-                    x: Math.round(30 * root.s)
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, Math.max(0, sendButton.x - contextRow.x - contextRow.width - Math.round(54 * root.s)))
-                    text: root.modelLabel
-                    px: 12
-                    color: modelChip.ink
-                }
+                onClicked: root.model()
             }
             Row {
                 visible: root.onboarding
                 x: badge.x + badge.width + Math.round(12 * root.s)
                 y: Math.round(3 * root.s)
                 spacing: Math.round(14 * root.s)
+                // Ember not ready: another model is the way on, its account the fix
                 Chip {
-                    text: I18n.tr("Open Oni Helper settings")
+                    id: setupMain
+                    text: root.ember ? I18n.tr("Choose another model") : I18n.tr("Open Oni Helper settings")
                     tier: "accent"
-                    trailing: "arrow_outward"
+                    trailing: root.ember ? "expand_more" : "arrow_outward"
                     lit: root.ring && root.cursor === "@chip"
                     focusShown: lit
-                    onClicked: root.settings()
+                    onClicked: root.activate("@chip")
+                }
+                Chip {
+                    text: !root.ember ? I18n.tr("Choose another model") : root.fix === "ember-plan" ? I18n.tr("See plans") : I18n.tr("Open Ryoku Account")
+                    lit: root.ring && root.cursor === "@alt"
+                    focusShown: lit
+                    onClicked: root.activate("@alt")
                 }
             }
         }

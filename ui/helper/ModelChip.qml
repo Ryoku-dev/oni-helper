@@ -46,7 +46,7 @@ Shape {
     Behavior on fill { ColorAnimation { duration: Look.dur(root.hovered ? Look.hoverInMs : Look.hoverOutMs) } }
 
     Accessible.role: Accessible.Button
-    Accessible.name: I18n.tr("Oni Helper settings · %1").arg(root.name)
+    Accessible.name: I18n.tr("Model · %1").arg(root.name)
     Accessible.onPressAction: root.clicked()
 
     Row {
@@ -64,7 +64,7 @@ Shape {
             w: Font.Medium
             color: root.ink
         }
-        Symbol { anchors.verticalCenter: parent.verticalCenter; name: "tune"; size: 16; ink: Lithic.fg3 }
+        Symbol { anchors.verticalCenter: parent.verticalCenter; name: "expand_more"; size: 16; ink: Lithic.fg3 }
     }
     MouseArea {
         id: area

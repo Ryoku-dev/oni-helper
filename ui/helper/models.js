@@ -65,4 +65,11 @@ function target(id) {
     return { harness: parts[0], provider: parts[1], model: parts.slice(2).join("/") };
 }
 
-if (typeof module !== "undefined") module.exports = { groups: groups, filter: filter, pickable: pickable, target: target };
+// what a pick asks of the daemon: menu "model" (a chip) or "regen" (the ▾)
+function call(menu, id) {
+    var t = target(id);
+    if (!t) return null;
+    return menu === "regen" ? { method: "regenerate", args: { model: String(id) } } : { method: "setTarget", args: t };
+}
+
+if (typeof module !== "undefined") module.exports = { groups: groups, filter: filter, pickable: pickable, target: target, call: call };

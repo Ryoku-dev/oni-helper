@@ -857,6 +857,8 @@ func TestOniHelperSetTargetKeepsAnswer(t *testing.T) {
 	h.mu.Lock()
 	h.frame.Models = json.RawMessage(`[{"id":"pi/local/b","name":"B"},{"id":"pi/local/c","name":"C"}]`)
 	h.mu.Unlock()
+	h.bg.Wait()
+	statusReads := strings.Count(fake.calls(), "helper status")
 	if _, err := oniHelperCall(t, d, "setTarget", `{"harness":"pi","provider":"local","model":"b"}`); err != nil {
 		t.Fatal(err)
 	}
@@ -871,6 +873,7 @@ func TestOniHelperSetTargetKeepsAnswer(t *testing.T) {
 	if prefs, err := d.settings.preferences(nil); err != nil || prefs.Model != "b" || prefs.Harness != "pi" {
 		t.Fatalf("Ryoni's page reads %+v, %v", prefs, err)
 	}
+	busWaitFor(t, "status read again for the new model", func() bool { return strings.Count(fake.calls(), "helper status") > statusReads })
 	if _, err := oniHelperCall(t, d, "setTarget", `{"harness":"pi","provider":"local","model":"unlisted"}`); err == nil {
 		t.Fatal("saved a model that is not in the list")
 	}

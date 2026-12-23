@@ -837,8 +837,14 @@ func (h *oniHelper) setTarget(t gate.Target) error {
 		return errOniHelperNoSetting
 	}
 	raw, _ := json.Marshal(t)
-	_, err := h.d.settings.preferences(raw)
-	return err
+	if _, err := h.d.settings.preferences(raw); err != nil {
+		return err
+	}
+	// a popup that said "Ember can't answer" learns the new model can
+	if epoch, err := h.access(); err == nil {
+		h.background(func() { h.refreshStatus(epoch, 0) })
+	}
+	return nil
 }
 
 func oniHelperListed(models json.RawMessage, id string) bool {

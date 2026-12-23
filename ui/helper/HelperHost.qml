@@ -10,6 +10,7 @@ import "placement.js" as Placement
 import "languages.js" as Languages
 import "thread.js" as Thread
 import "keys.js" as KeyHold
+import "models.js" as Models
 
 // The one window Oni Helper draws in: a transparent overlay over the output
 // that holds the anchor, taking the pointer only on its surfaces (the mask)
@@ -102,7 +103,7 @@ PanelWindow {
     property string view: ""                 // pill | composer | window | dict | shrunk
     property string origin: "pill"           // what the stage came from: pill | composer | gesture | menu
     property bool pillUp: false
-    property string menu: ""                 // more | close | lang | regen | actions | voices | dictLang
+    property string menu: ""                 // more | close | lang | regen | model | actions | voices | dictLang
     property string menuOwner: ""
     property string sub: ""                  // a menu row whose list is open
     property bool reading: false
@@ -568,8 +569,13 @@ PanelWindow {
 
     // ── what the surfaces ask for
     function run(id, from, extra) {
+        // the model cannot answer: say why in place, with another model one
+        // step away, never a silent switch
         if (win.helper.status.ready === false) {
-            win.openSettings();
+            win.closeMenu();
+            win.hidePill();
+            win.unfold("composer", from);
+            win.takeKeys();
             return;
         }
         const a = win.actionOf(id);
@@ -620,7 +626,7 @@ PanelWindow {
         win.takeKeys();
     }
     readonly property string modelName: win.helper.status.ready === false
-        ? I18n.tr("Choose a model") : String(win.helper.status.model || win.helper.modelNow.name)
+        ? I18n.tr("Choose a model") : String(win.helper.modelNow.name || win.helper.status.model)
     function rememberDraft() {
         const it = stageLoader.item;
         if (win.view !== "composer" || !it || win.sel.hasImage) return;
@@ -634,10 +640,11 @@ PanelWindow {
         delete drafts[win.selText];
         win.helper.drafts = drafts;
     }
+    // Ryoni opens on top; a pinned answer stays where it is
     function openSettings() {
         win.rememberDraft();
         Quickshell.execDetached(["oni-helper", "settings"]);
-        win.closeAll();
+        if (!win.pinned) win.closeAll();
     }
     // Ember's fixes: the Ryoku Account page, or its plans
     function openAccount(action) {
@@ -715,7 +722,10 @@ PanelWindow {
         win.closeMenu();
         win.run(key, from, { tone: t });
     }
+    // A chip's pick is the model every surface uses next; Regenerate's ▾
+    // answers once on the one picked and keeps the shared choice.
     function pickModel(id) {
+        const kind = win.menu;
         win.closeMenu();
         if (id === "@settings") { win.openSettings(); return; }
         if (id === "@save") {
@@ -723,8 +733,18 @@ PanelWindow {
             if (p) win.helper.call("saveAction", { title: p.length > 40 ? p.slice(0, 39) + "…" : p, prompt: p, mode: "both" });
             return;
         }
-        win.expect("regen", "");
-        win.helper.call("regenerate", { model: id }, win.settleCall);
+        const call = Models.call(kind, id);
+        if (!call) return;
+        if (call.method === "regenerate") {
+            win.expect("regen", "");
+            win.helper.call("regenerate", call.args, win.settleCall);
+            return;
+        }
+        const answered = win.view === "window" && win.turns.length > 0;
+        win.helper.call("setTarget", call.args, (ok, value, error) => {
+            if (!ok) win.note(String(error || I18n.tr("Could not change the model.")), false);
+            else if (answered) win.note(I18n.tr("Next answers use %1. Regenerate to try it here.").arg(win.helper.modelNow.name), false);
+        });
     }
     function sendQuestion(text) {
         win.helper.lastQuestion = text;
@@ -795,6 +815,11 @@ PanelWindow {
         if (win.menuOpen && menuLoader.item) {
             if (event.key === Qt.Key_Escape && !menuLoader.item.holdsEscape) { win.closeMenu(); return true; }
             if (menuLoader.item.key(event)) return true;
+            return true;
+        }
+        // Alt+Down opens the model menu from the answer, as the composer does
+        if (event.key === Qt.Key_Down && (event.modifiers & Qt.AltModifier) && win.view === "window") {
+            win.openMenu("model", "window");
             return true;
         }
         if (win.view === "" && win.pillUp) return pill.key(event);
@@ -931,7 +956,16 @@ PanelWindow {
                 if (win.menuOwner === "pill") {
                     return Qt.rect(win.pillRect.x, win.pillRect.y, win.pillRect.width, win.pillRect.height);
                 }
+                if (win.menuOwner === "composer" && win.menu === "model" && stageLoader.item && stageLoader.item.chipRect) {
+                    const c = stageLoader.item.chipRect();
+                    return Qt.rect(win.stageTo.x + c.x, win.stageTo.y + c.y, c.width, c.height);
+                }
                 if (win.menuOwner === "composer") return win.stageTo;
+                // the answer's header button (AnswerWindow keeps its own layout)
+                if (win.menuOwner === "window" && win.menu === "model") {
+                    const b = Math.round(30 * win.s), head = stageLoader.item && stageLoader.item.headH ? stageLoader.item.headH : Math.round(52 * win.s);
+                    return Qt.rect(win.winX + win.winW - Math.round(104 * win.s), win.winY + (head - b) / 2, b, b);
+                }
                 if (win.menuOwner === "window" && stageLoader.item && stageLoader.item.regenRect) {
                     const r = stageLoader.item.regenRect();
                     return Qt.rect(win.winX + r.x, win.winY + r.y, r.width, r.height);
@@ -957,7 +991,7 @@ PanelWindow {
                 active: win.menu !== ""
                 sourceComponent: win.menu === "more" || win.menu === "actions" ? actionMenuC
                     : win.menu === "close" ? dismissC
-                    : win.menu === "regen" ? modelC
+                    : win.menu === "regen" || win.menu === "model" ? modelC
                     : win.menu === "lang" || win.menu === "dictLang" ? langC
                     : win.menu === "voices" ? voicesC : null
             }
@@ -1065,12 +1099,18 @@ PanelWindow {
             context: win.contextChips
             harness: String(win.helper.frame.harness || "")
             setup: win.helper.status.ready === false ? String(win.helper.status.why || win.modelName) : ""
+            fix: String(win.helper.status.fixAction || "")
             modelName: win.modelName
+            oniModel: !!win.helper.modelNow.oni
+            modelLetter: win.helper.modelNow.letter || ""
+            modelOpen: win.menu === "model" && win.menuOwner === "composer"
             Component.onCompleted: {
                 const d = !win.sel.hasImage && win.helper.drafts[win.selText];
                 if (d) text = d;
             }
             onSettings: win.openSettings()
+            onModel: win.openMenu("model", "composer")
+            onAccount: win.openAccount(String(win.helper.status.fixAction || ""))
             onSend: text => win.sendQuestion(text)
             onToggleContext: key => win.toggleContext(key)
             onOpenActions: win.openMenu("actions", "composer")
@@ -1101,7 +1141,7 @@ PanelWindow {
             write: win.sel.mode === "write" && win.sel.replace === true
             writeUpdateNeeded: win.sel.updateNeeded === true
             pinned: win.pinned
-            onSettings: win.openSettings()
+            onSettings: win.openMenu("model", "window")
             onClose: win.closeAll()
             onPinToggle: win.pinned = !win.pinned
             onStop: {
@@ -1208,7 +1248,7 @@ PanelWindow {
             onOpenList: key => win.openSub(key)
             onCloseList: win.closeSub(false)
             onPin: key => win.pinToggle(key)
-            onChip: win.openSettings()
+            onChip: win.openMenu("model", win.menuOwner)
         }
     }
     Component {

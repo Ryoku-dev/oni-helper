@@ -24,6 +24,15 @@ ShellRoot {
         }
     }
 
+    function find(item) {
+        if (item.copiedNote !== undefined) return item;
+        for (const child of item.children) {
+            const hit = test.find(child);
+            if (hit) return hit;
+        }
+        return null;
+    }
+
     function checkFocus(win) {
         let surface = win.contentItem.Window.window.activeFocusItem;
         while (surface && !surface.step) surface = surface.parent;
@@ -37,6 +46,8 @@ ShellRoot {
         id: tick
         property int step: 0
         property int frames: 0
+        property bool copying: false
+        property real since: 0
         property real opacity: 1
         property rect bounds
         interval: 16
@@ -113,13 +124,23 @@ ShellRoot {
                 test.frame(2, "window", "done", {}, undefined, "A long reply\n\n".repeat(60));
                 break;
             case 5:
+                if (tick.copying) {
+                    // the window closes (its fade starts) only after the note
+                    if (win && !win.closing) return;
+                    test.check(Date.now() - tick.since >= 500, "Copy closed after " + (Date.now() - tick.since) + " ms");
+                    test.frame(2, "none");
+                    break;
+                }
                 if (!win || win.stageT !== 1 || win.stageOpacity !== 1) return;
                 if (win.answerScroll.end <= 0) return;
                 test.check(win.answerScroll.y === 0, "a finished answer opened at its tail: " + win.answerScroll.y);
                 test.checkFocus(win);
-                win.outsidePress();
-                test.frame(2, "none");
-                break;
+                const answer = test.find(win.contentItem);
+                answer.primaryAction();
+                test.check(answer.copiedNote && win.view === "window", "Copy closed with no Copied note");
+                tick.since = Date.now();
+                tick.copying = true;
+                return;
             case 6:
                 if (win.stageOpacity === 1) return;
                 opacity = win.stageOpacity;

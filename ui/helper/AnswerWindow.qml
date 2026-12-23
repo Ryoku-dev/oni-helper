@@ -92,6 +92,18 @@ Bubble {
         root.ring = true;
         root.setCursor(list[i]);
     }
+    // Copy says "Copied" for a moment before the window goes. The text is on
+    // the clipboard at once, so closing early loses nothing. Replace and
+    // reduced motion close at once.
+    property bool copiedNote: false
+    function primaryAction() {
+        if (root.copiedNote) return;
+        if (root.write || Look.still) { root.primary(); return; }
+        root.copyText(String(root.lastTurn.text || ""));
+        root.copiedNote = true;
+        copiedHold.restart();
+    }
+    Timer { id: copiedHold; interval: 600; onTriggered: root.primary() }
     function lastItem() { return turnList.count ? turnList.itemAt(turnList.count - 1) : null; }
     // the last turn's pages, by the pager's place
     function goAlt(by) {
@@ -131,7 +143,7 @@ Bubble {
         case "edit": root.startEdit(String(root.lastTurn.prompt || "")); break;
         case "regen": if (root.writing) root.stop(); else root.regenerate(); break;
         case "regen:menu": root.regenerateMenu(); break;
-        case "primary": root.primary(); break;
+        case "primary": root.primaryAction(); break;
         case "insert": root.insert(); break;
         case "speak": root.speak(); break;
         case "@send": followUp.submit(); break;
@@ -166,7 +178,7 @@ Bubble {
         if (alt && k === Qt.Key_Right) { root.goAlt(1); return true; }
         if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
             if (root.cursor !== "" && root.ring) root.activate(root.cursor);
-            else if (root.hasAnswer && k !== Qt.Key_Space) root.primary();
+            else if (root.hasAnswer && k !== Qt.Key_Space) root.primaryAction();
             return true;
         }
         // Start typing anywhere on an answer. Leave shortcuts, navigation
@@ -415,14 +427,14 @@ Bubble {
                     // the primary keeps its place while it writes and turns accent
                     // on done, a colour change only, so nothing jumps
                     Chip {
-                        text: root.write ? I18n.tr("Replace") : I18n.tr("Copy")
-                        glyph: root.write ? "" : "content_copy"
+                        text: root.write ? I18n.tr("Replace") : root.copiedNote ? I18n.tr("Copied") : I18n.tr("Copy")
+                        glyph: root.write ? "" : root.copiedNote ? "check" : "content_copy"
                         keyHint: "Enter"
                         tier: root.hasAnswer ? "tonal" : "quiet"
                         enabled: root.hasAnswer
                         lit: root.lit("primary")
                         focusShown: root.lit("primary")
-                        onClicked: root.primary()
+                        onClicked: root.primaryAction()
                     }
                     Chip {
                         visible: root.hasAnswer && root.writeUpdateNeeded

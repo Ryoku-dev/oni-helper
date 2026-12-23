@@ -41,7 +41,8 @@ Bubble {
     readonly property real capHeight: root.lineH * 5
     readonly property int shownLines: Math.round(view.height / root.lineH)
     readonly property int lineCount: input.lineCount
-    readonly property real maxHeight: col.implicitHeight - inputRow.height
+    readonly property real quoteRoom: quoteBlock.visible ? quoteBlock.openMax - quoteBlock.height : 0
+    readonly property real maxHeight: col.implicitHeight - inputRow.height + root.quoteRoom
         + Math.max(Math.round(66 * root.s), root.capHeight + Math.round(34 * root.s))
 
     // space between the sends line's text and the card's bottom edge

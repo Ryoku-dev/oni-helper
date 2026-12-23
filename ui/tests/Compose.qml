@@ -10,10 +10,11 @@ ShellRoot {
     OniHelper { id: oni }
     property int seq: 1
     property real pointerY: 600
+    property string quote: "Simple sentence."
     function show(y) {
         oni.take({ on: true, seq: test.seq++, surface: "composer", keyboard: true,
             anchor: { kind: "pointer", x: 640, y },
-            selection: { mode: "read", text: "Simple sentence.", source: "primary" },
+            selection: { mode: "read", text: test.quote, source: "primary" },
             status: { ready: true, model: "Example" }, actions: [] });
     }
     function check(ok, why) {
@@ -97,6 +98,24 @@ ShellRoot {
                 if (!oni.overlay || !oni.overlay.sized || oni.overlay.view !== "composer") return;
                 tick.composer = test.find(oni.overlay.contentItem);
                 test.check(tick.composer.text === "", "draft kept after the X: '" + tick.composer.text + "'");
+                // a long quote with room for the closed composer but not the open one
+                test.quote = "Five lines of quoted text, long enough to wrap onto several lines when the quote opens. ".repeat(6);
+                test.pointerY = oni.overlay.tall - 50 - tick.composer.maxHeight - 18;
+                tick.composer.discard();
+                break;
+            case 10:
+                if (oni.overlay) return;
+                test.show(test.pointerY);
+                break;
+            case 11:
+                if (!oni.overlay || !oni.overlay.sized || oni.overlay.view !== "composer" || oni.overlay.stageT < 1) return;
+                tick.composer = test.find(oni.overlay.contentItem);
+                tick.top = oni.overlay.stageBox.y;
+                tick.composer.activate("@quote");
+                break;
+            case 12:
+                if (oni.overlay.stageT < 1) return;
+                test.check(oni.overlay.stageBox.y === tick.top, "opening the quote moved the composer: " + oni.overlay.stageBox.y + " vs " + tick.top);
                 console.log("Oni compose passed");
                 Qt.quit();
             }

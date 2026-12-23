@@ -15,7 +15,9 @@ Shape {
     signal toggled()
     part: "card"
     readonly property real closedH: Math.round(34 * root.s)
-    height: root.expanded ? Math.min(Math.round(132 * root.s), body.implicitHeight + Math.round(18 * root.s)) : root.closedH
+    // the most it opens to; the composer is placed for it so opening never moves it
+    readonly property real openMax: Math.round(132 * root.s)
+    height: root.expanded ? Math.min(root.openMax, body.contentHeight + Math.round(18 * root.s)) : root.closedH
     fill: area.containsMouse ? Lithic.hoverFill(Look.inset) : Look.inset
     strokeColor: Look.insetStroke
     strokeWidth: Look.edge(strokeColor)
@@ -39,7 +41,7 @@ Shape {
         id: body
         x: Math.round(32 * root.s)
         y: root.expanded ? Math.round(9 * root.s) : 0
-        height: root.expanded ? implicitHeight : root.closedH
+        height: root.expanded ? contentHeight : root.closedH
         width: parent.width - x - (src.visible ? src.width + Math.round(12 * root.s) : 0) - Math.round(26 * root.s)
         verticalAlignment: Text.AlignVCenter
         text: root.expanded ? root.text : root.text.replace(/\s+/g, " ")

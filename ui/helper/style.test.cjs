@@ -176,3 +176,15 @@ test('the note opens by the open surface, not at the bottom of the screen', () =
     assert.match(host, /function note\(text, undo\) \{[\s\S]*?win\.noteAt = win\.view !== "" && win\.view !== "shrunk" \? Placement\.note\(win\.stageBox/);
     assert.match(host, /id: placard[\s\S]*?x: win\.noteAt \? win\.noteAt\.x[\s\S]*?y: win\.noteAt \? win\.noteAt\.y/);
 });
+
+// Measured on niri (no pointer IPC): mouse-up to pill was ~170 ms in the
+// browser, then ~70 ms of pointer probe and ~80 ms to build and size the
+// overlay, one after the other. The overlay is now built while the probe looks.
+test('the overlay is built while the pointer probe looks, not after it', () => {
+    const oni = fs.readFileSync(path.join(__dirname, '..', 'OniHelper.qml'), 'utf8');
+    const probing = oni.slice(oni.indexOf('f.anchor.kind === "probe"'), oni.indexOf('if (oni.probing) {'));
+    assert.match(probing, /oni\.deferredFrame = f;[\s\S]*?probe\.start\(\);[\s\S]*?oni\.up = true;[\s\S]*?return;/);
+    // the overlay built early shows nothing until the deferred frame lands
+    const host = fs.readFileSync(path.join(__dirname, 'HelperHost.qml'), 'utf8');
+    assert.match(host, /win\.seenSeq = win\.helper\.doneSeq;/);
+});

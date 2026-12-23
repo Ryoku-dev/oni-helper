@@ -110,6 +110,10 @@ Scope {
             oni.deferredFrame = f;
             if (!oni.probing) probe.start();
             oni.probing = true;
+            // Build and size the overlay while the probe looks, not after it:
+            // on niri the two ran back to back for about 150 ms. It shows
+            // nothing until the deferred frame lands.
+            oni.up = true;
             return;
         }
         if (oni.probing) {

@@ -90,10 +90,10 @@ function grow(left, top, w, h, W, H, anchor, s, minH) {
         if (room === belowSel) return { x: x, y: l.bottom + g, h: room };
         return { x: x, y: m, h: room };
     }
-    // Too little room on either side: take the roomier one at half the
-    // minimum rather than cover the selection; only a screen with less than
-    // that keeps the old clamp over it.
-    if (room >= minimum / 2) {
+    // Too little room on either side: take the roomier one down to the same
+    // nine tenths floor as below the selection. Shorter, the header, quote and
+    // buttons leave no room for the answer, so it keeps the clamp over the lines.
+    if (room >= Math.round(minimum * 0.9)) {
         if (room === belowSel) return { x: x, y: l.bottom + g, h: room };
         return { x: x, y: m, h: room };
     }

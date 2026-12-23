@@ -59,8 +59,12 @@ test('a window keeps its top under the selection, else goes above, else caps its
 });
 
 test('a window too tall for either side takes the roomier one, and covers the lines only on a tiny screen', () => {
+    // 270 px (nine tenths of 300) below still leaves the answer readable
+    const near = { x: 400, y: 400, rect: { x: 200, y: 200, w: 400, h: 310 } };
+    assert.deepEqual(P.grow(280, 518, 460, 560, W, H, near, 1, 300), { x: 280, y: 518, h: 270 });
+    // 180 px is all header, quote and buttons: keep the full window over the lines
     const anchor = { x: 400, y: 400, rect: { x: 200, y: 200, w: 400, h: 400 } };
-    assert.deepEqual(P.grow(280, 608, 460, 560, W, H, anchor, 1, 300), { x: 280, y: 608, h: 180 });
+    assert.deepEqual(P.grow(280, 608, 460, 560, W, H, anchor, 1, 300), { x: 280, y: 228, h: 560 });
     const tiny = P.grow(280, 308, 460, 560, W, 400, { x: 400, y: 150, rect: { x: 200, y: 100, w: 400, h: 200 } }, 1, 300);
     assert.equal(tiny.y, 400 - 12 - tiny.h);
 });
@@ -137,7 +141,8 @@ test('a window near the bottom keeps a readable body: it goes above, not a slive
 });
 
 test('with little room both ways a window takes the roomier side, never the selection', () => {
-    const SH = 500;
+    // 270 px below, 180 above: the roomier side is still readable
+    const SH = 590;
     const anchor = { x: 400, y: 250, rect: { x: 200, y: 200, w: 400, h: 100 } };
     const at = P.grow(280, 308, 460, 400, W, SH, anchor, 1, 300);
     assert.ok(at.y >= 300 || at.y + at.h <= 200, `window ${at.y}..${at.y + at.h} covers the lines 200..300`);

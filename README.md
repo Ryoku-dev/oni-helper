@@ -26,6 +26,12 @@ Find **Oni Helper** in the app launcher or run `oni-helper summon`. Use `oni-hel
 
 `oni-helper status` shows the state without printing the selected text. `oni-helper disable` and `oni-helper enable` turn the helper off and on.
 
+### Change the model
+
+Select the model chip in the question box, at the foot of **Quick actions**, or the model button in an answer's header, or press **Alt + Down**. The menu lists **Ryoni Auto**, **Ryoni Free** and **Ryoni Paid**, **Ryoku Ember** with its current state, then your Pi and OMP models. Type to search. A model that can't answer now is greyed out with the reason; Ember's row links to your Ryoku Account. Your pick is saved for every surface and in Ryoni's Oni Helper page, and the open answer stays: the next question, follow-ups and **Regenerate** use it. The arrow beside **Regenerate** answers the last question once on another model, as a new page, without changing your choice. Only **Oni Helper settings…** at the bottom of the menu opens Ryoni.
+
+Behind the menu, the helper runs `ryoku-ryoni-engine oni-helper models`, which lists the models without starting Ryoni or sending anything from your selection. If Ryoni isn't installed, the menu shows the current model alone. A pick is saved with the `oni.helper.setTarget` call.
+
 The selection bar shows up to eight pinned actions as icons. Hover an icon for its name or use keys **1–8**. The arrow beside Translate opens a searchable language list. Answers scroll in place and remember a size you set by dragging the corner.
 
 On a web page with extension 1.2.0 or later, right-click an image and choose **Ask Oni about this image**. Type your question and press Enter. The **Image** chip controls whether Oni sends the image to your chosen model.

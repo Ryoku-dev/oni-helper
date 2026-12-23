@@ -141,6 +141,8 @@ func TestOneModelAndSessionThreads(t *testing.T) {
 		io.WriteString(w, `{"choices":[{"message":{"content":"test answer"}}]}`)
 	}))
 	defer server.Close()
+	// the model list asks Ryoni first: never the installed one
+	t.Setenv("PATH", t.TempDir())
 	e := setup(t, server.URL+"/v1/", "my-model")
 	ctx := t.Context()
 	for _, verb := range []string{"status", "models"} {
@@ -236,5 +238,51 @@ func TestSwitchingHarnessDoesNotForwardOldConversation(t *testing.T) {
 	err := e.Stream(t.Context(), payload, func([]byte) { t.Error("old conversation escaped its model") }, "helper", "run")
 	if err == nil || !strings.Contains(err.Error(), "no longer kept") {
 		t.Fatal("old thread should not be reachable", err)
+	}
+}
+
+// The model menu lists what Ryoni offers, with Ember's real state, and
+// still shows the current model when Ryoni cannot answer.
+func TestModelListFromRyoni(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	files := map[string]string{
+		"ryoku-ryoni-engine": `#!/bin/sh
+test "$*" = "oni-helper models" || exit 2
+echo '[{"harness":"ryoni","provider":"pool","model":"auto","name":"Ryoni Auto","group":"ryoni","default":true},
+{"harness":"ryoni","provider":"pool","model":"free","name":"Ryoni Free","group":"ryoni"},
+{"harness":"ryoni","provider":"pool","model":"paid","name":"Ryoni Paid","group":"ryoni","why":"Add a paid provider key in Ryoni"},
+{"harness":"ryoni","provider":"ember","model":"ember","name":"Ryoku Ember","group":"ember","vision":true},
+{"harness":"pi","provider":"local","model":"chat:v1","name":"Chat","group":"pi","local":true},
+{"harness":"claude","provider":"anthropic","model":"x","name":"Refused","group":"claude"}]'
+`,
+		"ryoku-hub": `#!/bin/sh
+echo '{"connected":true,"active":false,"reason":"limit_reached"}'
+`,
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := setup(t, "", "")
+	var rows []struct {
+		ID, Name, Group, Why, Action string
+		Vision, Local, Default       bool
+	}
+	b, err := e.Call(t.Context(), nil, "helper", "models")
+	if err != nil || json.Unmarshal(b, &rows) != nil || len(rows) != 5 {
+		t.Fatalf("models = %s (%v)", b, err)
+	}
+	if rows[0].ID != "ryoni/pool/auto" || !rows[0].Default || rows[2].Why == "" || rows[4].ID != "pi/local/chat:v1" || !rows[4].Local {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if ember := rows[3]; ember.Group != "ember" || ember.Why != "Ember’s usage limit has been reached." || ember.Action != "ember-account" || !ember.Vision {
+		t.Fatalf("Ember row = %+v", ember)
+	}
+	os.Remove(filepath.Join(bin, "ryoku-ryoni-engine"))
+	b, err = e.Call(t.Context(), nil, "helper", "models")
+	if err != nil || json.Unmarshal(b, &rows) != nil || len(rows) != 1 || rows[0].ID != "ryoni/ember/ember" {
+		t.Fatalf("without Ryoni, models = %s (%v)", b, err)
 	}
 }

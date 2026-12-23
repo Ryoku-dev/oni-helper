@@ -33,6 +33,53 @@ func (t Target) Valid() bool {
 	return (t.Harness == "ryoni" || t.Harness == "pi" || t.Harness == "omp") && providerID.MatchString(t.Provider) && modelID.MatchString(t.Model)
 }
 
+// ID is how the model menu names a target. Harness and provider never hold
+// a slash, so the first two split it back.
+func (t Target) ID() string { return t.Harness + "/" + t.Provider + "/" + t.Model }
+
+func ParseID(id string) Target {
+	parts := strings.SplitN(id, "/", 3)
+	if len(parts) != 3 {
+		return Target{}
+	}
+	return Target{parts[0], parts[1], parts[2]}
+}
+
+// ModelRow is one model Ryoni lets the helper use; Why says why it cannot
+// answer now.
+type ModelRow struct {
+	Target
+	Name    string `json:"name"`
+	Group   string `json:"group"`
+	Default bool   `json:"default"`
+	Vision  bool   `json:"vision"`
+	Local   bool   `json:"local"`
+	Why     string `json:"why"`
+}
+
+// Models asks Ryoni's engine for its list. It sends nothing of a selection
+// and runs no server; harnesses the gate refuses are left out.
+func Models(ctx context.Context) ([]ModelRow, error) {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ryoku-ryoni-engine", "oni-helper", "models")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	var all []ModelRow
+	if err != nil || len(out) > 1<<20 || json.Unmarshal(out, &all) != nil {
+		return nil, wire.NewError(wire.CodeUnavailable, "Ryoni did not list its models.")
+	}
+	rows := all[:0]
+	for _, row := range all {
+		if row.Valid() && len(row.Name) <= 200 && len(row.Why) <= 300 && len(rows) < 200 {
+			rows = append(rows, row)
+		}
+	}
+	return rows, nil
+}
+
 // Ember is the default: one Ryoku Ember plan, no keys to paste. A model the
 // person picks in Ryoni wins, and so does a local ONI_HELPER_MODEL.
 var Ember = Target{Harness: "ryoni", Provider: "ember", Model: "ember"}

@@ -20,6 +20,7 @@ import (
 
 type session struct {
 	gate   *gate.Gate
+	target gate.Target // empty for a server named by ONI_HELPER_MODEL
 	helper *helper.Service
 }
 
@@ -69,7 +70,7 @@ func (e *Engine) SetTarget(t gate.Target) {
 	}
 	opts := e.options
 	opts.Gate = g
-	e.current.Store(&session{gate: g, helper: helper.New(opts)})
+	e.current.Store(&session{gate: g, target: t, helper: helper.New(opts)})
 }
 
 func (e *Engine) Close() {
@@ -110,12 +111,7 @@ func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte
 	case "actions":
 		return result(session.helper.Actions())
 	case "models":
-		models := []map[string]any{}
-		if session.gate.Usable("") == "" {
-			model, provider := session.gate.Names("")
-			models = append(models, map[string]any{"id": model, "name": model, "group": "chosen", "provider": provider, "local": session.gate.Local()})
-		}
-		return json.Marshal(models)
+		return json.Marshal(e.models(ctx, session))
 	case "keep":
 		var a wire.HelperKeepArgs
 		if json.Unmarshal(stdin, &a) != nil {
@@ -151,6 +147,36 @@ func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte
 		return json.Marshal(v)
 	}
 	return nil, errRequest
+}
+
+// models is Ryoni's list with Ember's real state. Without Ryoni it is the
+// current model alone, as the helper can still answer on it.
+func (e *Engine) models(ctx context.Context, session *session) []map[string]any {
+	out := []map[string]any{}
+	rows, err := gate.Models(ctx)
+	if err != nil {
+		if session.gate.Usable("") == "" {
+			model, provider := session.gate.Names("")
+			id := ""
+			if session.target.Valid() {
+				id = session.target.ID()
+			}
+			why, action := session.gate.EmberStatus(ctx)
+			out = append(out, map[string]any{"id": id, "name": model, "group": "chosen", "provider": provider, "local": session.gate.Local(), "why": why, "action": action})
+		}
+		return out
+	}
+	for _, row := range rows {
+		action := ""
+		if row.Target == gate.Ember {
+			if why, fix := gate.Ryoni(gate.Ember).EmberStatus(ctx); why != "" {
+				row.Why, action = why, fix
+			}
+		}
+		out = append(out, map[string]any{"id": row.ID(), "harness": row.Harness, "provider": row.Provider, "model": row.Model, "name": row.Name,
+			"group": row.Group, "default": row.Default, "vision": row.Vision, "local": row.Local, "why": row.Why, "action": action})
+	}
+	return out
 }
 
 // Stream emits one JSON object per event. It waits for callbacks to finish

@@ -13,6 +13,11 @@ import (
 var stubBin string
 
 func TestMain(m *testing.M) {
+	// a test that runs this binary again hands its child the same folder
+	if dir := os.Getenv("ONI_TEST_STUB_BIN"); dir != "" {
+		stubBin = dir
+		os.Exit(m.Run())
+	}
 	dir, err := os.MkdirTemp("", "oni-helper-stub-")
 	if err != nil {
 		panic(err)
@@ -23,6 +28,7 @@ func TestMain(m *testing.M) {
 		}
 	}
 	stubBin = dir
+	os.Setenv("ONI_TEST_STUB_BIN", dir)
 	os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	code := m.Run()
 	os.RemoveAll(dir)

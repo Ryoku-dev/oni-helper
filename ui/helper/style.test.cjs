@@ -109,3 +109,10 @@ test('an empty list says why by its kind, a single hit has no headers, notes wra
     assert.match(dismiss, /text: r\.modelData\.note;[^\n]*wrapMode: Text\.WordWrap/);
     assert.match(dismiss, /height: Math\.max\(Math\.round\(50 \* root\.s\), words\.implicitHeight/);
 });
+
+// the model menu opens under the header's real Model button, never a guessed offset
+test("the answer's model menu is anchored on AnswerWindow.modelRect()", () => {
+    const host = fs.readFileSync(path.join(__dirname, 'HelperHost.qml'), 'utf8');
+    assert.match(host, /win\.menu === "model" && stageLoader\.item && stageLoader\.item\.modelRect\)/);
+    assert.doesNotMatch(host, /winW - Math\.round\(104/);
+});

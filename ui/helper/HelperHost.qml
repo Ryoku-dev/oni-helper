@@ -967,10 +967,10 @@ PanelWindow {
                     return Qt.rect(win.stageTo.x + c.x, win.stageTo.y + c.y, c.width, c.height);
                 }
                 if (win.menuOwner === "composer") return win.stageTo;
-                // the answer's header button (AnswerWindow keeps its own layout)
-                if (win.menuOwner === "window" && win.menu === "model") {
-                    const b = Math.round(30 * win.s), head = stageLoader.item && stageLoader.item.headH ? stageLoader.item.headH : Math.round(52 * win.s);
-                    return Qt.rect(win.winX + win.winW - Math.round(104 * win.s), win.winY + (head - b) / 2, b, b);
+                // the answer's header Model button, where AnswerWindow placed it
+                if (win.menuOwner === "window" && win.menu === "model" && stageLoader.item && stageLoader.item.modelRect) {
+                    const m = stageLoader.item.modelRect();
+                    return Qt.rect(win.winX + m.x, win.winY + m.y, m.width, m.height);
                 }
                 if (win.menuOwner === "window" && stageLoader.item && stageLoader.item.regenRect) {
                     const r = stageLoader.item.regenRect();

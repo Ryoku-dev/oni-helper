@@ -89,3 +89,15 @@ test('the deck has exactly one solid chip and the header buttons have tooltips',
         assert.ok(src.includes(`root.headHover("${key}", hovered)`), `${key} has no tooltip`);
     assert.match(src, /label: I18n\.tr\("Model"\)/);
 });
+
+// lists say what is true when they are empty, and a notes line is never cut off
+test('an empty list says why by its kind, a single hit has no headers, notes wrap', () => {
+    const list = fs.readFileSync(path.join(__dirname, 'SubList.qml'), 'utf8');
+    assert.match(list, /emptyText: root\.kind === "language" \? I18n\.tr\("No language matches"\) : I18n\.tr\("No voice installed"\)/);
+    assert.match(list, /text: root\.emptyText/);
+    assert.ok(!/text: I18n\.tr\("No language matches"\)\n/.test(list.replace(/emptyText[^\n]*\n/, '')), 'the empty row still says languages for every kind');
+    assert.equal((list.match(/!root\.single &&/g) || []).length, 3, 'Recent, the rule and All languages go with one hit');
+    const dismiss = fs.readFileSync(path.join(__dirname, 'DismissMenu.qml'), 'utf8');
+    assert.match(dismiss, /text: r\.modelData\.note;[^\n]*wrapMode: Text\.WordWrap/);
+    assert.match(dismiss, /height: Math\.max\(Math\.round\(50 \* root\.s\), words\.implicitHeight/);
+});

@@ -47,7 +47,7 @@ Bubble {
                 required property var modelData
                 readonly property bool cur: r.modelData.key === root.cursor
                 width: col.width
-                height: Math.round(50 * root.s)
+                height: Math.max(Math.round(50 * root.s), words.implicitHeight + Math.round(16 * root.s))
                 part: "menuItem"
                 fill: r.cur ? Look.cursorRow : "transparent"
                 Behavior on fill { ColorAnimation { duration: Look.dur(r.cur ? Look.hoverInMs : Look.hoverOutMs) } }
@@ -64,11 +64,13 @@ Bubble {
                 }
                 Symbol { x: Math.round(11 * root.s); anchors.verticalCenter: parent.verticalCenter; name: r.modelData.glyph; size: 18; ink: r.cur ? Look.cursorInk : Lithic.fg2 }
                 Column {
+                    id: words
                     x: Math.round(42 * root.s)
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - x - Math.round(10 * root.s)
                     Text2 { width: parent.width; text: r.modelData.text; px: 14; color: r.cur ? Look.cursorInk : Lithic.fg }
-                    Text2 { width: parent.width; text: r.modelData.note; px: 12; color: Lithic.fg3 }
+                    // the note wraps whole, never cut off mid-sentence
+                    Text2 { width: parent.width; text: r.modelData.note; px: 12; color: Lithic.fg3; wrapMode: Text.WordWrap; elide: Text.ElideNone }
                 }
             }
         }

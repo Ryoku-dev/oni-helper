@@ -27,7 +27,13 @@ Bubble {
     }
     // Filtering changes only the scroll content. Keep the same side of
     // the trigger even for a single result or an empty list.
-    readonly property real fullHeight: root.kind === "language" ? Math.round(308 * root.s) : col.implicitHeight + Math.round(12 * root.s)
+    // One hit has no use for a 300 px well: the body closes round its row.
+    readonly property bool single: root.kind === "language" && filter.text.trim() !== "" && root.flat.length === 1
+    readonly property real fullHeight: root.kind !== "language" ? col.implicitHeight + Math.round(12 * root.s)
+        : root.single ? Math.min(Math.round(308 * root.s), flick.y + col.implicitHeight + Math.round(6 * root.s))
+        : Math.round(308 * root.s)
+    // a language list is empty when nothing matches; the plain lists here are voices
+    readonly property string emptyText: root.kind === "language" ? I18n.tr("No language matches") : I18n.tr("No voice installed")
     width: Math.round(248 * root.s)
     height: Math.min(root.fullHeight, root.maxHeight)
 
@@ -126,7 +132,7 @@ Bubble {
             id: col
             width: flick.width
             Micro {
-                visible: root.kind === "language" && root.lists.recent.length > 0
+                visible: root.kind === "language" && !root.single && root.lists.recent.length > 0
                 x: Math.round(10 * root.s)
                 height: Math.round(22 * root.s)
                 verticalAlignment: Text.AlignVCenter
@@ -134,13 +140,13 @@ Bubble {
             }
             Repeater { model: root.kind === "language" ? root.lists.recent : root.flat; delegate: row }
             Item {
-                visible: root.kind === "language" && root.lists.recent.length > 0 && root.lists.all.length > 0
+                visible: root.kind === "language" && !root.single && root.lists.recent.length > 0 && root.lists.all.length > 0
                 width: parent.width
                 height: Math.round(9 * root.s)
                 Rule { anchors.centerIn: parent; width: parent.width - Math.round(16 * root.s) }
             }
             Micro {
-                visible: root.kind === "language" && root.lists.all.length > 0
+                visible: root.kind === "language" && !root.single && root.lists.all.length > 0
                 x: Math.round(10 * root.s)
                 height: Math.round(22 * root.s)
                 verticalAlignment: Text.AlignVCenter
@@ -152,7 +158,7 @@ Bubble {
                 x: Math.round(10 * root.s)
                 height: Math.round(32 * root.s)
                 verticalAlignment: Text.AlignVCenter
-                text: I18n.tr("No language matches")
+                text: root.emptyText
                 px: 13
                 color: Lithic.fg3
             }
@@ -199,6 +205,12 @@ Bubble {
                 Text2 {
                     anchors.baseline: nameLabel.baseline
                     width: Math.max(0, parent.width - nameLabel.width - parent.spacing)
+                    // a right-to-left name sits next to the English one, and its
+                    // taller fallback font never makes the row taller
+                    horizontalAlignment: Text.AlignLeft
+                    maximumLineCount: 1
+                    height: nameLabel.height
+                    clip: true
                     visible: !!r.modelData.native && r.modelData.native !== r.modelData.name
                     text: r.modelData.native || ""
                     px: 12

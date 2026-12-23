@@ -67,3 +67,12 @@ test('the pill names its buttons for three uses, then shows icons only', () => {
     assert.equal((pill.match(/root\.counted\(\)/g) || []).length >= 6, true);
     assert.match(pill, /already says its name/);
 });
+
+// the pill takes no keys of its own, so Ask Oni's tooltip tells where the keyboard way in is
+test("Ask Oni's tooltip shows the selection shortcut, the one the installer binds", () => {
+    const pill = fs.readFileSync(path.join(__dirname, 'SelectionPill.qml'), 'utf8');
+    const bound = fs.readFileSync(path.join(__dirname, '../../packaging/shortcuts.py'), 'utf8');
+    assert.match(pill, /property var shortcut: \["Super", "Shift", "O"\]/);
+    assert.match(pill, /root\.tipShown === "mark" \? root\.shortcut/);
+    assert.match(bound, /"SUPER \+ SHIFT \+ O", COMMAND \+ " open"/);
+});

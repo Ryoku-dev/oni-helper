@@ -58,6 +58,9 @@ Bubble {
         root.uses = PillUse.used(root.uses);
         store.setText(JSON.stringify({ uses: root.uses }));
     }
+    // Oni Helper's own selection shortcut, the one packaging/shortcuts.py binds
+    // to `open`. The tooltip on Ask Oni shows it, as the pill takes no keys itself.
+    property var shortcut: ["Super", "Shift", "O"]
     signal mark()
     signal pin(string id)
     signal pinList(string id)
@@ -290,6 +293,6 @@ Bubble {
             }
             return "";
         }
-        keys: tip.digit > 0 ? [String(tip.digit)] : []
+        keys: tip.digit > 0 ? [String(tip.digit)] : root.tipShown === "mark" ? root.shortcut : []
     }
 }

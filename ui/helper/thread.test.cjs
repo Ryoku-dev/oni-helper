@@ -32,3 +32,12 @@ test('what was just asked shows at once, before the frame has it', () => {
     const run = Thread.turns(pages, 1, { kind: "run", prompt: "", title: "Summarize" });
     assert.deepEqual(run.map(r => [r.title, r.state, r.last]), [["Summarize", "writing", true]]);
 });
+
+test('the pager does not count a failed try', () => {
+    const pages = [page(0, "Why?", "a"), page(0, "Why?", "", { state: "error", error: "x" }), page(0, "Why?", "b")];
+    const ok = Thread.turns(pages, 2, null)[0];
+    assert.deepEqual([ok.alt, ok.alts, ok.pages], [1, 2, [0, 2]]);
+    // while the failed one is on screen it is the only place the pager can be
+    const bad = Thread.turns(pages, 1, null)[0];
+    assert.deepEqual([bad.page, bad.alt, bad.alts], [1, 1, 3]);
+});

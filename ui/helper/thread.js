@@ -66,6 +66,8 @@ function turns(pages, shown, pending) {
         var last = g === groups.length - 1;
         var pick = members[members.length - 1];
         if (last && members.indexOf(shown) >= 0) pick = shown;
+        // a failed try is not an answer to page to; it shows only while it is the one on screen
+        members = members.filter(function (i) { return i === pick || String(list[i].state) !== "error"; });
         out.push(row(list[pick], pick, groups[g].turn, members, last && !pending));
     }
     if (pending && out.length) {

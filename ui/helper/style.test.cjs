@@ -59,12 +59,17 @@ test('a colour is a role, never a value or a style name', () => {
 // the first three uses name each button; after that the pill is glyphs only
 test('the pill names its buttons for three uses, then shows icons only', () => {
     const pill = fs.readFileSync(path.join(__dirname, 'SelectionPill.qml'), 'utf8');
-    assert.match(pill, /readonly property bool labelled:[^\n]*PillUse\.LABELLED/);
+    assert.match(pill, /readonly property bool labelled: root\.seen < PillUse\.LABELLED/);
+    // read once when the pill appears, so the third click never shrinks it under its menu
+    assert.match(pill, /Component\.onCompleted:[\s\S]*?root\.seen = root\.uses;/);
+    assert.match(pill, /onVisibleChanged: if \(visible\) root\.seen = root\.uses\n/);
+    assert.ok(!/function counted[\s\S]*?\n    }/.exec(pill)[0].includes('seen'), 'a click moves seen');
     assert.match(pill, /pill\.json/);
     assert.equal(require('./pill.js').LABELLED, 3);
-    assert.ok(/function counted\(\)[\s\S]*?PillUse\.used\(/.test(pill), 'a click is counted');
-    // every button that can be clicked counts, and the names leave the tooltips
-    assert.equal((pill.match(/root\.counted\(\)/g) || []).length >= 6, true);
+    assert.ok(/function counted\(key\)[\s\S]*?PillUse\.used\(/.test(pill), "a click is counted");
+    // Ask, a pin, its list and More count; Hide this time does not
+    assert.equal((pill.match(/root\.counted\(/g) || []).length, 5);
+    assert.match(pill, /label: I18n\.tr\("Hide this time"\)[\s\S]*?onClicked: root\.close\(\)\n/);
     assert.match(pill, /already says its name/);
 });
 

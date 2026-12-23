@@ -131,6 +131,9 @@ test('the pill counts its uses and stops at three', () => {
     assert.equal(Pill.used(3), 3);
     assert.equal(Pill.used(undefined), 1);
     assert.equal(Pill.used(-4), 1);
+    assert.equal(Pill.counts("more"), true);
+    assert.equal(Pill.counts("mark"), true);
+    assert.equal(Pill.counts("close"), false);
 });
 
 test('a pill label is cut on a whole word', () => {

@@ -7,6 +7,11 @@ function used(n) {
     return Math.min(LABELLED, Math.max(0, Math.floor(Number(n) || 0)) + 1);
 }
 
+// a use is Ask, a pin, its list or More; hiding the pill is not one
+function counts(key) {
+    return key !== "close";
+}
+
 // the most words of text that fit: fits(candidate) says whether one does.
 // A first word that does not fit is cut with an ellipsis, a letter at a time.
 function cut(text, fits) {
@@ -20,4 +25,4 @@ function cut(text, fits) {
     return w.length < (words[0] || "").length ? w + "…" : w;
 }
 
-if (typeof module !== "undefined") module.exports = { LABELLED: LABELLED, used: used, cut: cut };
+if (typeof module !== "undefined") module.exports = { LABELLED: LABELLED, used: used, counts: counts, cut: cut };

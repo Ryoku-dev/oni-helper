@@ -26,8 +26,10 @@ Bubble {
     readonly property real pad: Math.round(6 * root.s)
     // The first uses show each name beside its glyph, then only the glyphs.
     // The count lives here, in the pill's own file, so it survives a restart.
+    // seen is read once per pill, so a click never reshapes it under its menu.
     property int uses: 0
-    readonly property bool labelled: root.uses < PillUse.LABELLED && root.labelMax >= Math.round(28 * root.s)
+    property int seen: 0
+    readonly property bool labelled: root.seen < PillUse.LABELLED && root.labelMax >= Math.round(28 * root.s)
     // the room each name has: on a narrow output the names give way first
     readonly property real labelMax: {
         const n = root.pins.length + 1;
@@ -51,9 +53,11 @@ Bubble {
         } catch (err) {
             root.uses = 0;
         }
+        root.seen = root.uses;
     }
-    function counted() {
-        if (root.uses >= PillUse.LABELLED)
+    onVisibleChanged: if (visible) root.seen = root.uses
+    function counted(key) {
+        if (!PillUse.counts(key) || root.uses >= PillUse.LABELLED)
             return;
         root.uses = PillUse.used(root.uses);
         store.setText(JSON.stringify({ uses: root.uses }));
@@ -104,7 +108,7 @@ Bubble {
         return Qt.rect(p.x, p.y, it.width, it.height);
     }
     function activate(key) {
-        root.counted();
+        root.counted(key);
         if (key === "mark") root.mark();
         else if (key === "more") root.more();
         else if (key === "close") root.close();
@@ -173,7 +177,7 @@ Bubble {
             lit: root.ring && root.cursor === "mark"
             focusShown: root.ring && root.cursor === "mark"
             width: root.labelled ? Math.round(33 * root.s) + markName.width + Math.round(10 * root.s) : height
-            onClicked: { root.counted(); root.mark(); }
+            onClicked: { root.counted("mark"); root.mark(); }
             onHoveredChanged: root.hovering("mark", hovered)
             OniMark {
                 x: root.labelled ? Math.round(6 * root.s) : (parent.width - width) / 2
@@ -207,7 +211,7 @@ Bubble {
                     cutBottomRight: cutTopRight
                     glyphCenter: root.labelled ? Math.round(16 * root.s) : -1
                     width: root.labelled ? Math.round(32 * root.s) + pinName.width + Math.round(10 * root.s) : height
-                    onClicked: { root.counted(); root.pin(pinRow.modelData.id); }
+                    onClicked: { root.counted("pin"); root.pin(pinRow.modelData.id); }
                     onHoveredChanged: root.hovering(pinRow.modelData.id, hovered)
                     PillLabel {
                         id: pinName
@@ -229,7 +233,7 @@ Bubble {
                     lit: root.ring && root.cursor === pinRow.modelData.id + ":list"
                     focusShown: lit
                     chosen: root.open === pinRow.modelData.id + ":list"
-                    onClicked: { root.counted(); root.pinList(pinRow.modelData.id); }
+                    onClicked: { root.counted("list"); root.pinList(pinRow.modelData.id); }
                     onHoveredChanged: root.hovering(pinRow.modelData.id + ":list", hovered)
                 }
             }
@@ -241,7 +245,7 @@ Bubble {
             chosen: root.open === "more"
             lit: root.ring && root.cursor === "more"
             focusShown: root.ring && root.cursor === "more"
-            onClicked: { root.counted(); root.more(); }
+            onClicked: { root.counted("more"); root.more(); }
             onHoveredChanged: root.hovering("more", hovered)
         }
         Item {
@@ -258,7 +262,7 @@ Bubble {
             label: I18n.tr("Hide this time")
             lit: (root.ring && root.cursor === "close") || root.open === "close"
             focusShown: root.ring && root.cursor === "close"
-            onClicked: { root.counted(); root.close(); }
+            onClicked: root.close()
             onHoveredChanged: root.hovering("close", hovered)
         }
     }

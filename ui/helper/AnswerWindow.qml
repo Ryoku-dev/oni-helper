@@ -259,15 +259,18 @@ Bubble {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Math.round(2 * root.s)
             IconButton {
+                id: modelButton
                 box: 30
                 glyph: "tune"
                 glyphSize: 17
-                label: I18n.tr("Oni Helper settings")
+                label: I18n.tr("Model")
                 lit: root.lit("settings")
                 focusShown: lit
                 onClicked: root.settings()
+                onHoveredChanged: root.headHover("settings", hovered)
             }
             IconButton {
+                id: pinButton
                 box: 30
                 glyph: "keep"
                 glyphSize: 17
@@ -279,8 +282,10 @@ Bubble {
                 lit: root.lit("pin")
                 focusShown: root.lit("pin")
                 onClicked: root.pinToggle()
+                onHoveredChanged: root.headHover("pin", hovered)
             }
             IconButton {
+                id: closeButton
                 box: 30
                 glyph: "close"
                 glyphSize: 18
@@ -288,8 +293,34 @@ Bubble {
                 lit: root.lit("close")
                 focusShown: root.lit("close")
                 onClicked: root.close()
+                onHoveredChanged: root.headHover("close", hovered)
             }
         }
+    }
+    // a header button's name shows under it after a short rest
+    property string headTip: ""
+    property string headShown: ""
+    function headHover(key, on) {
+        if (on) {
+            root.headTip = key;
+            root.headShown = "";
+            headWait.restart();
+        } else if (root.headTip === key) {
+            root.headTip = "";
+            root.headShown = "";
+            headWait.stop();
+        }
+    }
+    Timer { id: headWait; interval: Look.tipDelay; onTriggered: root.headShown = root.headTip }
+    Tip {
+        id: headTip
+        z: 5
+        visible: root.headShown !== ""
+        readonly property Item at: root.headShown === "settings" ? modelButton : root.headShown === "pin" ? pinButton : closeButton
+        text: at.label
+        x: Math.max(Math.round(8 * root.s), Math.min(root.width - width - Math.round(8 * root.s),
+            headButtons.x + at.x + (at.width - width) / 2))
+        y: headButtons.y + headButtons.height + Math.round(2 * root.s)
     }
     QuoteBlock {
         id: quoteBlock
@@ -467,13 +498,14 @@ Bubble {
                 Row {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Math.round(6 * root.s)
-                    // the primary keeps its place while it writes and turns accent
-                    // on done, a colour change only, so nothing jumps
+                    // the one solid action of the window: it keeps its place while it
+                    // writes and turns accent on done, a colour change only, so
+                    // nothing jumps
                     Chip {
                         text: root.write ? I18n.tr("Replace") : root.copiedNote ? I18n.tr("Copied") : I18n.tr("Copy")
                         glyph: root.write ? "" : root.copiedNote ? "check" : "content_copy"
                         keyHint: "Enter"
-                        tier: root.hasAnswer ? "tonal" : "quiet"
+                        tier: root.hasAnswer ? "accent" : "quiet"
                         enabled: root.hasAnswer
                         lit: root.lit("primary")
                         focusShown: root.lit("primary")
@@ -489,7 +521,7 @@ Bubble {
                     Chip {
                         visible: root.write || (root.hasAnswer && root.writeUpdateNeeded)
                         text: I18n.tr("Insert below")
-                        tier: "line"
+                        tier: "quiet"
                         enabled: root.write && root.hasAnswer
                         Accessible.description: root.writeUpdateNeeded ? root.writeUpdateHelp : ""
                         lit: root.lit("insert")

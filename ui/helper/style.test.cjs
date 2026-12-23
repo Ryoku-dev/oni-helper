@@ -76,3 +76,16 @@ test("Ask Oni's tooltip shows the selection shortcut, the one the installer bind
     assert.match(pill, /root\.tipShown === "mark" \? root\.shortcut/);
     assert.match(bound, /"SUPER \+ SHIFT \+ O", COMMAND \+ " open"/);
 });
+
+// the answer window has one solid action, Copy or Replace, and names its header buttons
+test('the deck has exactly one solid chip and the header buttons have tooltips', () => {
+    const src = fs.readFileSync(path.join(__dirname, 'AnswerWindow.qml'), 'utf8');
+    const deck = src.slice(src.indexOf('id: deck'));
+    const tiers = [...deck.matchAll(/tier:\s*([^\n]+)/g)].map(m => m[1]);
+    assert.equal(tiers.filter(t => /"accent"/.test(t)).length, 1, 'one accent chip: ' + tiers.join(' | '));
+    assert.ok(!tiers.some(t => /"tonal"/.test(t)), 'no grey chip beside it');
+    assert.match(deck, /text: I18n\.tr\("Insert below"\)\s+tier: "quiet"/);
+    for (const key of ['settings', 'pin', 'close'])
+        assert.ok(src.includes(`root.headHover("${key}", hovered)`), `${key} has no tooltip`);
+    assert.match(src, /label: I18n\.tr\("Model"\)/);
+});

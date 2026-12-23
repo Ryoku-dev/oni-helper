@@ -27,13 +27,28 @@ ShellRoot {
             throw new Error(why);
         }
     }
+    function stored() {
+        const x = new XMLHttpRequest();
+        x.open("GET", "file://" + (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/oni-helper/pill.json", false);
+        x.send();
+        try {
+            return JSON.parse(x.responseText).uses;
+        } catch (err) {
+            return -1;
+        }
+    }
     function checkPins(pill, expected) {
         test.check(pill.pins.length === expected.length, "missing pins");
         let end = 0;
         for (const id of expected) {
             const row = pill.item(id);
             const button = row?.children.find(child => child.glyph);
-            test.check(button && button.visible && button.width === button.height, id + " is not an icon button");
+            test.check(button && button.visible && (pill.labelled ? button.width > button.height : button.width === button.height),
+                id + (pill.labelled ? " has no name beside it" : " is not an icon button"));
+            if (pill.labelled) {
+                const name = button.content.find(child => child.full !== undefined);
+                test.check(name && name.visible && name.width > 0 && name.width <= pill.labelMax + 1 && name.text.length > 0, id + " name missing or too wide");
+            }
             const symbol = button.content.find(child => child.name === button.glyph);
             test.check(symbol && symbol.visible && symbol.implicitWidth > 0 && symbol.implicitWidth <= button.width
                 && symbol.name !== "bolt", id + " missing glyph or broken ligature");
@@ -42,7 +57,7 @@ ShellRoot {
             test.check(rect.x >= end && rect.x + rect.width <= pill.width, "overlapping or clipped " + id);
             end = rect.x + rect.width;
         }
-        test.check(pill.rectOf("more").x >= end && pill.width <= 440 * pill.s, "oversize pill");
+        test.check(pill.rectOf("more").x >= end && pill.width <= (pill.labelled ? pill.parent.width : 440 * pill.s), "oversize pill");
         const languages = pill.item("translate:list");
         test.check(languages?.visible && languages.label === "Choose a language", "missing language button");
     }
@@ -60,6 +75,14 @@ ShellRoot {
             const stage = win.contentItem.children.find(item => item.lithicScale);
             const pill = stage.children.find(item => item.pinList);
             if (step === 0) {
+                // the first pill names its buttons; three uses end that, and the count is kept on disk
+                test.checkPins(pill, test.ids.slice(0, 3));
+                test.check(pill.rectOf("mark").width > pill.rectOf("mark").height && pill.rectOf("mark").x >= 0, "Ask Oni has no name");
+                test.check(pill.rectOf("close").width === pill.rectOf("close").height, "close is labelled");
+                for (let i = 0; i < 3; i++)
+                    pill.counted();
+                test.check(pill.uses === 3 && !pill.labelled, "three clicks left the names on");
+                test.check(test.stored() === 3, "the count was not kept: " + test.stored());
                 test.checkPins(pill, test.ids.slice(0, 3));
                 win.routeKey({ key: Qt.Key_Right });
             } else if (step === 1) {

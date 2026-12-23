@@ -122,3 +122,20 @@ test('languages put the recent ones first and filter by either name', () => {
     assert.ok(!l.all.some(x => x.id === "Spanish"));
     assert.deepEqual(Languages.lists([], "日本", "").all.map(x => x.id), ["Japanese"]);
 });
+
+const Pill = require('./pill.js');
+
+test('the pill counts its uses and stops at three', () => {
+    assert.equal(Pill.used(0), 1);
+    assert.equal(Pill.used(2), 3);
+    assert.equal(Pill.used(3), 3);
+    assert.equal(Pill.used(undefined), 1);
+    assert.equal(Pill.used(-4), 1);
+});
+
+test('a pill label is cut on a whole word', () => {
+    const fits = n => s => s.length <= n;
+    assert.equal(Pill.cut("Translate into Chinese", fits(14)), "Translate into");
+    assert.equal(Pill.cut("Fix grammar", fits(20)), "Fix grammar");
+    assert.equal(Pill.cut("Summarize", fits(5)), "Summ…");
+});

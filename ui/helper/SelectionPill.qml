@@ -1,9 +1,12 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import Lithic
 import Ryoku.Ui.Singletons
 import "look"
+import "pill.js" as PillUse
 import "placement.js" as Placement
 
 // The selection pill: Oni's mark (opens the composer), up to eight pinned
@@ -21,6 +24,40 @@ Bubble {
     property bool ring: false             // drawn only for keyboard use
     property string open: ""              // "more" | "close" | pin id + ":list": its menu is unfolded
     readonly property real pad: Math.round(6 * root.s)
+    // The first uses show each name beside its glyph, then only the glyphs.
+    // The count lives here, in the pill's own file, so it survives a restart.
+    property int uses: 0
+    readonly property bool labelled: root.uses < PillUse.LABELLED && root.labelMax >= Math.round(28 * root.s)
+    // the room each name has: on a narrow output the names give way first
+    readonly property real labelMax: {
+        const n = root.pins.length + 1;
+        let lists = 0;
+        for (let i = 0; i < root.pins.length; i++)
+            lists += root.pins[i].list ? 1 : 0;
+        const bare = root.s * (32 * (n + 2) + 20 * lists + 13 + 2 * (n + 4)) + root.pad * 2;
+        const room = root.parent ? root.parent.width - Math.round(24 * root.s) : 1e6;
+        return Math.min(Math.round(80 * root.s), (room - bare) / n - Math.round(10 * root.s));
+    }
+    FileView {
+        id: store
+        path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/oni-helper/pill.json"
+        printErrors: false
+        blockLoading: true
+    }
+    Component.onCompleted: {
+        try {
+            const n = Math.floor(Number(JSON.parse(store.text() || "{}").uses));
+            root.uses = n > 0 ? Math.min(PillUse.LABELLED, n) : 0;
+        } catch (err) {
+            root.uses = 0;
+        }
+    }
+    function counted() {
+        if (root.uses >= PillUse.LABELLED)
+            return;
+        root.uses = PillUse.used(root.uses);
+        store.setText(JSON.stringify({ uses: root.uses }));
+    }
     signal mark()
     signal pin(string id)
     signal pinList(string id)
@@ -64,6 +101,7 @@ Bubble {
         return Qt.rect(p.x, p.y, it.width, it.height);
     }
     function activate(key) {
+        root.counted();
         if (key === "mark") root.mark();
         else if (key === "more") root.more();
         else if (key === "close") root.close();
@@ -102,6 +140,9 @@ Bubble {
         onTriggered: root.tipShown = root.tipKey
     }
     function hovering(key, on) {
+        // a labelled button already says its name
+        if (on && root.labelled && key !== "more" && key !== "close" && !key.endsWith(":list"))
+            return;
         if (on) {
             root.tipKey = key;
             root.tipShown = "";
@@ -128,9 +169,22 @@ Bubble {
             label: I18n.tr("Ask Oni")
             lit: root.ring && root.cursor === "mark"
             focusShown: root.ring && root.cursor === "mark"
-            onClicked: root.mark()
+            width: root.labelled ? Math.round(33 * root.s) + markName.width + Math.round(10 * root.s) : height
+            onClicked: { root.counted(); root.mark(); }
             onHoveredChanged: root.hovering("mark", hovered)
-            OniMark { anchors.centerIn: parent; size: Math.round(21 * root.s); ink: Look.brandInk }
+            OniMark {
+                x: root.labelled ? Math.round(6 * root.s) : (parent.width - width) / 2
+                anchors.verticalCenter: parent.verticalCenter
+                size: Math.round(21 * root.s)
+                ink: Look.brandInk
+            }
+            PillLabel {
+                id: markName
+                visible: root.labelled
+                x: Math.round(33 * root.s)
+                full: I18n.tr("Ask Oni")
+                maxW: root.labelMax
+            }
         }
         Item { width: Math.round(4 * root.s); height: 1 }
         Repeater {
@@ -148,8 +202,17 @@ Bubble {
                     focusShown: root.ring && root.cursor === pinRow.modelData.id
                     cutTopRight: pinRow.modelData.list ? Lithic.style.corner.splitInner : cut
                     cutBottomRight: cutTopRight
-                    onClicked: root.pin(pinRow.modelData.id)
+                    glyphCenter: root.labelled ? Math.round(16 * root.s) : -1
+                    width: root.labelled ? Math.round(32 * root.s) + pinName.width + Math.round(10 * root.s) : height
+                    onClicked: { root.counted(); root.pin(pinRow.modelData.id); }
                     onHoveredChanged: root.hovering(pinRow.modelData.id, hovered)
+                    PillLabel {
+                        id: pinName
+                        visible: root.labelled
+                        x: Math.round(32 * root.s)
+                        full: root.titleOf(pinRow.modelData)
+                        maxW: root.labelMax
+                    }
                 }
                 IconButton {
                     id: lister
@@ -163,7 +226,7 @@ Bubble {
                     lit: root.ring && root.cursor === pinRow.modelData.id + ":list"
                     focusShown: lit
                     chosen: root.open === pinRow.modelData.id + ":list"
-                    onClicked: root.pinList(pinRow.modelData.id)
+                    onClicked: { root.counted(); root.pinList(pinRow.modelData.id); }
                     onHoveredChanged: root.hovering(pinRow.modelData.id + ":list", hovered)
                 }
             }
@@ -175,7 +238,7 @@ Bubble {
             chosen: root.open === "more"
             lit: root.ring && root.cursor === "more"
             focusShown: root.ring && root.cursor === "more"
-            onClicked: root.more()
+            onClicked: { root.counted(); root.more(); }
             onHoveredChanged: root.hovering("more", hovered)
         }
         Item {
@@ -192,7 +255,7 @@ Bubble {
             label: I18n.tr("Hide this time")
             lit: (root.ring && root.cursor === "close") || root.open === "close"
             focusShown: root.ring && root.cursor === "close"
-            onClicked: root.close()
+            onClicked: { root.counted(); root.close(); }
             onHoveredChanged: root.hovering("close", hovered)
         }
     }

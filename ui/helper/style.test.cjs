@@ -119,8 +119,11 @@ test("the answer's model menu is anchored on AnswerWindow.modelRect()", () => {
 test('a translation names its language and changes it from the answer header', () => {
     const win = fs.readFileSync(path.join(__dirname, 'AnswerWindow.qml'), 'utf8');
     const host = fs.readFileSync(path.join(__dirname, 'HelperHost.qml'), 'utf8');
-    const head = win.slice(win.indexOf('id: headButtons'), win.indexOf('id: modelButton'));
+    const head = win.slice(win.indexOf('id: headTitle'), win.indexOf('id: modelButton'));
     assert.match(head, /id: langChip[\s\S]*?visible: root\.language !== ""[\s\S]*?text: root\.language[\s\S]*?onClicked: root\.languageMenu\(\)/);
+    // the chip stands for the title's last word, so the language is never cut off
+    assert.match(head, /text: headTitle\.chipped \? headTitle\.full\.slice\(0, -root\.language\.length\)\.trim\(\) : headTitle\.full/);
+    assert.match(head, /Accessible\.name: headTitle\.full/);
     assert.match(win, /readonly property string language: root\.turns\.length === 1 && root\.lastTurn\.action === "translate"/);
     assert.match(win, /function langRect\(\)[\s\S]*?langChip\.mapToItem\(root/);
     assert.match(host, /onLanguageMenu: win\.openMenu\("lang", "window"\)/);

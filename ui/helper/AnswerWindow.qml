@@ -264,14 +264,35 @@ Bubble {
             anchors.verticalCenter: parent.verticalCenter
             box: 30
         }
+        // "Translate to [Italian ▾]": the title's language is the chip that
+        // changes it, so a narrow window never cuts the language off
         Text2 {
+            id: headTitle
+            readonly property string full: root.title.split("\n").map(line => line.replace(/\s+/g, " ").trim()).find(line => line !== "") || ""
+            readonly property bool chipped: root.language !== "" && full.endsWith(" " + root.language)
             x: badge.x + badge.width + Math.round(11 * root.s)
             anchors.verticalCenter: parent.verticalCenter
-            width: headButtons.x - x - Math.round(10 * root.s)
-            text: root.title.split("\n").map(line => line.replace(/\s+/g, " ").trim()).find(line => line !== "") || ""
+            width: Math.min(implicitWidth, headButtons.x - x - Math.round(10 * root.s) - (langChip.visible ? langChip.width + Math.round(4 * root.s) : 0))
+            text: headTitle.chipped ? headTitle.full.slice(0, -root.language.length).trim() : headTitle.full
             px: 16
             w: Font.DemiBold
             Accessible.role: Accessible.Heading
+            Accessible.name: headTitle.full
+        }
+        Chip {
+            id: langChip
+            x: headTitle.x + headTitle.width + Math.round(4 * root.s)
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.language !== ""
+            text: root.language
+            trailing: "expand_more"
+            h: 30
+            px: 12
+            maxTextWidth: Math.round(110 * root.s)
+            lit: root.lit("lang")
+            focusShown: lit
+            Accessible.name: I18n.tr("Language · %1").arg(root.language)
+            onClicked: root.languageMenu()
         }
         Row {
             id: headButtons
@@ -279,20 +300,6 @@ Bubble {
             anchors.rightMargin: Math.round(10 * root.s)
             anchors.verticalCenter: parent.verticalCenter
             spacing: Math.round(2 * root.s)
-            Chip {
-                id: langChip
-                anchors.verticalCenter: parent.verticalCenter
-                visible: root.language !== ""
-                text: root.language
-                trailing: "expand_more"
-                h: 30
-                px: 12
-                maxTextWidth: Math.round(110 * root.s)
-                lit: root.lit("lang")
-                focusShown: lit
-                Accessible.name: I18n.tr("Language · %1").arg(root.language)
-                onClicked: root.languageMenu()
-            }
             // which model answers, by name: the composer's chip, one click to change
             ModelChip {
                 id: modelButton

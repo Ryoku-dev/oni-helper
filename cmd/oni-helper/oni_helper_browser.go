@@ -62,6 +62,9 @@ type oniHelperBrowserMessage struct {
 	Origin     string          `json:"origin"`
 	Off        *bool           `json:"off"`
 	Background bool            `json:"background"`
+	// Cache is a selection the tab still holds after a focus handoff: kept for
+	// the shortcut, never shown as a pill.
+	Cache bool `json:"cache"`
 }
 
 type oniHelperRectF struct {
@@ -317,6 +320,14 @@ func (h *oniHelper) browserSelection(epoch uint64, host string, peer int, m oniH
 	h.mu.Lock()
 	b.at = h.now()
 	if !h.current(epoch) || !h.settings.browserOn() || h.settings.siteOff(site) {
+		h.mu.Unlock()
+		return nil
+	}
+	if m.Cache {
+		// Only into an empty overlay: an open pill or window keeps its own selection.
+		if h.frame.Surface == "none" {
+			h.browser = b
+		}
 		h.mu.Unlock()
 		return nil
 	}

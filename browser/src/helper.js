@@ -34,6 +34,7 @@
   let selectAll = false; // Ctrl/Cmd+A made the selection: no pill for it
   let timer = 0;
   let reported = false; // whether the desktop still owns this selection
+  let kept = null; // the selection a blur dropped, to give the shortcut back on focus
   let sel = null; // {text, range, field, start, end, kind}
   const writeSources = new Map();
   let lastEdit = null;
@@ -214,6 +215,12 @@
     }
     sel = now;
     reported = true;
+    announce(now, false);
+  }
+
+  // Tell the desktop about a selection. With cache set it is for the shortcut
+  // only: no pill, as the person has not just selected it.
+  function announce(now, cache) {
     let field = "";
     if (core.writable(now.kind)) {
       field = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
@@ -221,9 +228,10 @@
       if (writeSources.size > 32) writeSources.delete(writeSources.keys().next().value);
     }
     const off = frameOffset();
-    const fresh = lastUp && Date.now() - lastUp.t < POINT_FRESH_MS;
+    const fresh = !cache && lastUp && Date.now() - lastUp.t < POINT_FRESH_MS;
     send({
       type: "selection",
+      cache,
       text: now.text,
       rect: rectOf(now.rect, off),
       point: fresh ? { x: lastUp.x + off.x, y: lastUp.y + off.y } : null,
@@ -306,7 +314,20 @@
   }
 
   function onBlur(e) {
-    if (e.isTrusted) clearVisibleSelection(true);
+    if (!e.isTrusted) return;
+    kept = sel;
+    clearVisibleSelection(true);
+  }
+  // The desktop drops its shortcut cache on a focus handoff. Back in the
+  // page with the same text still highlighted, hand it over again.
+  function onFocus(e) {
+    const was = kept;
+    kept = null;
+    if (!e.isTrusted || !active || !was || dragging || document.visibilityState === "hidden") return;
+    const now = readSelection();
+    if (!now || selectAll || !sameSelection(was, now)) return;
+    sel = now;
+    announce(now, true);
   }
   const pageExit = () => clearVisibleSelection();
   const listeners = [
@@ -323,6 +344,7 @@
     active = true;
     for (const [t, f] of listeners) document.addEventListener(t, f, { capture: true, passive: true });
     window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
     window.addEventListener("pagehide", pageExit);
     restoreHighlights();
   }
@@ -332,6 +354,7 @@
     active = false;
     for (const [t, f] of listeners) document.removeEventListener(t, f, { capture: true });
     window.removeEventListener("blur", onBlur);
+    window.removeEventListener("focus", onFocus);
     window.removeEventListener("pagehide", pageExit);
     clearVisibleSelection();
     writeSources.clear();

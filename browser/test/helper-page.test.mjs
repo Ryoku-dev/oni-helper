@@ -501,3 +501,24 @@ test("the same text selected again after a dismiss shows the pill again", async 
   await settle();
   assert.deepEqual(p.sent.map((m) => m.type), ["selection", "selection", "selection"]);
 });
+
+test("the same selection is handed back for the shortcut when the page regains focus", async () => {
+  const p = await ready({ enabled: true, disabledSites: [] });
+  const area = p.field("textarea", { value: "example text" });
+  drag(p, area, 0, 7);
+  await settle();
+  p.fire("blur");
+  assert.deepEqual(p.sent.map((m) => m.type), ["selection", "clear"]);
+  p.fire("focus");
+  assert.deepEqual(p.sent.map((m) => m.type), ["selection", "clear", "selection"]);
+  const back = p.sent.at(-1);
+  assert.equal(back.cache, true, "the shortcut copy asked for a pill");
+  assert.equal(back.text, "example");
+  assert.equal(p.sent[0].cache, false);
+  // Nothing is handed back when the highlight changed while away.
+  p.fire("blur");
+  area.setSelectionRange(1, 4);
+  p.fire("focus");
+  p.fire("focus");
+  assert.equal(p.sent.filter((m) => m.type === "selection").length, 2);
+});

@@ -538,3 +538,33 @@ func TestBrowserStatusSaysWhenTheFocusedWindowCannotBeRead(t *testing.T) {
 		t.Fatalf("the reason outlived a readable focus: %q", got)
 	}
 }
+
+// The page hands its still-highlighted text back after a focus handoff: the
+// shortcut can quote it again, and no pill rises.
+func TestBrowserSelectionKeptForTheShortcutAfterFocusReturns(t *testing.T) {
+	newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true)
+	h.focused = func() oniHelperWindow { return oniHelperWindow{App: "firefox", Pid: 77} }
+	send := func(msg string) {
+		t.Helper()
+		if _, err := oniHelperBrowser(t, d, 77, `{"host":"firefox-77","msg":`+msg+`}`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(`{"type":"selection","tab":3,"text":"sample","url":"https://example.org/"}`)
+	send(`{"type":"clear","tab":3,"reason":"focus"}`)
+	if h.browser != nil {
+		t.Fatal("a focus clear left the shortcut cache")
+	}
+	seq := oniHelperTopicFrame(t, h).Seq
+	send(`{"type":"selection","cache":true,"tab":3,"text":"sample","url":"https://example.org/"}`)
+	if f := oniHelperTopicFrame(t, h); f.Surface != "none" || f.Seq != seq {
+		t.Fatalf("a cache-only report raised a surface: %+v", f)
+	}
+	if err := h.open(); err != nil {
+		t.Fatal(err)
+	}
+	if f := oniHelperTopicFrame(t, h); f.Selection.Text != "sample" || f.Selection.Source != "browser" {
+		t.Fatalf("open lost the quote: %+v", f.Selection)
+	}
+}

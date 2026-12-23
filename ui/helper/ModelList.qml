@@ -217,7 +217,6 @@ Bubble {
                             fill: r.cur ? Look.cursorRow : "transparent"
                             Accessible.role: Accessible.MenuItem
                             Accessible.name: r.modelData.name + (r.sub ? ", " + r.sub : "") + (r.modelData.vision ? ", " + I18n.tr("reads pictures") : "") + (r.modelData.tools ? ", " + I18n.tr("uses tools") : "")
-                            Accessible.disabled: !!r.modelData.disabled
                             Accessible.onPressAction: root.choose(r.modelData.id)
                             MouseArea {
                                 anchors.fill: parent

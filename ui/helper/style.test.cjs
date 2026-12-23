@@ -153,3 +153,19 @@ test('the model chip stays quiet while its menu is open', () => {
     assert.match(chip, /part: "chip"/);
     assert.match(chip, /fill: Lithic\.stateFill\(Lithic\.paint\("chip"\), root\.ink, root\.hovered \|\| root\.open, false\)/);
 });
+
+// a failed answer says what happened; its card holds Retry, the one solid
+// action, and Choose another model, which opens the popup's model menu and
+// asks again on the pick
+test('the error card offers Retry and another model, never Ryoni settings', () => {
+    const turn = fs.readFileSync(path.join(__dirname, 'Turn.qml'), 'utf8');
+    const card = turn.slice(turn.indexOf('// what went wrong'), turn.indexOf('// who wrote it'));
+    assert.match(card, /text: I18n\.tr\("Retry"\)[\s\S]*?tier: "accent"[\s\S]*?onClicked: root\.regenerate\(\)/);
+    assert.match(card, /text: I18n\.tr\("Choose another model"\)[\s\S]*?tier: "quiet"[\s\S]*?onClicked: root\.model\(\)/);
+    assert.match(turn, /id: splitAction[\s\S]*?visible: root\.last && !root\.failed/);
+    const win = fs.readFileSync(path.join(__dirname, 'AnswerWindow.qml'), 'utf8');
+    assert.match(win, /if \(root\.failed\) out\.push\("regen", "choose"\);/);
+    assert.match(win, /case "choose": root\.settings\(\); break;/);
+    const host = fs.readFileSync(path.join(__dirname, 'HelperHost.qml'), 'utf8');
+    assert.match(host, /const retry = win\.view === "window" && win\.phase === "error";[\s\S]*?else if \(retry\) \{[\s\S]*?win\.helper\.call\("regenerate", \{\}, win\.settleCall\)/);
+});

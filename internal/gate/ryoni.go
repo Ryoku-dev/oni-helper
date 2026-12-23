@@ -204,7 +204,9 @@ func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (
 }
 
 func readRyoni(r io.Reader, delta func(string)) (string, error) {
-	invalid := wire.NewError(wire.CodeUnavailable, "Ryoni did not return a complete answer. Check your model in Ryoni settings.")
+	// Say what happened. The popup offers another model beside the words,
+	// so they never send the person to Ryoni's settings.
+	invalid := wire.NewError(wire.CodeUnavailable, "Ryoni sent a reply Oni Helper could not read.")
 	var text strings.Builder
 	finished := false
 	in := bufio.NewScanner(io.LimitReader(r, responseLimit+1))
@@ -236,8 +238,13 @@ func readRyoni(r io.Reader, delta func(string)) (string, error) {
 		text.WriteString(part.Delta)
 		delta(part.Delta)
 	}
-	if in.Err() != nil || !finished || text.Len() == 0 {
+	switch {
+	case in.Err() != nil:
 		return "", invalid
+	case !finished:
+		return "", wire.NewError(wire.CodeUnavailable, "Ryoni stopped before the answer was complete.")
+	case text.Len() == 0:
+		return "", wire.NewError(wire.CodeUnavailable, "Ryoni sent an empty answer.")
 	}
 	return text.String(), nil
 }

@@ -59,5 +59,10 @@ esac
 		} else if err == nil || mode == "error" && !strings.Contains(err.Error(), "sign in") || mode == "hung" && err != context.Canceled {
 			t.Fatalf("%s returned %v", mode, err)
 		}
+		// a broken reply says what happened; the popup offers another model, not Ryoni's settings
+		if want := map[string]string{"partial": "stopped before the answer was complete", "broken": "could not read"}[mode]; want != "" &&
+			(!strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "settings")) {
+			t.Fatalf("%s said %q", mode, err)
+		}
 	}
 }

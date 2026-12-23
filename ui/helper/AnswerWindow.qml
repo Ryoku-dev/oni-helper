@@ -80,7 +80,8 @@ Bubble {
             if (root.write && String(root.lastTurn.text || "") !== "") out.push("acopy");
             if (Number(root.lastTurn.alts || 1) > 1) out.push("prev", "next");
             if (String(root.lastTurn.prompt || "") !== "") out.push("edit");
-            out.push("regen", "regen:menu");
+            if (root.failed) out.push("regen", "choose");
+            else out.push("regen", "regen:menu");
             out.push("primary");
             if (root.write) out.push("insert");
             out.push("speak");
@@ -176,6 +177,7 @@ Bubble {
         case "edit": root.startEdit(String(root.lastTurn.prompt || "")); break;
         case "regen": if (root.writing) root.stop(); else root.regenerate(); break;
         case "regen:menu": root.regenerateMenu(); break;
+        case "choose": root.settings(); break;
         case "primary": root.primaryAction(); break;
         case "insert": root.insert(); break;
         case "speak": root.speak(); break;
@@ -212,6 +214,7 @@ Bubble {
         if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
             if (root.cursor !== "" && root.ring) root.activate(root.cursor);
             else if (root.hasAnswer && k !== Qt.Key_Space) root.primaryAction();
+            else if (root.failed && k !== Qt.Key_Space) root.regenerate();
             return true;
         }
         // Start typing anywhere on an answer. Leave shortcuts, navigation

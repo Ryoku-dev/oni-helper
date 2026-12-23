@@ -119,6 +119,32 @@ Column {
                     elide: Text.ElideNone
                 }
             }
+            // Retry is the card's one solid action; another model is a step away
+            Row {
+                visible: root.last
+                x: errGlyph.width + Math.round(9 * root.s) - Math.round(12 * root.s)
+                spacing: Math.round(6 * root.s)
+                Chip {
+                    text: I18n.tr("Retry")
+                    glyph: "refresh"
+                    tier: "accent"
+                    h: 30
+                    px: 12
+                    lit: root.lit("regen")
+                    focusShown: lit
+                    onClicked: root.regenerate()
+                }
+                Chip {
+                    text: I18n.tr("Choose another model")
+                    trailing: "expand_more"
+                    tier: "quiet"
+                    h: 30
+                    px: 12
+                    lit: root.lit("choose")
+                    focusShown: lit
+                    onClicked: root.model()
+                }
+            }
         }
     }
 
@@ -235,7 +261,7 @@ Column {
             SplitAction {
                 id: splitAction
                 anchors.verticalCenter: parent.verticalCenter
-                visible: root.last
+                visible: root.last && !root.failed
                 streaming: root.writing
                 failed: root.failed
                 escHint: root.escHint

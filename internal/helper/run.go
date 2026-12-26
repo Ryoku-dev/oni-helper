@@ -343,6 +343,10 @@ func (s *Service) answer(ctx context.Context, r *run, req gate.Completion) {
 			}
 		}
 	}
+	req.From = func(name, provider string) {
+		flush()
+		s.emit(r, wire.HelperEvent{Kind: wire.HelperEventStart, Model: label, ModelName: name, ProviderName: provider})
+	}
 	res, err := s.o.Gate.Complete(ctx, req, func(d string) {
 		mu.Lock()
 		pending.WriteString(d)

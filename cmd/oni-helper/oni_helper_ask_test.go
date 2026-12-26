@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -27,6 +28,10 @@ cat > "$dir/in-$n"
 plan='{"plan":{"id":"p_1","title":"Hide the bar","yes":"Hide","rows":[{"label":"Bar on DELL","from":"On","to":"Off"}],"total":1,"note":"","drawn":false}}'
 case $(cat "$dir/mode" 2>/dev/null) in
 words) echo '{"delta":"There is no such setting."}' ;;
+ember*) grep -q '"names":true' "$dir/in-$n" && echo '{"from":"Ryoku Ember · your plan"}'; case $(cat "$dir/mode") in
+	*fail) echo '{"error":"No connection to the model."}'; exit 1 ;;
+	*hang) : > "$dir/started"; exec /bin/sleep 30 ;;
+	esac; echo '{"delta":"There is no such setting."}' ;;
 fail) echo '{"error":"No connection to the model."}'; exit 1 ;;
 show) echo '{"tool":"settings_show","ok":true}'; echo '{"show":{"title":"1 setting","items":[{"label":"Bar","detail":"Displays","target":"displays/bar"}],"note":"This model can show settings, not change them."}}' ;;
 found) echo '{"show":{"title":"1 setting","items":[{"label":"Bar","detail":"Displays","target":"displays/bar"}]}}'; echo "$plan" ;;
@@ -408,6 +413,64 @@ func TestRetryGoesToTheModelTheOpenAnswerNames(t *testing.T) {
 				t.Fatalf("%d sent, want one to %s: %.200s", len(sent), c.goes, sent)
 			}
 		})
+	}
+}
+
+// Ryoni Auto is a choice, not a model: the line under the answer names who gave it.
+func TestAnAnswerIsSignedByTheModelThatGaveIt(t *testing.T) {
+	const models = `[{"harness":"ryoni","provider":"pool","model":"auto","name":"Ryoni Auto","default":true,"why":""}]`
+	for _, app := range []bool{false, true} {
+		for _, c := range []struct{ mode, state, name, by string }{
+			{"ember", "done", "Ryoku Ember", "your plan"},
+			{"emberfail", "error", "Ryoku Ember", "your plan"},
+			{"emberhang", "cancelled", "Ryoku Ember", "your plan"},
+			{"words", "done", "Ryoni Auto", "pool"},
+		} {
+			t.Run(fmt.Sprintf("%s app=%v", c.mode, app), func(t *testing.T) {
+				d, h, fake := newAskTest(t)
+				fake.set(t, "models", models)
+				fake.set(t, "mode", c.mode)
+				askHub(t, fake, `echo '{"state":"signed_out"}'`)
+				h.readText = func(bool) (string, error) { return "a private sentence", nil }
+				call := func(op, args string) {
+					t.Helper()
+					if _, err := oniHelperCall(t, d, op, args); err != nil {
+						t.Fatal(op, err)
+					}
+				}
+				signed := func(pages int) {
+					t.Helper()
+					if c.mode == "emberhang" {
+						oniHelperWaitFrame(t, h, "the name while it writes", func(f oniHelperFrame) bool {
+							return len(f.Pages) == pages && askPage(f).ModelName == c.name && askPage(f).State != "cancelled"
+						})
+						call("cancel", "")
+					}
+					page := askPage(oniHelperWaitFrame(t, h, c.state, func(f oniHelperFrame) bool { return len(f.Pages) == pages && askPage(f).State == c.state }))
+					if page.ModelName != c.name || page.ProviderName != c.by {
+						t.Fatalf("answer %d is signed %q · %q, want %q · %q", pages, page.ModelName, page.ProviderName, c.name, c.by)
+					}
+				}
+				choose := func() {
+					h.reloadMenu(h.epoch)
+					call("setTarget", `{"harness":"ryoni","provider":"pool","model":"auto"}`)
+				}
+				if app {
+					call("ask", `{"app":"settings"}`)
+					choose()
+					call("run", `{"prompt":"where is the bar"}`)
+				} else {
+					call("toggle", "")
+					choose()
+					call("run", `{"action":"explain"}`)
+				}
+				signed(1)
+				if c.mode != "emberhang" {
+					call("regenerate", "{}")
+					signed(2)
+				}
+			})
+		}
 	}
 }
 

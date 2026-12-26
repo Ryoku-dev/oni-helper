@@ -133,8 +133,8 @@ func (r router) Complete(ctx context.Context, c gate.Completion, delta func(stri
 	}
 	c.Model = ""
 	res, err := g.Complete(ctx, c, delta)
-	// the answer is labelled with the name the menu showed
-	if name != "" {
+	// the answer is labelled with the name the menu showed, unless Ryoni said who gave it
+	if name != "" && res.ModelName == res.Model {
 		res.ModelName = name
 	}
 	return res, err

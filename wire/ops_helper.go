@@ -246,7 +246,8 @@ const (
 // that gave it and the tokens it cost; error carries a sentence and a
 // code (cancelled when the person stopped it). Model and Provider are ids,
 // ModelName and ProviderName what to show: on start the model asked for
-// ("Auto" and "Oni" for Auto or a route), on done the one that answered.
+// ("Auto" and "Oni" for Auto or a route), and start comes again when Ryoni
+// says which one it opened; on done the one that answered.
 type HelperEvent struct {
 	Run          string `json:"run"`
 	Thread       string `json:"thread"`

@@ -27,6 +27,8 @@ type Completion struct {
 	// what it shows.
 	App  *wire.HelperApp
 	Step func(wire.HelperStep)
+	// From hears which model really answers, once Ryoni knows.
+	From func(name, provider string)
 }
 
 type CompletionResult struct {

@@ -201,7 +201,8 @@ func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (
 		Target
 		Messages []message `json:"messages"`
 		Tools    any       `json:"tools,omitempty"`
-	}{Target{g.harness, g.provider, g.model}, encodeMessages(c.Messages), tools})
+		Names    bool      `json:"names"`
+	}{Target{g.harness, g.provider, g.model}, encodeMessages(c.Messages), tools, true})
 	if err != nil || len(raw) > 16<<20 {
 		return out, wire.NewError(wire.CodeTooLarge, "The question is too large for Ryoni.")
 	}
@@ -235,7 +236,13 @@ func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (
 		writer.Close()
 		finished <- err
 	}()
-	text, problem := readRyoni(reader, delta, step)
+	out = CompletionResult{Model: g.model, ModelName: g.model, Provider: g.provider, ProviderName: g.provider}
+	text, problem := readRyoni(reader, delta, step, func(from string) {
+		out.ModelName, out.ProviderName, _ = strings.Cut(from, " · ")
+		if c.From != nil {
+			c.From(out.ModelName, out.ProviderName)
+		}
+	})
 	reader.Close()
 	if problem != nil && ctx.Err() == nil {
 		cancel()
@@ -253,7 +260,8 @@ func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (
 	if waitErr != nil {
 		return out, wire.NewError(wire.CodeUnavailable, "Ryoni stopped before the answer was complete.")
 	}
-	return CompletionResult{Text: text, Model: g.model, ModelName: g.model, Provider: g.provider, ProviderName: g.provider}, nil
+	out.Text = text
+	return out, nil
 }
 
 var frameCode = regexp.MustCompile(`^[a-z][a-z-]{0,31}$`)
@@ -302,8 +310,8 @@ func (a App) valid() bool {
 }
 
 // readRyoni reads the engine's frames. step is nil outside an app's job, where
-// only words may come back.
-func readRyoni(r io.Reader, delta func(string), step func(wire.HelperStep)) (string, error) {
+// only words may come back. from hears who answers, in Ryoni's own words.
+func readRyoni(r io.Reader, delta func(string), step func(wire.HelperStep), from func(string)) (string, error) {
 	// Say what happened. The popup offers another model beside the words,
 	// so they never send the person to Ryoni's settings.
 	invalid := wire.NewError(wire.CodeUnavailable, "Ryoni sent a reply Oni Helper could not read.")
@@ -313,13 +321,20 @@ func readRyoni(r io.Reader, delta func(string), step func(wire.HelperStep)) (str
 	in.Buffer(nil, 2<<20)
 	for in.Scan() {
 		var part struct {
-			Delta, Error, Code, Tool string
-			Done                     bool
-			Plan                     *wire.HelperPlan
-			Show                     *wire.HelperShow
+			Delta, Error, Code, Tool, From string
+			Done                           bool
+			Plan                           *wire.HelperPlan
+			Show                           *wire.HelperShow
 		}
 		if finished || json.Unmarshal(in.Bytes(), &part) != nil {
 			return "", invalid
+		}
+		if part.From != "" {
+			// a name that cannot be shown is no reason to lose the answer
+			if wire.HelperWords(part.From, 1, 300) {
+				from(part.From)
+			}
+			continue
 		}
 		if part.Error != "" {
 			if len(part.Error) > 300 || strings.IndexFunc(part.Error, unicode.IsControl) >= 0 {

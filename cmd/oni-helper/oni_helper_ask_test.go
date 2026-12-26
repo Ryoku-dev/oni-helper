@@ -357,6 +357,42 @@ func TestAReadyModelThatFailedKeepsTheNextWords(t *testing.T) {
 	}
 }
 
+// The name in the window can change in the moment of sending: the words then
+// go nowhere, not to the new one.
+func TestWordsOnlyGoToTheModelTheWindowNamed(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	if err := os.WriteFile(filepath.Join(fake.dir, "ryoku-hub"), []byte("#!/bin/sh\necho '{\"connected\":true,\"reason\":\"not_entitled\"}'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fake.set(t, "models", `[{"harness":"ryoni","provider":"pool","model":"auto","name":"Ryoni Auto","default":true,"why":""}]`)
+	fake.set(t, "mode", "words")
+	h.readText = func(bool) (string, error) { return "a private sentence", nil }
+	const auto, ember = `"ryoni/pool/auto"`, `"ryoni/ember/ember"`
+	for _, open := range []string{"ask", "toggle"} {
+		if _, err := oniHelperCall(t, d, open, `{"app":"settings","context":{}}`); err != nil {
+			t.Fatal(err)
+		}
+		oniHelperWaitFrame(t, h, "the ready model", func(f oniHelperFrame) bool { return f.Status.Instead != nil })
+		for _, c := range []struct{ method, args string }{
+			{"run", `{"action":"ask","prompt":"bigger","shown":%s}`},
+			{"followup", `{"prompt":"bigger still","shown":%s}`},
+			{"regenerate", `{"shown":%s}`},
+		} {
+			before := len(fake.sent(t))
+			if _, err := oniHelperCall(t, d, c.method, strings.Replace(c.args, "%s", ember, 1)); err == nil || !strings.HasPrefix(err.Error(), "The model changed.") {
+				t.Fatalf("%s %s under another name: %v", open, c.method, err)
+			}
+			if _, err := oniHelperCall(t, d, c.method, strings.Replace(c.args, "%s", auto, 1)); err != nil {
+				t.Fatal(open, c.method, err)
+			}
+			oniHelperWaitFrame(t, h, "the answer", func(f oniHelperFrame) bool { return askPage(f).State == "done" })
+			if sent := fake.sent(t); len(sent) != before+1 || !strings.Contains(sent[before], `"model":"auto"`) {
+				t.Fatalf("%s %s sent %d: %.200s", open, c.method, len(sent)-before, sent[len(sent)-1])
+			}
+		}
+	}
+}
+
 func TestAskPlanYesAndPutBack(t *testing.T) {
 	d, h, fake := newAskTest(t)
 	h.readText = func(bool) (string, error) { return "a password on the clipboard", nil }

@@ -209,6 +209,8 @@ ShellRoot {
                 // a ready model takes typed questions, under its own name
                 test.check(win.view === "composer" && win.setupLine === "" && win.modelName === "Ryoni Auto",
                     "the box is not ready to type: " + win.setupLine + " / " + win.modelName);
+                test.check(oni.named("run", { prompt: "x" }).shown === "ryoni/pool/auto" && !oni.named("dismiss").shown,
+                    "a question goes without the name in the box");
                 // a one-press action would send before the name was read
                 win.run("explain", win.stageTo, {});
                 test.check(win.view === "composer" && win.setupLine === "Sign in to use Ember", "a one-press action went past the reason");

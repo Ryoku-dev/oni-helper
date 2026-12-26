@@ -637,7 +637,12 @@ PanelWindow {
             } else {
                 win.expectPage = -1;
                 win.note(String(error || I18n.tr("Oni could not start the answer.")), false);
-                win.fold(win.pillUp ? "pill" : "");
+                // typed words go back to the box they came from
+                if (args.prompt) {
+                    win.helper.drafts = Object.assign({}, win.helper.drafts, { [win.draftKey]: args.prompt });
+                    win.unfold("composer", win.stageBox);
+                    win.takeKeys();
+                } else win.fold(win.pillUp ? "pill" : "");
             }
         });
         if (dict) win.openDict(from);
@@ -839,7 +844,7 @@ PanelWindow {
             if (!ok) win.note(String(error || I18n.tr("Could not change the model.")), false);
             else if (retry) {
                 win.expect("regen", "");
-                win.helper.call("regenerate", {}, win.settleCall);
+                win.helper.call("regenerate", { shown: id }, win.settleCall);
             } else if (answered) win.note(I18n.tr("Next answers use %1. Regenerate to try it here.").arg(name), false);
         });
     }

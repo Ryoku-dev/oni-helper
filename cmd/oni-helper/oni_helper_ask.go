@@ -248,6 +248,10 @@ func (h *oniHelper) startJob(epoch uint64, req oniHelperRunRequest) (int, error)
 		h.mu.Unlock()
 		return 0, errOniHelperOff
 	}
+	if err := h.namedLocked(req.Shown, req.Model, req.Prompt); err != nil {
+		h.mu.Unlock()
+		return 0, err
+	}
 	args := oniHelperRunArgs{Action: "ask", Prompt: req.Prompt, Model: req.Model, App: &wire.HelperApp{ID: h.ask.app.ID, Context: h.ask.context}}
 	stop := h.runStop
 	h.dropWaitingLocked()
@@ -499,7 +503,7 @@ func (h *oniHelper) endJobLocked(app gate.App, verb, plan, thread string, result
 	if page != &h.frame.Pages[len(h.frame.Pages)-1] {
 		h.leaveJobsLocked()()
 	} else if verb == "apply" && result.Again {
-		h.background(func() { _, _ = h.regenerate("", "", "") })
+		h.background(func() { _, _ = h.regenerate("", "", "", "") })
 	}
 	h.publishLocked()
 }

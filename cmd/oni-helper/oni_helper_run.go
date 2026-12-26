@@ -93,6 +93,7 @@ type oniHelperRunRequest struct {
 	Image    string   `json:"image"`
 	ImageSeq uint64   `json:"imageSeq"`
 	PageSeq  uint64   `json:"pageSeq"`
+	Shown    string   `json:"shown"`
 }
 
 func (h *oniHelper) query(ctx context.Context, stdin []byte, failure string, args ...string) ([]byte, error) {
@@ -145,6 +146,10 @@ func (h *oniHelper) startRun(req oniHelperRunRequest) (int, error) {
 	if !h.current(epoch) {
 		h.mu.Unlock()
 		return 0, errOniHelperOff
+	}
+	if err := h.namedLocked(req.Shown, req.Model, req.Prompt); err != nil {
+		h.mu.Unlock()
+		return 0, err
 	}
 	// A delayed Send must never pick up a newer image.
 	if req.ImageSeq != 0 {
@@ -243,7 +248,7 @@ func (h *oniHelper) runImages(req oniHelperRunRequest) ([]oniHelperImage, error)
 // the last question asked again in other words: another answer to the same
 // turn. The thread's first question has no earlier turn to keep, so its edit
 // starts the thread again on the same selection.
-func (h *oniHelper) followup(prompt, model string, edit bool) (int, error) {
+func (h *oniHelper) followup(prompt, model, shown string, edit bool) (int, error) {
 	epoch, err := h.access()
 	if err != nil {
 		return 0, err
@@ -264,6 +269,10 @@ func (h *oniHelper) followup(prompt, model string, edit bool) (int, error) {
 	last := h.frame.Pages[len(h.frame.Pages)-1]
 	if model == "" {
 		model = last.pick
+	}
+	if err := h.namedLocked(shown, model, prompt); err != nil {
+		h.mu.Unlock()
+		return 0, err
 	}
 	args := oniHelperRunArgs{Action: "ask", Prompt: prompt, Thread: h.frame.Thread, Model: model}
 	turn := last.Turn + 1
@@ -300,7 +309,7 @@ func (h *oniHelper) followup(prompt, model string, edit bool) (int, error) {
 // the later turns on its answer. A language asks a translation's first
 // answer again in that language: the selection in a new thread, as an
 // edited first question is.
-func (h *oniHelper) regenerate(model, language, title string) (int, error) {
+func (h *oniHelper) regenerate(model, shown, language, title string) (int, error) {
 	epoch, err := h.access()
 	if err != nil {
 		return 0, err
@@ -315,6 +324,10 @@ func (h *oniHelper) regenerate(model, language, title string) (int, error) {
 		return 0, errOniHelperNoAnswer
 	}
 	last := h.frame.Pages[len(h.frame.Pages)-1]
+	if err := h.namedLocked(shown, model, last.Prompt); err != nil {
+		h.mu.Unlock()
+		return 0, err
+	}
 	// A first answer refused before Ryoni kept a thread (a model that cannot
 	// answer) is asked again from the selection, so Retry and another model work.
 	fresh := h.frame.Thread == ""
@@ -349,6 +362,25 @@ func (h *oniHelper) regenerate(model, language, title string) (int, error) {
 	return index, nil
 }
 
+// modelLocked is the model that takes a question nobody named one for. Only
+// words the person typed below the ready model's name go there; a one-press
+// action stays with Ember and its reason.
+func (h *oniHelper) modelLocked(prompt string) string {
+	if m := h.frame.Status.Instead; m != nil && prompt != "" {
+		return m.ID
+	}
+	return h.frame.Model
+}
+
+// namedLocked refuses a question that would go to another model than the one
+// the window named when it was sent.
+func (h *oniHelper) namedLocked(shown, model, prompt string) error {
+	if shown == "" || model != "" || shown == h.modelLocked(prompt) || prompt == "" && h.frame.Status.Instead != nil {
+		return nil
+	}
+	return errors.New("The model changed. Look at its name, then ask again.")
+}
+
 // beginPageLocked adds a writing page and starts its run. The caller stops
 // the run that was writing before, after unlocking.
 func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn int) int {
@@ -373,10 +405,9 @@ func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn in
 	if args.Regenerate {
 		page.pick = args.Model
 	}
-	// only words the person typed below the model's name; a one-press action
-	// stays with Ember and its reason
-	if m := h.frame.Status.Instead; m != nil && args.Model == "" && args.Prompt != "" {
-		args.Model = m.ID
+	// named here, so a choice changed while this starts cannot take it
+	if args.Model == "" {
+		args.Model = h.modelLocked(args.Prompt)
 	}
 	h.frame.Pages = append(h.frame.Pages, page)
 	index := len(h.frame.Pages) - 1

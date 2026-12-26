@@ -48,8 +48,12 @@ Scope {
         onDisconnected: oni.take(null)
     }
 
+    // a question goes with the model its window names, which the daemon holds it to
+    function named(method, args) {
+        return ["run", "followup", "regenerate"].indexOf(method) < 0 ? args || {} : Object.assign({ shown: oni.model }, args);
+    }
     function call(method, args, cb) {
-        connection.call(method, args || {}, (ok, value, error) => {
+        connection.call(method, oni.named(method, args), (ok, value, error) => {
             if (!ok && error && !cb)
                 oni.say(String(error));
             if (cb)

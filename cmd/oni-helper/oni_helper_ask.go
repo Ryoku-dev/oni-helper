@@ -507,7 +507,17 @@ func (h *oniHelper) endJobLocked(app gate.App, verb, plan, thread string, result
 	if page != &h.frame.Pages[len(h.frame.Pages)-1] {
 		h.leaveJobsLocked()()
 	} else if verb == "apply" && result.Again {
-		h.background(func() { _, _ = h.regenerate("", "", "", "") })
+		bubble := h.ask
+		h.background(func() {
+			_, err := h.regenerate("", "", "", "")
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			// nobody pressed this one, so nobody else says why it did not go
+			if err != nil && bubble != nil && h.ask == bubble {
+				h.setNoticeLocked(err.Error())
+				h.publishLocked()
+			}
+		})
 	}
 	h.publishLocked()
 }

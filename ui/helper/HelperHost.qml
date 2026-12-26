@@ -629,6 +629,9 @@ PanelWindow {
         win.pendingTurn = { kind: "run", prompt: args.prompt || "", title: args.prompt || args.title || id };
         win.expectPage = 1e9;
         const seq = win.seenSeq;
+        // opened first: a refusal can come before call() returns
+        if (dict) win.openDict(from);
+        else win.openWindow(from, args.prompt ? args.prompt : (a ? a.title : id));
         win.helper.call("run", args, (ok, value, error) => {
             if (win.closing || win.seenSeq !== seq) return;
             if (ok) {
@@ -645,8 +648,6 @@ PanelWindow {
                 } else win.fold(win.pillUp ? "pill" : "");
             }
         });
-        if (dict) win.openDict(from);
-        else win.openWindow(from, args.prompt ? args.prompt : (a ? a.title : id));
     }
     // as tall as what it holds, moved up when that would leave the screen
     function fitJob(height) {
@@ -660,6 +661,7 @@ PanelWindow {
         win.expectPage = 1e9;
         const seq = win.seenSeq;
         const from = win.stageTo;
+        win.openWindow(from, text);
         win.helper.call("run", { prompt: text }, (ok, value, error) => {
             if (win.closing || win.seenSeq !== seq) return;
             win.settleCall(ok, value, error);
@@ -669,7 +671,6 @@ PanelWindow {
             win.unfold("composer", win.stageBox);
             win.takeKeys();
         });
-        win.openWindow(from, text);
     }
     function openWindow(from, title) {
         win.pendingTitle = title || "";
@@ -715,8 +716,9 @@ PanelWindow {
         delete drafts[win.draftKey];
         win.helper.drafts = drafts;
     }
-    // a half-written question belongs to its selection, or to its app
-    readonly property string draftKey: win.job ? "ask:" + win.job.app : win.selText
+    // a half-written question belongs to its selection, or to its app; one about a
+    // picture only to the box it was typed in
+    readonly property string draftKey: win.job ? "ask:" + win.job.app : win.sel.hasImage ? "image:" + win.seenSeq : win.selText
     function openApps() {
         Quickshell.execDetached(["ryoku-shell", "hub", "open", "ryoku-apps"]);
         win.closeAll();
@@ -855,11 +857,7 @@ PanelWindow {
         if (win.context.screen) args.context = ["screen"];
         if (win.context.image) args.imageSeq = win.seenSeq;
         if (win.context.page) args.pageSeq = win.seenSeq;
-        if (!win.sel.hasImage) {
-            const drafts = Object.assign({}, win.helper.drafts);
-            delete drafts[win.selText];
-            win.helper.drafts = drafts;
-        }
+        win.forgetDraft();
         win.run("ask", win.stageTo, args);
     }
     function toggleContext(key) {
@@ -1251,7 +1249,7 @@ PanelWindow {
             leftLine: win.leftLine
             rtl: !!win.job && I18n.rtl
             Component.onCompleted: {
-                const d = !win.sel.hasImage && win.helper.drafts[win.draftKey];
+                const d = win.helper.drafts[win.draftKey];
                 if (d) fill(d);
             }
             onApps: win.openApps()
@@ -1323,7 +1321,9 @@ PanelWindow {
                 // a refused call hands the typed question back to the field
                 win.helper.call("followup", edit ? { prompt: text, edit: true } : { prompt: text }, (ok, value, error) => {
                     win.settleCall(ok, value, error);
-                    if (!ok && !edit && answer.follow.text === "") answer.follow.text = text;
+                    if (ok || answer.follow.text !== "") return;
+                    if (edit) answer.startEdit(text);
+                    else answer.follow.text = text;
                 });
             }
             onLink: url => Qt.openUrlExternally(url)

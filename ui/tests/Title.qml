@@ -4,10 +4,20 @@ import Quickshell
 import Lithic
 
 // A multi-line question shows its first line as the window's title, not its lines run together.
+// Then the service refuses: an edited question and one about a picture keep their words.
 ShellRoot {
     id: test
-    OniHelper { id: oni }
+    OniHelper {
+        id: oni
+        function call(method, args, cb) {
+            if (cb) cb(false, null, "The model is now Example. Ask again to use it.");
+        }
+    }
     property int seq: 1
+    function compose(selection) {
+        oni.take({ on: true, seq: test.seq++, surface: "composer", keyboard: true, anchor: { kind: "pointer", x: 550, y: 300 },
+            selection, status: { ready: true, model: "Example" }, actions: [], pages: [] });
+    }
     function show(text) {
         oni.take({ on: true, seq: test.seq++, surface: "window", keyboard: true,
             anchor: { kind: "pointer", x: 550, y: 300 },
@@ -47,7 +57,36 @@ ShellRoot {
         running: true
         onTriggered: {
             const win = oni.overlay;
-            if (!win || !win.sized || win.view !== "window" || win.stageT !== 1) return;
+            if (step === 5) {
+                // the box is closed, and the next is opened without the picture
+                if (win && win.view !== "") return;
+                test.compose({ mode: "read", text: "" });
+                step = 6;
+                return;
+            }
+            if (!win || !win.sized || win.stageT !== 1) return;
+            const box = step > 2 && test.find(win.contentItem, i => i.sendsLine !== undefined);
+            if (step === 3) {
+                if (win.view !== "composer" || !box) return;
+                win.sendQuestion("What is in it?");
+                step = 4;
+                return;
+            }
+            if (step === 4) {
+                if (win.view !== "composer" || !box) return;
+                test.check(box.text === "What is in it?", "a refused question about a picture is lost: " + box.text);
+                oni.take({ on: true, seq: test.seq++, surface: "none" });
+                step = 5;
+                return;
+            }
+            if (step === 6) {
+                if (win.view !== "composer" || !box) return;
+                test.check(box.text === "", "the next box has the words of another: " + box.text);
+                console.log("Oni title passed");
+                Qt.exit(0);
+                return;
+            }
+            if (win.view !== "window") return;
             if (step === 0) {
                 test.check(test.find(win.contentItem, i => i.text === "p1 one"), "the title is not the first line");
                 test.showFailed();
@@ -60,8 +99,12 @@ ShellRoot {
             test.check(ask, "the failed question is not shown");
             const answer = test.find(win.contentItem, i => i.cueGap !== undefined);
             test.check(answer && answer.cueGap >= 8 * win.s, "the scroll cue sits on the error card: " + (answer && answer.cueGap));
-            console.log("Oni title passed");
-            Qt.exit(0);
+            answer.startEdit("Why did it fail?");
+            answer.follow.send(answer.follow.text);
+            test.check(answer.editing && answer.follow.text === "Why did it fail?", "a refused edit is lost: " + answer.follow.text);
+            test.compose({ mode: "read", text: "", hasImage: true });
+            step = 3;
+            wait = 0;
         }
     }
 }

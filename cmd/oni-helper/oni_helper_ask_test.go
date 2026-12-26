@@ -638,6 +638,24 @@ func TestAskAgainAfterAYesThatAllowsAnAnswer(t *testing.T) {
 	}
 }
 
+// The question asked again by itself is held to the model too; refused, the bubble says so.
+func TestAskAgainByItselfSaysThatTheModelChanged(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	fake.set(t, "apply", "allow")
+	askPlanned(t, d, h)
+	// read, not only set: the list read in the background may land after this
+	fake.set(t, "models", `[{"harness":"pi","provider":"local","model":"b","name":"B"}]`)
+	h.reloadMenu(h.epoch)
+	h.mu.Lock()
+	h.frame.Model = "pi/local/b"
+	h.mu.Unlock()
+	decide(t, d, true)
+	f := oniHelperWaitFrame(t, h, "the reason", func(f oniHelperFrame) bool { return f.Notice != "" })
+	if f.Notice != "The model is now B. Ask again to use it." || len(f.Pages) != 1 {
+		t.Fatalf("notice %q, %d pages", f.Notice, len(f.Pages))
+	}
+}
+
 func TestAskPlanTakesThePlaceOfWhatWasFound(t *testing.T) {
 	d, h, fake := newAskTest(t)
 	fake.set(t, "mode", "found")

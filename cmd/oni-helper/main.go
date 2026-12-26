@@ -288,6 +288,7 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	renew(home)
 	config, err := os.UserConfigDir()
 	if err != nil {
 		return err

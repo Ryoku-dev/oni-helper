@@ -1,8 +1,10 @@
 """Install the standalone helper for the current Ryoku user."""
 
 import argparse
+import fcntl
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -62,6 +64,10 @@ def apply(install, add_shortcuts, no_start):
     for directory in (SHARE, SHARE / "ui", BROWSER):
         if directory.is_symlink():
             raise SystemExit(f"Refusing to install through a symbolic link at {directory}")
+    # Ryoni's window and the service both renew this copy, at login perhaps at once. The second
+    # one waits, or it would take the first one's new files for edited ones.
+    lock = os.open(HOME, os.O_RDONLY)
+    fcntl.flock(lock, fcntl.LOCK_EX)
     check_file(RECEIPT)
     if not install and not RECEIPT.exists():
         return
@@ -129,7 +135,9 @@ def apply(install, add_shortcuts, no_start):
         path.unlink(missing_ok=True)
     if install:
         record = {"files": {str(path.relative_to(HOME)): digest(data) for path, data in files.items()},
-                  "shortcuts": binds, "revision": revision()}
+                  "shortcuts": binds, "revision": revision(),
+                  # Ryoni's own copy, which the service may renew from Ryoni
+                  "bundled": PREBUILT.is_file() and (ROOT / "REVISION").is_file()}
         write(RECEIPT, json.dumps(record, indent=2).encode(), 0o600)
     if not install:
         RECEIPT.unlink()

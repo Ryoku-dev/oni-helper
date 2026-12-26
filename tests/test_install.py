@@ -96,6 +96,8 @@ binds {{
         self.invoke("--no-start", "--shortcuts")
         self.assertTrue(os.access(self.binary, os.X_OK))
         self.assertFalse((self.ui.parent / "tests").exists())
+        # built here, so the service must not take it back to Ryoni's copy
+        self.assertIs(json.loads((self.ui.parents[1] / ".install.json").read_text())["bundled"], False)
         face = "helper/faces/lightbulb.png"
         self.assertEqual((self.ui.parent / face).read_bytes(), (ROOT / "ui" / face).read_bytes())
         self.assertEqual(self.ui.read_bytes(), (ROOT / "ui/shell.qml").read_bytes())
@@ -139,6 +141,7 @@ binds {{
         self.assertTrue(os.access(self.binary, os.X_OK))
         receipt = json.loads((self.ui.parents[1] / ".install.json").read_text())
         self.assertEqual(receipt.get("revision"), revision)
+        self.assertIs(receipt["bundled"], True)
 
     def test_a_prebuilt_copy_without_a_revision_file_still_names_the_commit(self):
         # Ryoni compares this record with the bundle it carries. A blank one

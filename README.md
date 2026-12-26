@@ -67,7 +67,7 @@ ui/tests/smoke.sh [niri|umbriel]
 RYOKU_DESKTOP=<desktop checkout> tests/shortcut-smoke.sh [niri|umbriel]
 ```
 
-The two smoke tests use isolated homes and a private niri on Xvfb; with `umbriel` they run inside an Umbriel nested in it. They need the Ryoku QML libraries, Xvfb, xauth, xdotool, wtype, dbus-run-session and systemd-analyze, plus Umbriel for its runs. The shortcut test builds `ryoku-hub` and the window-manager provider from the desktop checkout, renders its shipped config, installs with `--shortcuts`, checks that Right Alt stays free, opens Oni with the shortcut, submits a question to a local test server and checks that uninstall removes the shortcuts.
+The two smoke tests use isolated homes and a private niri on Xvfb (`ui/tests/smoke.sh` uses a headless Weston where there is no Xvfb, and runs its `surfaces`, `talk` and `ask` parts side by side; name one after the compositor to run it alone); with `umbriel` they run inside an Umbriel nested in it. They need the Ryoku QML libraries, Xvfb, xauth, xdotool, wtype, dbus-run-session and systemd-analyze, plus Umbriel for its runs. The shortcut test builds `ryoku-hub` and the window-manager provider from the desktop checkout, renders its shipped config, installs with `--shortcuts`, checks that Right Alt stays free, opens Oni with the shortcut, submits a question to a local test server and checks that uninstall removes the shortcuts.
 
 ## Source history
 

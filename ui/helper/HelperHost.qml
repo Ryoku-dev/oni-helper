@@ -110,6 +110,7 @@ PanelWindow {
     readonly property bool stays: win.jobStage !== "" && (win.jobStage === "looking" || !!(win.shown && win.shown.plan))
     // the pointer left a staying job for the app: the keyboard goes with it
     property bool keysLent: false
+    onStaysChanged: if (win.stays) win.keysLent = false
 
     // ── what shows
     property string view: ""                 // pill | composer | window | dict | shrunk

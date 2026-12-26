@@ -287,38 +287,10 @@ Bubble {
                     more: root.plan && !root.plan.drawn ? Job.more(root.plan) : 0
                     quiet: root.stage !== "plan"
                     rtl: root.rtl
-                }
-                Shape {
-                    visible: root.stage === "plan" && !!(root.plan && root.plan.note)
-                    width: parent.width
-                    height: noteText.implicitHeight + Math.round(18 * root.s)
-                    part: "card"
-                    fill: Lithic.alpha(Lithic.amber, 0.1)
-                    strokeColor: Lithic.alpha(Lithic.amber, 0.55)
-                    strokeWidth: 1
-                    Symbol {
-                        id: warn
-                        anchors.left: parent.left
-                        anchors.leftMargin: Math.round(10 * root.s)
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: "warning"
-                        size: 17
-                        ink: Lithic.amber
-                        chosen: Look.fillChosen
-                    }
-                    Text2 {
-                        id: noteText
-                        anchors.left: warn.right
-                        anchors.right: parent.right
-                        anchors.leftMargin: Math.round(8 * root.s)
-                        anchors.rightMargin: Math.round(10 * root.s)
-                        anchors.verticalCenter: parent.verticalCenter
-                        horizontalAlignment: Text.AlignLeft
-                        text: root.plan ? String(root.plan.note || "") : ""
-                        px: 13
-                        wrapMode: Text.Wrap
-                        elide: Text.ElideNone
-                    }
+                    // what stands under the rows stays in view too
+                    maxList: Math.max(Math.round(40 * root.s), root.maxHeight - head.height - foot.height
+                        - change.y - y - Math.round((more > 0 ? 30 : 8) * root.s)
+                        - (said.visible ? said.height + col.spacing : 0) - (working.visible ? working.height + col.spacing : 0))
                 }
             }
 
@@ -378,6 +350,7 @@ Bubble {
             }
 
             Item {
+                id: working
                 visible: root.stage === "looking" || root.stage === "working"
                 width: parent.width
                 height: busy.height
@@ -428,6 +401,39 @@ Bubble {
         topPadding: Math.round(12 * root.s)
         bottomPadding: Math.round(14 * root.s)
         spacing: Math.round(10 * root.s)
+        // the warning stays beside the buttons however far the rows scroll
+        Shape {
+            visible: root.stage === "plan" && !!(root.plan && root.plan.note)
+            width: parent.width
+            height: noteText.implicitHeight + Math.round(18 * root.s)
+            part: "card"
+            fill: Lithic.alpha(Lithic.amber, 0.1)
+            strokeColor: Lithic.alpha(Lithic.amber, 0.55)
+            strokeWidth: 1
+            Symbol {
+                id: warn
+                anchors.left: parent.left
+                anchors.leftMargin: Math.round(10 * root.s)
+                anchors.verticalCenter: parent.verticalCenter
+                name: "warning"
+                size: 17
+                ink: Lithic.amber
+                chosen: Look.fillChosen
+            }
+            Text2 {
+                id: noteText
+                anchors.left: warn.right
+                anchors.right: parent.right
+                anchors.leftMargin: Math.round(8 * root.s)
+                anchors.rightMargin: Math.round(10 * root.s)
+                anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignLeft
+                text: root.plan ? String(root.plan.note || "") : ""
+                px: 13
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+            }
+        }
         // laid out from the far side, so the main button ends the row
         Flow {
             width: parent.width

@@ -2,6 +2,7 @@
 import QtQuick
 import Quickshell
 import Lithic
+import Ryoku.Ui.Singletons
 
 // Asking an app, from the box to put back, on frames as the service sends
 // them: what the window shows, what each press calls, and that no early or
@@ -226,6 +227,37 @@ ShellRoot {
                 test.check(test.composer.text === "Where is the tax file?", "the app's question is not in the field");
                 test.check(!test.seen(root, "Ember, 62% left this month"), "an allowance for another model");
                 test.check(!test.calls.slice(-1)[0].startsWith("run"), "the app's question was sent by itself");
+                // at 200% the rows give way, so the warning and the yes stay in view
+                Tokens.uiScales = { winit: 2 };
+                test.box();
+                break;
+            case 28:
+                if (win.view !== "composer" || win.stageT < 1) return;
+                test.composer = test.find(root, "hasText");
+                test.composer.text = "Rename these by date";
+                test.composer.submit();
+                test.planned("waiting", { text: "These have a date inside, so I named them by it." });
+                break;
+            case 29: case 30: case 31:
+                break;
+            case 32:
+                if (!job || win.stageT < 1) return;
+                const bottom = item => item.mapToItem(job, 0, item.height).y;
+                test.check(job.height <= win.tall && win.stageBox.y + win.stageBox.height <= win.tall, "taller than the screen");
+                test.check(bottom(job.rows) <= job.height - 100, "the rows run under the buttons: " + bottom(job.rows) + " of " + job.height);
+                test.check(test.seen(root, "2 files stay as they are."), "no warning");
+                test.planned("undone", { said: "Put back" });
+                break;
+            case 33: case 34:
+                break;
+            case 35:
+                test.check(test.seen(root, "Put back") && job.wanted <= job.height, "the result is out of view: " + job.wanted + " in " + job.height);
+                test.planned("done", { said: "12 files renamed", undo: true });
+                break;
+            case 36: case 37:
+                break;
+            case 38:
+                test.check(job.wanted <= job.height, "the result and put back do not fit: " + job.wanted + " in " + job.height);
                 console.log("Oni job passed");
                 Qt.quit();
             }

@@ -26,6 +26,8 @@ Column {
             height: texts.implicitHeight + Math.round(16 * root.s)
             part: "menuItem"
             fill: area.pressed ? Look.press : row.hovered ? Look.hover : Look.inset
+            strokeColor: Look.insetStroke
+            strokeWidth: Look.edge(strokeColor)
             Accessible.role: Accessible.Button
             Accessible.name: [modelData.label, modelData.detail].filter(Boolean).join(", ")
             Accessible.onPressAction: root.open(String(modelData.target))

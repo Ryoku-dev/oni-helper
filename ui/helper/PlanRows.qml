@@ -15,6 +15,7 @@ Column {
     property int more: 0
     property bool quiet: false
     property bool rtl: false
+    property real maxList: 100000     // the room the screen leaves the rows
     readonly property int shown: 6
     readonly property alias view: list
     spacing: Math.round(6 * root.s)
@@ -24,7 +25,7 @@ Column {
         width: root.width
         height: {
             const last = items.count > root.shown ? items.itemAt(root.shown - 1) : null;
-            return last ? last.y + last.height : col.height;
+            return Math.min(root.maxList, last ? last.y + last.height : col.height);
         }
         contentWidth: width
         contentHeight: col.height
@@ -34,6 +35,8 @@ Column {
         function by(d) { contentY = Math.max(0, Math.min(contentHeight - height, contentY + d)); }
         Column {
             id: col
+            // the thumb is mirrored to the left, so the rows make room there
+            x: root.rtl ? list.width - width : 0
             width: list.width - (list.interactive ? Math.round(10 * root.s) : 0)
             spacing: Math.round(2 * root.s)
             Repeater {
@@ -80,14 +83,15 @@ Column {
                         Symbol {
                             id: arrow
                             anchors.verticalCenter: now.verticalCenter
-                            visible: row.from !== ""
+                            // a value on its own line says it is the new one
+                            visible: row.from !== "" || row.stacked && row.to !== ""
                             name: root.rtl ? "arrow_back" : "arrow_forward"
                             size: 14
                             ink: Lithic.fg3
                         }
                         Text2 {
                             id: now
-                            width: Math.min(implicitWidth, row.room - (old.visible ? old.width : 0))
+                            width: Math.min(implicitWidth, row.room - (old.visible ? old.width : arrow.visible ? arrow.width + values.spacing : 0))
                             elide: Text.ElideMiddle
                             text: row.to
                             px: 13

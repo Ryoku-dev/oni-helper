@@ -385,8 +385,8 @@ func oniIsBack(app gate.App, receipt string) bool {
 	cmd := exec.CommandContext(ctx, app.Command[0], append(slices.Clone(app.Command[1:]), "show", receipt)...)
 	cmd.WaitDelay = oniAskStopWait
 	out, err := cmd.Output()
-	var job struct{ State string }
-	return err == nil && json.Unmarshal(out, &job) == nil && job.State == "back"
+	var job struct{ ID, State string }
+	return err == nil && json.Unmarshal(out, &job) == nil && job.State == "back" && (job.ID == "" || job.ID == receipt)
 }
 
 func oniWasBack(app gate.App) oniAppResult {

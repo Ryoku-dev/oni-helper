@@ -62,7 +62,7 @@ apply)
 	wait) : > "$dir/applying"; while [ ! -e "$dir/go" ]; do /bin/sleep 0.05; done; echo '{"ok":true,"said":"Bar hidden","undo":"r_1"}' ;;
 	*) echo '{"ok":true,"said":"Bar hidden","undo":"r_1"}' ;;
 	esac ;;
-show) [ -e "$dir/back" ] || exit 2; echo '{"id":"r_1","state":"back","rows":[]}' ;;
+show) [ -e "$dir/back" ] || exit 2; printf '{"id":"%s","state":"back","rows":[]}\n' "$(cat "$dir/back")" ;;
 undo)
 	[ "$mode" = stuck ] && { echo '{"ok":false,"code":"failed","said":"Settings did not open.","undo":"r_1"}'; exit 1; }
 	[ "$mode" = forgot ] && { echo '{"ok":false,"code":"gone","said":"This cannot be put back any more.","undo":""}'; exit 1; }
@@ -671,7 +671,12 @@ func TestAskSeesAJobPutBackInTheApp(t *testing.T) {
 	if page := askState(t, h, "done"); !page.Undo || page.Said != "Bar hidden" {
 		t.Fatalf("after an app that cannot say: %+v", page)
 	}
-	fake.set(t, "back", "")
+	fake.set(t, "back", "r_2")
+	look()
+	if page := askState(t, h, "done"); !page.Undo {
+		t.Fatalf("another job's answer took Put back away: %+v", page)
+	}
+	fake.set(t, "back", "r_1")
 	look()
 	if page := askState(t, h, "undone"); page.Undo || page.Said != "Put back in Settings." || strings.Contains(fake.read("app-calls"), "undo") {
 		t.Fatalf("put back in the app: %+v", page)
@@ -684,7 +689,7 @@ func TestAskPutBackTwiceIsNoFailure(t *testing.T) {
 	askPlanned(t, d, h)
 	decide(t, d, true)
 	askState(t, h, "done")
-	fake.set(t, "back", "")
+	fake.set(t, "back", "r_1")
 	if _, err := oniHelperCall(t, d, "undoPlan", `{"plan":"p_1"}`); err != nil {
 		t.Fatal(err)
 	}

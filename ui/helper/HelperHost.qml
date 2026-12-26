@@ -1281,12 +1281,16 @@ PanelWindow {
             onResizeBy: (dx, dy) => {
                 win.handled = true;
                 win.winW = Math.max(Math.round(400 * win.s), Math.min(win.wide - win.winX - win.m, win.winW + dx));
-                win.winH = Math.max(Math.round(300 * win.s), Math.min(win.tall - win.winY - win.m, win.winH + dy));
+                // a window fitted under the least size stays put until it is pulled longer
+                win.winH = Math.max(Math.min(Math.round(300 * win.s), win.winH), Math.min(win.tall - win.winY - win.m, win.winH + dy));
             }
             onResizeDone: {
                 win.handled = false;
-                win.helper.remember(win.winW, win.winH);
+                win.helper.remember(win.winW, Math.max(Math.round(300 * win.s), win.winH));
             }
+            // as tall as the thread: down to the edge of the screen, and no
+            // higher up than the least size needs
+            onFitTo: h => win.winH = Math.max(Math.min(Math.round(300 * win.s), h), Math.min(win.tall - win.winY - win.m, h))
             Timer {
                 id: guard
                 interval: 1000

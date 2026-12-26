@@ -63,6 +63,7 @@ Bubble {
     signal dragDone()
     signal resizeBy(real dx, real dy)
     signal resizeDone()
+    signal fitTo(real height)
 
     readonly property real pad: Math.round(20 * root.s)
     readonly property real headH: Math.round(62 * root.s)
@@ -116,17 +117,23 @@ Bubble {
     }
     Timer { id: copiedHold; interval: 600; onTriggered: root.primary() }
     property int seen: 0
-    // Fit the height to the thread, between the least a window may be and 70%
-    // of the screen. It goes through resizeBy and never resizeDone, so the size
-    // the person chose stays what the next window opens at.
+    // Fit the height to the thread, however short, up to 70% of the screen. It
+    // never goes through resizeDone, so the size the person chose stays what the
+    // next window opens at.
+    readonly property real chrome: root.bodyTop + Math.round(10 * root.s) + deck.height + root.deckGap
+    // the height is the thread's own until the person drags the corner
+    property bool fitted: false
     function fitHeight() {
         const screen = root.Window.window ? root.Window.window.height : 0;
-        const chrome = root.bodyTop + Math.round(10 * root.s) + deck.height + root.deckGap;
-        const want = Thread.fit(body.contentHeight, chrome, Math.round(300 * root.s), screen > 0 ? Math.round(0.7 * screen) : root.height);
-        if (Math.abs(want - root.height) < 2) return;
-        root.resizeBy(0, want - root.height);
+        const want = Thread.fit(body.contentHeight, root.chrome, 0, screen > 0 ? Math.round(0.7 * screen) : root.height);
+        root.fitted = true;
+        if (Math.abs(want - root.height) < 1) return;
+        root.fitTo(want);
         root.dragDone();
     }
+    // a longer question or an opened quote must not squeeze a short answer away
+    onChromeChanged: if (root.fitted && !root.writing) refit.restart()
+    Timer { id: refit; interval: 0; onTriggered: root.fitHeight() }
     function lastItem() { return turnList.count ? turnList.itemAt(turnList.count - 1) : null; }
     // the last turn's pages, by the pager's place
     function goAlt(by) {
@@ -445,8 +452,12 @@ Bubble {
         Connections {
             target: root
             function onWritingChanged() {
-                if (root.writing) body.following = true;
-                else fitSoon.restart();
+                if (root.writing) {
+                    body.following = true;
+                    // a window fitted to a short answer opens up again to be written in
+                    if (root.height < Math.round(300 * root.s)) root.fitTo(Math.round(300 * root.s));
+                    root.dragDone();
+                } else fitSoon.restart();
             }
             // a reply that was not streamed, or an error and its Retry, add a turn
             // without a writing phase: bring the newest turn into view
@@ -613,7 +624,7 @@ Bubble {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: Math.round((Look.lithic ? 2 : 3) * root.s)
-        onMoved: (dx, dy) => root.resizeBy(dx, dy)
+        onMoved: (dx, dy) => { root.fitted = false; root.resizeBy(dx, dy); }
         onReleased: root.resizeDone()
     }
 }

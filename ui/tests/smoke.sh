@@ -116,15 +116,18 @@ case $part in
 surfaces) cat >> "$tmp/driver.sh" <<'SH'
         # every surface runs, also after one failed
         surface() { # name, seconds, the line that says it passed, design
-            UI_FIXTURE=1 LITHIC_DESIGN="${4:-}" timeout "$2" qs -p "$HOME/$1-ui" >> "$HOME/$1" 2>&1 || true
+            # a home for the state of its own: what one run counted is not the next one's
+            UI_FIXTURE=1 LITHIC_DESIGN="${4:-}" XDG_STATE_HOME="$HOME/state-$1-${4:-}" timeout "$2" qs -p "$HOME/$1-ui" >> "$HOME/$1" 2>&1 || true
             grep -q "$3" "$HOME/$1" || echo "$1 ${4:-}" >> "$HOME/surfaces-failed"
         }
         surface motion 12s "Oni motion passed"
         surface anchor 10s "Oni anchors passed"
         surface compose 15s "Oni compose passed"
         surface title 15s "Oni title passed"
-        surface fit 20s "Oni fit passed"
-        for design in lithic material adwaita fluent; do surface pins 15s "Oni pins passed $design" "$design"; done
+        for design in lithic material adwaita fluent; do
+            surface fit 20s "Oni fit passed $design" "$design"
+            surface pins 15s "Oni pins passed $design" "$design"
+        done
         touch "$HOME/surfaces-ran"
 SH
     ;;

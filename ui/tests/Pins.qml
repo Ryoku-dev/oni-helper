@@ -75,23 +75,30 @@ ShellRoot {
             const stage = win.contentItem.children.find(item => item.lithicScale);
             const pill = stage.children.find(item => item.pinList);
             if (step === 0) {
-                // the first pill names its buttons; three uses end that, and the count is kept on disk
+                // a new person's pill names its buttons; three uses end that the next time it
+                // shows, never under the pointer, and the count is kept on disk
+                test.check(pill.uses === 0 && pill.labelled, "a new person sees no names");
                 test.checkPins(pill, test.ids.slice(0, 3));
                 test.check(pill.rectOf("mark").width > pill.rectOf("mark").height && pill.rectOf("mark").x >= 0, "Ask Oni has no name");
                 test.check(pill.rectOf("close").width === pill.rectOf("close").height, "close is labelled");
                 for (let i = 0; i < 3; i++)
                     pill.counted();
-                test.check(pill.uses === 3 && !pill.labelled, "three clicks left the names on");
+                test.check(pill.uses === 3 && pill.labelled, "the pill changed shape while shown");
+                win.pillUp = false;
+                test.show("read", false);
+            } else if (step === 1) {
+                test.check(!pill.labelled, "three clicks left the names on");
+                // written a moment after the third click
                 test.check(test.stored() === 3, "the count was not kept: " + test.stored());
                 test.checkPins(pill, test.ids.slice(0, 3));
                 win.routeKey({ key: Qt.Key_Right });
-            } else if (step === 1) {
+            } else if (step === 2) {
                 if (pill.tipShown !== "translate") return;
                 const tip = pill.content.find(item => item.keys);
                 test.check(tip.visible && tip.text === "Translate into Chinese (Traditional)" && tip.keys[0] === "1", "translation shortcut tip");
                 test.check(pill.x + tip.x >= 0, "clipped translation tip");
                 test.show("write", false);
-            } else if (step === 2) {
+            } else if (step === 3) {
                 test.checkPins(pill, ["improve", "grammar", "translate"]);
                 test.show("read", true);
             } else {

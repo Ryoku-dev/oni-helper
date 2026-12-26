@@ -13,9 +13,9 @@ ShellRoot {
     function page(turn, prompt, state, text, error) {
         return { turn, action: "ask", prompt, title: prompt, state, text: text || "", error: error || "" };
     }
-    function show(pages) {
+    function show(pages, quoted) {
         oni.take({ on: true, seq: test.seq++, surface: "window", keyboard: true,
-            selection: {}, status: { ready: true }, anchor: { kind: "pointer", x: 310, y: 120 },
+            selection: quoted ? { text: quoted } : {}, status: { ready: true }, anchor: { kind: "pointer", x: 310, y: 120 },
             pages, page: pages.length - 1 });
     }
     function check(ok, why) {
@@ -37,6 +37,7 @@ ShellRoot {
     Timer {
         id: tick
         property int step: 0
+        property real held: 0
         property real since: Date.now()
         interval: 16
         repeat: true
@@ -50,21 +51,63 @@ ShellRoot {
             case 0:
                 if (tick.wait(900)) return;
                 test.check(win.answerScroll.empty < 16 * win.s, "a one-line answer left " + win.answerScroll.empty + " px empty");
-                test.show([test.page(0, "Hi?", "done", test.long)]);
-                break;
-            case 1:
-                if (tick.wait(900)) return;
-                test.check(answer.height > 300 * win.s && answer.height <= 0.7 * win.tall + 1, "a long answer is not fitted: " + answer.height);
-                test.show([test.page(0, "Hi?", "done", test.long), test.page(1, "Make it shorter", "done", "Shorter.")]);
+                test.check(win.answerScroll.end < 1, "a one-line answer does not fit: " + win.answerScroll.end);
+                // by hand: no jump from a short window, and 300 stays the least one may choose
+                const short_ = answer.height;
+                answer.resizeBy(0, 1);
+                test.check(Math.abs(answer.height - short_ - 1) < 1, "one pixel of dragging jumped to " + answer.height);
+                answer.resizeBy(0, -500);
+                test.check(Math.abs(answer.height - short_ - 1) < 1, "dragged under the fit: " + answer.height);
+                answer.resizeDone();
+                test.check(oni.winHeight >= Math.round(300 * win.s), "remembered less than the least: " + oni.winHeight);
+                answer.resizeBy(0, 200);
+                answer.resizeBy(0, -500);
+                test.check(Math.abs(answer.height - Math.round(300 * win.s)) < 1, "the least size by hand moved: " + answer.height);
+                // a follow-up is written in a window with room to read it, and it holds still
+                test.show([test.page(0, "Hi?", "done", "Hi")]);
+                test.show([test.page(0, "Hi?", "done", "Hi"), test.page(1, "More", "writing", "One")]);
                 tick.since = Date.now();
                 break;
+            case 1:
+                if (tick.wait(600)) return;
+                test.check(answer.height >= Math.round(300 * win.s), "a follow-up is written in " + answer.height);
+                tick.held = answer.height;
+                test.show([test.page(0, "Hi?", "done", "Hi"), test.page(1, "More", "writing", test.long)]);
+                break;
             case 2:
+                if (tick.wait(600)) return;
+                test.check(answer.height === tick.held, "the window jumped while writing: " + answer.height);
+                test.show([test.page(0, "Hi?", "done", "Hi"), test.page(1, "More", "done", "Two.")]);
+                break;
+            case 3:
+                if (tick.wait(900)) return;
+                test.check(win.answerScroll.empty < 16 * win.s && win.answerScroll.end < 1, "two short turns are not fitted: " + win.answerScroll.empty);
+                test.show([test.page(0, "Hi?", "done", "Hi")], "A quoted line of the selection.\n".repeat(8));
+                break;
+            case 4:
+                if (tick.wait(300)) return;
+                tick.held = answer.height;
+                answer.quoteOpen = true;
+                break;
+            case 5:
+                if (tick.wait(600)) return;
+                test.check(answer.height > tick.held && win.answerScroll.end < 1, "an opened quote hides the answer: " + tick.held + " to " + answer.height + " past " + win.answerScroll.end + " chrome " + answer.chrome);
+                answer.quoteOpen = false;
+                test.show([test.page(0, "Hi?", "done", test.long)]);
+                break;
+            case 6:
+                if (tick.wait(900)) return;
+                test.check(answer.height > 300 * win.s && answer.height <= 0.7 * win.tall + 1, "a long answer is not fitted: " + answer.height);
+                test.show([test.page(0, "Hi?", "done", test.long), test.page(1, "Make it longer", "done", test.long)]);
+                tick.since = Date.now();
+                break;
+            case 7:
                 if (tick.wait(900)) return;
                 test.check(win.answerScroll.top >= -1 && win.answerScroll.top < 24 * win.s, "the follow-up's top is not in view: " + win.answerScroll.top);
                 test.show([test.page(0, "Hi?", "done", test.long), test.page(1, "Make it shorter", "error", "", "The model answered 503")]);
                 tick.since = Date.now();
                 break;
-            case 3:
+            case 8:
                 if (tick.wait(900)) return;
                 const r = answer.regenRect();
                 test.check(r.y >= 0 && r.y + r.height <= answer.height, "Retry is out of view: " + r.y + " of " + answer.height);

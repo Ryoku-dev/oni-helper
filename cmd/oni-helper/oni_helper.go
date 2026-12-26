@@ -883,9 +883,17 @@ func (h *oniHelper) setTarget(t gate.Target) error {
 		return errors.New("Choose a model")
 	}
 	h.mu.Lock()
-	listed := t == gate.Ember || oniHelperListed(h.frame.Models, t.ID())
+	// Back from a pick to the model it stood in for chooses nothing new. Saved, a
+	// ready model would keep its place once there is a plan.
+	pick := h.frame.Pick
+	h.frame.Pick = ""
+	back := pick != "" && h.modelLocked("typed") == t.ID()
+	h.frame.Pick = pick
+	listed := back || t == gate.Ember || oniHelperListed(h.frame.Models, t.ID())
 	if listed {
-		h.soft = t
+		if !back {
+			h.soft = t
+		}
 		if h.ask != nil {
 			h.ask.named = t.ID()
 		}
@@ -894,12 +902,14 @@ func (h *oniHelper) setTarget(t gate.Target) error {
 	if !listed {
 		return errors.New("Choose a model from the list")
 	}
-	if h.d == nil || h.d.settings == nil {
-		return errOniHelperNoSetting
-	}
-	raw, _ := json.Marshal(t)
-	if _, err := h.d.settings.preferences(raw); err != nil {
-		return err
+	if !back {
+		if h.d == nil || h.d.settings == nil {
+			return errOniHelperNoSetting
+		}
+		raw, _ := json.Marshal(t)
+		if _, err := h.d.settings.preferences(raw); err != nil {
+			return err
+		}
 	}
 	h.mu.Lock()
 	if h.frame.Pick != "" {

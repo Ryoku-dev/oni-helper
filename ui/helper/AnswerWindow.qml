@@ -30,6 +30,7 @@ Bubble {
     property bool modelOni: true
     property string modelLetter: ""
     property bool modelOpen: false
+    property bool modelPicked: false      // the next question stays with a model picked for this talk
     property bool ring: false
     property string cursor: ""
     property bool editing: false
@@ -608,6 +609,7 @@ Bubble {
             }
             FollowUp {
                 id: followUp
+                placeholder: root.modelPicked ? I18n.tr("Ask %1").arg(root.modelName) : I18n.tr("Ask a follow-up")
                 width: parent.width
                 writing: root.writing
                 editing: root.editing

@@ -33,6 +33,10 @@ ShellRoot {
         return null;
     }
 
+    function seen(item, text) {
+        return item.visible && (String(item.text || "") === text || Array.from(item.children).some(child => test.seen(child, text)));
+    }
+
     function checkFocus(win) {
         let surface = win.contentItem.Window.window.activeFocusItem;
         while (surface && !surface.step) surface = surface.parent;
@@ -223,6 +227,7 @@ ShellRoot {
                     models: [{ id: "ryoni/ember/ember", name: "Ryoku Ember" }, { id: "p1/big", name: "Big" }] });
                 test.check(win.modelName === "Big" && oni.named("followup", { prompt: "x" }).shown === "p1/big",
                     "the box does not name the picked model: " + win.modelName);
+                test.check(test.seen(win.contentItem, "Ask Big"), "the field does not name the picked model");
                 console.log("Oni motion passed", Lithic.design);
                 Qt.quit();
                 break;

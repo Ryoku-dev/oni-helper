@@ -509,6 +509,97 @@ func TestOniHelperBoxNamesThePick(t *testing.T) {
 	}
 }
 
+func askHub(t *testing.T, f askFake, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(f.dir, "ryoku-hub"), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Choosing the usual model again only ends a pick. Saved, a ready model that merely stood in for
+// Ember would keep its place once there is a plan.
+func TestOniHelperBackFromAPickSavesNothing(t *testing.T) {
+	const models = `[{"harness":"ryoni","provider":"pool","model":"auto","name":"Ryoni Auto","default":true,"why":""},{"harness":"ryoni","provider":"ember","model":"ember","name":"Ryoku Ember"},{"harness":"pi","provider":"acme","model":"big","name":"Big"},{"harness":"pi","provider":"acme","model":"small","name":"Small"}]`
+	start := func(t *testing.T, saved, hub string) (*daemon, *oniHelper, askFake) {
+		d, h, fake := newAskTest(t)
+		fake.set(t, "models", models)
+		fake.set(t, "mode", "words")
+		askHub(t, fake, hub)
+		if saved != "" {
+			if err := d.settings.patch("oni.helper.target", json.RawMessage(saved)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.reloadMenu(h.epoch)
+		return d, h, fake
+	}
+	call := func(t *testing.T, d *daemon, h *oniHelper, method, args string) {
+		t.Helper()
+		if _, err := oniHelperCall(t, d, method, args); err != nil {
+			t.Fatal(method, err)
+		}
+		if method == "run" || method == "regenerate" || method == "followup" {
+			oniHelperWaitFrame(t, h, method, func(f oniHelperFrame) bool { return askPage(f).State == "done" })
+		}
+	}
+	t.Run("the model standing in, then a plan", func(t *testing.T) {
+		d, h, fake := start(t, "", `echo '{"connected":true,"reason":"not_entitled"}'`)
+		call(t, d, h, "run", `{"action":"ask","prompt":"What is this?"}`)
+		call(t, d, h, "regenerate", `{"model":"pi/acme/big"}`)
+		call(t, d, h, "setTarget", `{"harness":"ryoni","provider":"pool","model":"auto"}`)
+		if f := oniHelperTopicFrame(t, h); f.Pick != "" || f.Status.Instead == nil || f.Status.Instead.ID != "ryoni/pool/auto" {
+			t.Fatalf("back from the pick the box names %q, %+v", f.Pick, f.Status.Instead)
+		}
+		call(t, d, h, "followup", `{"prompt":"and this?","shown":"ryoni/pool/auto"}`)
+		if saved := d.settings.read("oni.helper.target"); saved != nil {
+			t.Errorf("going back was saved: %v", saved)
+		}
+		askHub(t, fake, `echo '{"connected":true,"active":true}'`)
+		h.reloadMenu(h.epoch)
+		if f := oniHelperTopicFrame(t, h); f.Status.Instead != nil || f.Model != "ryoni/ember/ember" {
+			t.Errorf("with a plan the box names %q, %+v", f.Model, f.Status.Instead)
+		}
+		// the same for Ember itself, which nobody chose either
+		call(t, d, h, "regenerate", `{"model":"pi/acme/big"}`)
+		call(t, d, h, "setTarget", `{"harness":"ryoni","provider":"ember","model":"ember"}`)
+		if saved := d.settings.read("oni.helper.target"); saved != nil {
+			t.Errorf("going back to Ember was saved: %v", saved)
+		}
+	})
+	t.Run("an app's bubble learns the name", func(t *testing.T) {
+		d, h, _ := start(t, "", `echo '{"connected":true,"reason":"not_entitled"}'`)
+		call(t, d, h, "ask", `{"app":"settings","context":{}}`)
+		h.reloadMenu(h.epoch)
+		call(t, d, h, "run", `{"action":"ask","prompt":"make it bigger","shown":"ryoni/pool/auto"}`)
+		call(t, d, h, "regenerate", `{"model":"pi/acme/big"}`)
+		if _, err := oniHelperCall(t, d, "followup", `{"prompt":"bigger still","shown":"ryoni/pool/auto"}`); err == nil {
+			t.Fatal("a question went to a model the bubble had not named")
+		}
+		call(t, d, h, "setTarget", `{"harness":"ryoni","provider":"pool","model":"auto"}`)
+		call(t, d, h, "followup", `{"prompt":"bigger still","shown":"ryoni/pool/auto"}`)
+	})
+	t.Run("the saved model", func(t *testing.T) {
+		d, h, _ := start(t, `{"harness":"pi","provider":"acme","model":"small"}`, `echo '{"connected":true,"active":true}'`)
+		read := func() string {
+			raw, err := os.ReadFile(d.settings.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(raw)
+		}
+		before := read()
+		call(t, d, h, "run", `{"action":"ask","prompt":"What is this?"}`)
+		call(t, d, h, "regenerate", `{"model":"pi/acme/big"}`)
+		call(t, d, h, "setTarget", `{"harness":"pi","provider":"acme","model":"small"}`)
+		if f := oniHelperTopicFrame(t, h); f.Pick != "" || f.Model != "pi/acme/small" {
+			t.Errorf("the box names %q, %q", f.Pick, f.Model)
+		}
+		if after := read(); after != before {
+			t.Errorf("the settings file changed:\n%s\n%s", before, after)
+		}
+	})
+}
+
 // A translation asked again in another language is another page of the same
 // turn: the selection again, in a new thread, titled by the language.
 func TestOniHelperTranslateAgainInAnotherLanguage(t *testing.T) {

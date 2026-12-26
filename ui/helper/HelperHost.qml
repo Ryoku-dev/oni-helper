@@ -1292,6 +1292,7 @@ PanelWindow {
             modelOni: !!win.helper.modelNow.oni
             modelLetter: win.helper.modelNow.letter || ""
             modelOpen: win.menu === "model" && win.menuOwner === "window"
+            modelPicked: !!win.helper.frame.pick
             onSettings: win.openMenu("model", "window")
             onClose: win.closeAll()
             onPinToggle: win.pinned = !win.pinned

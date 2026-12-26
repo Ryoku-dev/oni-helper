@@ -195,8 +195,10 @@ func (h *oniHelper) presentAsk(epoch uint64, ask oniAsk, state *oniAskState, anc
 		return errOniHelperOff
 	}
 	stopRun, stopSpeak := h.runStop, h.speakStop
+	offer := h.leaveJobsLocked()
 	h.clearLocked()
 	h.undo = nil
+	offer()
 	h.browser = nil
 	if ask.Code == "" {
 		h.ask = state
@@ -340,6 +342,28 @@ func (h *oniHelper) undoPlan(plan string) error {
 	return nil
 }
 
+// leaveJobsLocked takes the way back out of a window that is closed or goes on
+// to the next question. offer then puts it on a notice.
+func (h *oniHelper) leaveJobsLocked() (offer func()) {
+	offer = func() {}
+	for i := range h.frame.Pages {
+		page := &h.frame.Pages[i]
+		if page.app == nil || page.Plan == nil || page.Plan.receipt == "" || page.Plan.State != "done" && page.Plan.State != "failed" {
+			continue
+		}
+		app, receipt, said := page.app.app, page.Plan.receipt, page.Said
+		page.Plan.receipt, page.Undo = "", false
+		offer = func() { h.offerUndoLocked(app, receipt, said) }
+	}
+	return offer
+}
+
+func (h *oniHelper) offerUndoLocked(app gate.App, receipt, said string) {
+	h.undo = &oniHelperUndo{job: &oniJobUndo{app: app, receipt: receipt}}
+	h.frame.Undo = true
+	h.setNoticeLocked(said)
+}
+
 // undoClosed is Undo on the notice of a job that ended after its window closed.
 func (h *oniHelper) undoClosed(job *oniJobUndo) {
 	h.mu.Lock()
@@ -388,10 +412,10 @@ func (h *oniHelper) endJobLocked(app gate.App, verb, plan, thread string, result
 	}
 	page := h.planPageLocked(plan)
 	if page == nil {
-		h.setNoticeLocked(result.Said)
 		if verb == "apply" && result.Undo != "" {
-			h.undo = &oniHelperUndo{job: &oniJobUndo{app: app, receipt: result.Undo}}
-			h.frame.Undo = true
+			h.offerUndoLocked(app, result.Undo, result.Said)
+		} else {
+			h.setNoticeLocked(result.Said)
 		}
 		h.publishLocked()
 		return
@@ -405,6 +429,10 @@ func (h *oniHelper) endJobLocked(app gate.App, verb, plan, thread string, result
 		page.Plan.State, page.Plan.receipt, page.Undo = "undone", "", false
 	default:
 		page.Plan.State = "done"
+	}
+	// the next question was already asked, so this page is not on screen
+	if page != &h.frame.Pages[len(h.frame.Pages)-1] {
+		h.leaveJobsLocked()()
 	}
 	h.publishLocked()
 }

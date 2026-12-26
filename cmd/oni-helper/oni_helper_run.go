@@ -353,6 +353,7 @@ func (h *oniHelper) regenerate(model, language, title string) (int, error) {
 // the run that was writing before, after unlocking.
 func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn int) int {
 	h.dropWaitingLocked()
+	offer := h.leaveJobsLocked()
 	if title == "" {
 		title = args.Prompt
 		if title == "" {
@@ -377,6 +378,7 @@ func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn in
 	h.frame.Page = index
 	h.frame.Surface = "window"
 	h.frame.Notice = ""
+	offer()
 	h.runGen++
 	gen := h.runGen
 	ctx, stop := context.WithTimeout(context.Background(), oniHelperRunLongest)

@@ -108,6 +108,8 @@ ShellRoot {
                 // the Enter that sent the question, again, at once
                 test.press(Qt.Key_Return);
                 test.press(Qt.Key_Space);
+                // and a press that was meant for Stop
+                job.press(true);
                 test.check(job.stage === "plan" && job.cursor === "", "a new plan has a mark");
                 test.called('run {"prompt":"Rename these by date"}');
                 break;

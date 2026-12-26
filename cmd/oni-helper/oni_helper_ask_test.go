@@ -498,3 +498,51 @@ func TestAskByKeyLeavesAnAppWithoutContextAlone(t *testing.T) {
 		t.Fatal("an empty context opened the app's box")
 	}
 }
+
+// Put back stays reachable when the person asks on, or closes the window.
+func TestAskPutBackOutlivesTheWindow(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	offered := func(what string) {
+		t.Helper()
+		f := oniHelperWaitFrame(t, h, what, func(f oniHelperFrame) bool { return f.PutBack })
+		if f.Notice != "Bar hidden" || !f.Undo {
+			t.Fatalf("%s: %+v", what, f)
+		}
+		fake.set(t, "app-calls", "")
+		if _, err := oniHelperCall(t, d, "undo", `{}`); err != nil {
+			t.Fatal(err)
+		}
+		fake.waitFor(t, "app-calls", "undo r_1")
+		oniHelperWaitFrame(t, h, "put back", func(f oniHelperFrame) bool { return f.Notice == "Put back" && !f.Undo })
+	}
+	askPlanned(t, d, h)
+	decide(t, d, true)
+	askState(t, h, "done")
+	h.dismiss()
+	offered("closed")
+
+	askPlanned(t, d, h)
+	decide(t, d, true)
+	askState(t, h, "done")
+	fake.set(t, "mode", "words")
+	if _, err := oniHelperCall(t, d, "followup", `{"prompt":"and the dock?"}`); err != nil {
+		t.Fatal(err)
+	}
+	offered("asked on")
+
+	// asked on while the first job still works
+	h.dismiss()
+	fake.set(t, "mode", "plan")
+	fake.set(t, "apply", "wait")
+	os.Remove(filepath.Join(fake.dir, "go"))
+	os.Remove(filepath.Join(fake.dir, "applying"))
+	askPlanned(t, d, h)
+	decide(t, d, true)
+	fake.waitFor(t, "applying", "")
+	fake.set(t, "mode", "words")
+	if _, err := oniHelperCall(t, d, "followup", `{"prompt":"and the dock?"}`); err != nil {
+		t.Fatal(err)
+	}
+	fake.set(t, "go", "")
+	offered("still working")
+}

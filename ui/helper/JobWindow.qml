@@ -104,6 +104,7 @@ Bubble {
             if (typeof root.Accessible.announce === "function") root.Accessible.announce(said);
         }
         root.answered = "";
+        if (root.stage === "plan") fresh.restart();
         root.cursor = root.home;
         Qt.callLater(root.focusCursor);
         if (root.stage !== "plan") Qt.callLater(() => flick.contentY = Math.max(0, flick.contentHeight - flick.height));
@@ -123,6 +124,9 @@ Bubble {
         PointHandler { acceptedButtons: Qt.AllButtons; onActiveChanged: if (active) root.touched() }
     }
 
+    // a press meant for Stop may land where the yes has just come
+    Timer { id: fresh; interval: 400 }
+    function press(yes) { if (!yes || !fresh.running) root.answer(yes); }
     function answer(yes) {
         if (!root.plan || root.answered === root.plan.id) return;
         root.answered = root.plan.id;
@@ -465,7 +469,7 @@ Bubble {
                 enabled: !!root.plan && root.answered !== root.plan.id
                 lit: root.lit("yes")
                 focusShown: lit
-                onClicked: root.answer(true)
+                onClicked: root.press(true)
             }
             Chip {
                 visible: root.stage === "plan"

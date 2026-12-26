@@ -767,11 +767,12 @@ func (h *oniHelper) dismiss() {
 	if b := h.selection.browser; b != nil {
 		h.publishOutboundLocked(b.host, b.tab, map[string]any{"type": "dismiss"})
 	}
-	undo := h.undo
+	undo, offer := h.undo, h.leaveJobsLocked()
 	h.browser = nil
 	h.clearLocked()
 	h.undo = undo
 	h.frame.Undo = undo != nil
+	offer()
 	h.publishLocked()
 	h.mu.Unlock()
 	if stopRun != nil {

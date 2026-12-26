@@ -195,6 +195,10 @@ func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = time.Second
+	if c.App != nil {
+		// a plan still on its way is dropped before the engine goes
+		cmd.WaitDelay = 5 * time.Second
+	}
 	cmd.Stdin = bytes.NewReader(raw)
 	reader, writer := io.Pipe()
 	cmd.Stdout = writer

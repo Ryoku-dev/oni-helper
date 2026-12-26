@@ -347,7 +347,7 @@ func (p *HelperPlan) Valid() bool {
 		return false
 	}
 	for _, row := range p.Rows {
-		if !HelperWords(row.Label, 1, 200) || !HelperWords(row.From, 0, 200) || !HelperWords(row.To, 0, 200) {
+		if !HelperWords(row.Label, 1, 300) || !HelperWords(row.From, 0, 300) || !HelperWords(row.To, 0, 300) {
 			return false
 		}
 	}

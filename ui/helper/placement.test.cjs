@@ -194,6 +194,14 @@ test("an app's bubble keeps the button's edge as it gets narrower or wider", () 
     assert.equal(P.hold(1108, 440, 380, asked(1512), 1920, 1), 1168);
     assert.equal(P.hold(1168, 380, 440, asked(1512), 1920, 1), 1108);
     assert.equal(P.hold(340, 504, 440, asked(340), 1920, 1), 340);
+    // pushed in by a narrow window: the button's edge comes back as soon as it fits
+    const narrow = asked(900, { x: 480, y: 200, w: 480, h: 800 });
+    assert.equal(P.atPointer(narrow, 470, 135, 1920, 1200, 1).x, 480);
+    assert.equal(P.hold(480, 470, 380, narrow, 1920, 1), 936 - 380);
+    // wider than its window it was centred, and lines up once it fits
+    assert.equal(P.hold(918 - 252, 504, 440, narrow, 1920, 1), 936 - 440);
+    // one the person dragged away stays there
+    assert.equal(P.hold(300, 470, 380, narrow, 1920, 1), 300 + 470 - 380);
     // centred: neither edge is nearer, so the left one stays, as before
     assert.equal(P.hold(1278, 504, 440, { ...asked(1512), within: undefined }, 1920, 1), 1278);
 });

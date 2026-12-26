@@ -382,7 +382,11 @@ func TestWordsOnlyGoToTheModelTheWindowNamed(t *testing.T) {
 			{"regenerate", `{"shown":%s}`},
 		} {
 			before := len(fake.sent(t))
-			if _, err := oniHelperCall(t, d, c.method, strings.Replace(c.args, "%s", ember, 1)); err == nil || !strings.HasPrefix(err.Error(), "The model changed.") {
+			// an app's open bubble holds to its own name, tested below
+			if open == "ask" && c.method != "run" {
+				continue
+			}
+			if _, err := oniHelperCall(t, d, c.method, strings.Replace(c.args, "%s", ember, 1)); err == nil || !strings.HasPrefix(err.Error(), "The model is now Ryoni Auto.") {
 				t.Fatalf("%s %s under another name: %v", open, c.method, err)
 			}
 			if _, err := oniHelperCall(t, d, c.method, strings.Replace(c.args, "%s", auto, 1)); err != nil {
@@ -393,6 +397,103 @@ func TestWordsOnlyGoToTheModelTheWindowNamed(t *testing.T) {
 				t.Fatalf("%s %s sent %d: %.200s", open, c.method, len(sent)-before, sent[len(sent)-1])
 			}
 		}
+	}
+}
+
+// An app's bubble shows no model beside its answer, so it holds to the one
+// named when its question was sent, whatever the account or the list says since.
+func TestAnOpenBubbleHoldsToTheModelItNamed(t *testing.T) {
+	const auto = `{"harness":"ryoni","provider":"pool","model":"auto","name":"Ryoni Auto","default":true,"why":%s}`
+	const pi = `{"harness":"pi","provider":"acme","model":"small","name":"Small","default":true},{"harness":"ryoni","provider":"ember","model":"ember","name":"Ryoku Ember"}`
+	list := func(why string) string { return "[" + strings.Replace(auto, "%s", why, 1) + "," + pi + "]" }
+	for _, c := range []struct{ name, models, reason, now, goes string }{
+		{"the account goes on hold", list(`""`), "account_on_hold", "Ryoku Ember", `"provider":"ember"`},
+		{"Auto is switched off", list(`"Turned off in Ryoni"`), "not_entitled", "Small", `"model":"small"`},
+	} {
+		for _, step := range [][2]string{{"followup", `{"prompt":"and slower","shown":%s}`}, {"regenerate", `{"shown":%s}`}} {
+			t.Run(c.name+", "+step[0], func(t *testing.T) {
+				d, h, fake := newAskTest(t)
+				hub := func(reason string) {
+					body := "#!/bin/sh\necho '{\"connected\":true,\"reason\":\"" + reason + "\"}'\n"
+					if err := os.WriteFile(filepath.Join(fake.dir, "ryoku-hub"), []byte(body), 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				hub("not_entitled")
+				fake.set(t, "models", list(`""`))
+				fake.set(t, "mode", "words")
+				if _, err := oniHelperCall(t, d, "ask", `{"app":"settings","context":{}}`); err != nil {
+					t.Fatal(err)
+				}
+				oniHelperWaitFrame(t, h, "the ready model", func(f oniHelperFrame) bool { return f.Status.Instead != nil })
+				if _, err := oniHelperCall(t, d, "run", `{"action":"ask","prompt":"make it bigger","shown":"ryoni/pool/auto"}`); err != nil {
+					t.Fatal(err)
+				}
+				oniHelperWaitFrame(t, h, "the answer", func(f oniHelperFrame) bool { return askPage(f).State == "done" })
+				hub(c.reason)
+				fake.set(t, "models", c.models)
+				h.reloadMenu(h.epoch)
+				// what the window names follows the state, as it does on screen
+				f := oniHelperTopicFrame(t, h)
+				shown := f.Model
+				if f.Status.Instead != nil {
+					shown = f.Status.Instead.ID
+				}
+				args := strings.Replace(step[1], "%s", `"`+shown+`"`, 1)
+				if _, err := oniHelperCall(t, d, step[0], args); err == nil || !strings.Contains(err.Error(), c.now) {
+					t.Fatalf("not refused under the new name: %v", err)
+				}
+				if n := len(fake.sent(t)); n != 1 {
+					t.Fatalf("%d questions sent", n)
+				}
+				// told the name, the person can still send it there
+				if _, err := oniHelperCall(t, d, step[0], args); err != nil {
+					t.Fatal(err)
+				}
+				oniHelperWaitFrame(t, h, "the next answer", func(f oniHelperFrame) bool { return askPage(f).State == "done" })
+				if sent := fake.sent(t); len(sent) != 2 || !strings.Contains(sent[1], c.goes) {
+					t.Fatalf("sent: %.200s", sent[len(sent)-1])
+				}
+			})
+		}
+	}
+}
+
+func TestTheNewerReadingOfTheAccountHolds(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	fake.set(t, "models", `[{"harness":"pi","provider":"acme","model":"late","name":"Late"}]`)
+	// opening asks twice, for the list and then for the state. That second one is
+	// slow and still says no plan; a later one, on hold, is back before it
+	body := `#!/bin/sh
+cd "` + fake.dir + `"
+if mkdir list 2>/dev/null; then
+	echo '{"connected":true,"reason":"not_entitled"}'
+elif mkdir slow 2>/dev/null; then
+	while [ ! -e go ]; do /bin/sleep 0.02; done
+	echo '{"connected":true,"reason":"not_entitled"}'
+else
+	echo '{"connected":true,"reason":"account_on_hold"}'
+fi
+`
+	if err := os.WriteFile(filepath.Join(fake.dir, "ryoku-hub"), []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oniHelperCall(t, d, "ask", `{"app":"settings","context":{}}`); err != nil {
+		t.Fatal(err)
+	}
+	busWaitFor(t, "the first reading to start", func() bool { _, err := os.Stat(filepath.Join(fake.dir, "slow")); return err == nil })
+	h.mu.Lock()
+	epoch, gen := h.epoch, h.runGen
+	h.mu.Unlock()
+	h.refreshStatus(epoch, gen)
+	held := func() string { return oniHelperTopicFrame(t, h).Status.Why }
+	if !strings.Contains(held(), "on hold") {
+		t.Fatalf("the second reading: %q", held())
+	}
+	fake.set(t, "go", "")
+	oniHelperWaitFrame(t, h, "the first reading to end", func(f oniHelperFrame) bool { return strings.Contains(string(f.Models), "Late") })
+	if !strings.Contains(held(), "on hold") {
+		t.Fatalf("the older reading won: %q", held())
 	}
 }
 

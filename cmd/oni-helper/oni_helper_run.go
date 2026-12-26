@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 
 	"strings"
 	"time"
@@ -373,12 +375,23 @@ func (h *oniHelper) modelLocked(prompt string) string {
 }
 
 // namedLocked refuses a question that would go to another model than the one
-// the window named when it was sent.
+// the person saw named, and says which one it would be: asked again, it goes.
 func (h *oniHelper) namedLocked(shown, model, prompt string) error {
-	if shown == "" || model != "" || shown == h.modelLocked(prompt) || prompt == "" && h.frame.Status.Instead != nil {
+	if h.ask != nil && h.ask.named != "" {
+		shown = h.ask.named
+	}
+	now := h.modelLocked(prompt)
+	if shown == "" || model != "" || shown == now || prompt == "" && h.frame.Status.Instead != nil {
 		return nil
 	}
-	return errors.New("The model changed. Look at its name, then ask again.")
+	if h.ask != nil {
+		h.ask.named = now
+	}
+	var rows []oniHelperModel
+	_ = json.Unmarshal(h.frame.Models, &rows)
+	rows = append(rows, oniHelperModel{ID: now, Name: "another one"})
+	i := slices.IndexFunc(rows, func(m oniHelperModel) bool { return m.ID == now })
+	return fmt.Errorf("The model is now %s. Ask again to use it.", rows[i].Name)
 }
 
 // beginPageLocked adds a writing page and starts its run. The caller stops
@@ -586,6 +599,7 @@ func (h *oniHelper) cancel() {
 func (h *oniHelper) refreshStatus(epoch, gen uint64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	asked := h.asked.Add(1)
 	out, err := h.query(ctx, nil, "", "helper", "status")
 	var status oniHelperStatus
 	if err != nil || json.Unmarshal(out, &status) != nil {
@@ -596,7 +610,8 @@ func (h *oniHelper) refreshStatus(epoch, gen uint64) {
 	if !h.current(epoch) {
 		return
 	}
-	h.setStatusLocked(status)
+	h.setStatusLocked(status, asked)
+	status = h.frame.Status
 	if gen == h.runGen && h.runPage < len(h.frame.Pages) {
 		page := &h.frame.Pages[h.runPage]
 		if page.State == "error" && !status.Ready && status.FixAction != "" {
@@ -628,6 +643,7 @@ func (h *oniHelper) reloadMenu(epoch uint64) {
 	var status oniHelperStatus
 	actionsOut, actionsErr := h.query(ctx, nil, "", "helper", "actions")
 	modelsOut, modelsErr := h.query(ctx, nil, "", "helper", "models")
+	asked := h.asked.Add(1)
 	statusOut, statusErr := h.query(ctx, nil, "", "helper", "status")
 	appsOut, appsErr := h.query(ctx, nil, "", "helper", "apps")
 	h.mu.Lock()
@@ -642,7 +658,7 @@ func (h *oniHelper) reloadMenu(epoch uint64) {
 		h.frame.Models = append(json.RawMessage(nil), trimmed...)
 	}
 	if statusErr == nil && json.Unmarshal(statusOut, &status) == nil {
-		h.setStatusLocked(status)
+		h.setStatusLocked(status, asked)
 	}
 	var apps []gate.App
 	if appsErr == nil && json.Unmarshal(appsOut, &apps) == nil {
@@ -653,8 +669,13 @@ func (h *oniHelper) reloadMenu(epoch uint64) {
 
 // setStatusLocked names the ready model beside every state without Ember. Once
 // named it stays while the account cannot be read: with the network gone the
-// next words would otherwise go to Ember.
-func (h *oniHelper) setStatusLocked(status oniHelperStatus) {
+// next words would otherwise go to Ember. Of two readings under way at once the
+// one asked for last holds, whichever ends last.
+func (h *oniHelper) setStatusLocked(status oniHelperStatus, asked uint64) {
+	if asked < h.answered {
+		return
+	}
+	h.answered = asked
 	named := h.frame.Status.Instead != nil && gate.Unread(status.Why)
 	if h.settings.Target == (gate.Target{}) && (named || gate.NoEmber(status.Why)) {
 		status.Instead = oniReadyModel(h.frame.Models)

@@ -52,6 +52,8 @@ type oniAsk struct {
 type oniAskState struct {
 	app     gate.App
 	context json.RawMessage
+	// named is the model its question was sent under: the answer shows no name
+	named string
 }
 
 // oniPagePlan is a plan and where it stands: waiting, working, done, failed,
@@ -248,10 +250,12 @@ func (h *oniHelper) startJob(epoch uint64, req oniHelperRunRequest) (int, error)
 		h.mu.Unlock()
 		return 0, errOniHelperOff
 	}
+	h.ask.named = ""
 	if err := h.namedLocked(req.Shown, req.Model, req.Prompt); err != nil {
 		h.mu.Unlock()
 		return 0, err
 	}
+	h.ask.named = h.modelLocked(req.Prompt)
 	args := oniHelperRunArgs{Action: "ask", Prompt: req.Prompt, Model: req.Model, App: &wire.HelperApp{ID: h.ask.app.ID, Context: h.ask.context}}
 	stop := h.runStop
 	h.dropWaitingLocked()

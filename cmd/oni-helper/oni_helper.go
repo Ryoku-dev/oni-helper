@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -276,6 +277,9 @@ type oniHelper struct {
 	req     uint64
 	writes  map[uint64]*oniHelperUndo // browser write-backs waiting for done
 	refresh time.Time
+	// readings of helper.status: how many were asked for, and the newest that answered
+	asked    atomic.Uint64
+	answered uint64
 
 	// seams, replaced in tests
 	now         func() time.Time
@@ -881,6 +885,9 @@ func (h *oniHelper) setTarget(t gate.Target) error {
 	listed := t == gate.Ember || oniHelperListed(h.frame.Models, t.ID())
 	if listed {
 		h.soft = t
+		if h.ask != nil {
+			h.ask.named = t.ID()
+		}
 	}
 	h.mu.Unlock()
 	if !listed {

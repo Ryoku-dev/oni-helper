@@ -360,6 +360,57 @@ func TestAReadyModelThatFailedKeepsTheNextWords(t *testing.T) {
 	}
 }
 
+// An open answer has the model's name in sight, so Retry goes there, also for a
+// one-press action whose first answer was Ember's.
+func TestRetryGoesToTheModelTheOpenAnswerNames(t *testing.T) {
+	const models = `[{"harness":"ryoni","provider":"pool","model":"auto","name":"Ryoni Auto","default":true,"why":""},{"harness":"ryoni","provider":"ember","model":"ember","name":"Ryoku Ember"}]`
+	const plan, auto = `echo '{"connected":true,"active":true}'`, "ryoni/pool/auto"
+	const signedOut = `case "$*" in *ember*) echo '{"connected":false}' ;; *) echo '{"state":"signed_out"}' ;; esac`
+	for _, c := range []struct{ name, hub, shown, goes, refused string }{
+		{"the plan ended", `echo '{"connected":true,"reason":"not_entitled"}'`, auto, `"model":"auto"`, ""},
+		{"not signed in", signedOut, auto, `"model":"auto"`, ""},
+		{"a plan", plan, "ryoni/ember/ember", `"provider":"ember"`, ""},
+		{"the name changed as it was pressed", signedOut, "ryoni/ember/ember", "", "The model is now Ryoni Auto. Ask again to use it."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, h, fake := newAskTest(t)
+			fake.set(t, "models", models)
+			fake.set(t, "mode", "words")
+			askHub(t, fake, plan)
+			h.readText = func(bool) (string, error) { return "a private sentence", nil }
+			if _, err := oniHelperCall(t, d, "toggle", ""); err != nil {
+				t.Fatal(err)
+			}
+			h.reloadMenu(h.epoch)
+			if _, err := oniHelperCall(t, d, "run", `{"action":"explain","shown":"ryoni/ember/ember"}`); err != nil {
+				t.Fatal(err)
+			}
+			done := func(what string, pages int) {
+				oniHelperWaitFrame(t, h, what, func(f oniHelperFrame) bool { return len(f.Pages) == pages && askPage(f).State == "done" })
+			}
+			done("Ember's answer", 1)
+			askHub(t, fake, c.hub)
+			h.reloadMenu(h.epoch)
+			before := len(fake.sent(t))
+			_, err := oniHelperCall(t, d, "regenerate", `{"shown":"`+c.shown+`"}`)
+			if c.refused != "" {
+				if err == nil || err.Error() != c.refused || len(fake.sent(t)) != before {
+					t.Fatalf("%v, %d sent", err, len(fake.sent(t))-before)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			done("the next answer", 2)
+			sent := fake.sent(t)[before:]
+			if len(sent) != 1 || !strings.Contains(sent[0], c.goes) {
+				t.Fatalf("%d sent, want one to %s: %.200s", len(sent), c.goes, sent)
+			}
+		})
+	}
+}
+
 // The name in the window can change in the moment of sending: the words then
 // go nowhere, not to the new one.
 func TestWordsOnlyGoToTheModelTheWindowNamed(t *testing.T) {

@@ -323,7 +323,12 @@ func (h *oniHelper) regenerate(model, shown, language, title string) (int, error
 		return 0, errOniHelperNoAnswer
 	}
 	last := h.frame.Pages[len(h.frame.Pages)-1]
-	if err := h.namedLocked(shown, model, last.Prompt); err != nil {
+	// the open answer names a model, so a one-press action asked again goes there too
+	asked := last.Prompt
+	if asked == "" {
+		asked = shown
+	}
+	if err := h.namedLocked(shown, model, asked); err != nil {
 		h.mu.Unlock()
 		return 0, err
 	}
@@ -355,6 +360,7 @@ func (h *oniHelper) regenerate(model, shown, language, title string) (int, error
 	if model != "" {
 		h.frame.Pick = model
 	}
+	args.Model = h.modelLocked(asked)
 	stop := h.runStop
 	index := h.beginPageLocked(args, title, last.Turn)
 	h.mu.Unlock()

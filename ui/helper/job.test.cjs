@@ -25,8 +25,8 @@ test("a plan reads as one sentence, without rows when the app draws them", () =>
     const plan = { title: "Rename 3 files", total: 3, note: "1 stays as it is.", rows: [
         { label: "a.jpg", from: "", to: "1.jpg" }, { label: "Night light", from: "On", to: "Off" }] };
     assert.equal(job.more(plan), 1);
-    assert.equal(job.sentence(plan, tr), "Rename 3 files. a.jpg, to 1.jpg. Night light, from On to Off. and 1 more. Warning: 1 stays as it is.");
-    assert.equal(job.sentence({ ...plan, drawn: true }, tr), "Rename 3 files. Warning: 1 stays as it is.");
+    assert.equal(job.sentence(plan, tr), "Rename 3 files. a.jpg, to 1.jpg. Night light, from On to Off. and 1 more. 1 stays as it is.");
+    assert.equal(job.sentence({ ...plan, drawn: true, warn: true }, tr), "Rename 3 files. Warning: 1 stays as it is.");
     assert.equal(job.more({ rows: [], total: 0 }), 0);
 });
 

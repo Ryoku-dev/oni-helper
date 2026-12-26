@@ -30,7 +30,7 @@ function sentence(plan, tr) {
             : r.to ? tr("%1, to %2").arg(r.label).arg(r.to) : String(r.label));
     }
     if (!plan.drawn && more(plan) > 0) parts.push(tr("and %1 more").arg(more(plan)));
-    if (plan.note) parts.push(tr("Warning: %1").arg(plan.note));
+    if (plan.note) parts.push(plan.warn ? tr("Warning: %1").arg(plan.note) : String(plan.note));
     return parts.map(function (p) { return p.replace(/[.\s]+$/, ""); }).join(". ") + ".";
 }
 

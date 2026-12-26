@@ -13,8 +13,12 @@ Text2 {
     anchors.verticalCenter: parent.verticalCenter
     px: 13; w: Font.Medium
     color: parent.ink
-    text: PillUse.cut(root.full, c => { fit.text = c; return fit.advanceWidth <= root.maxW; })
-    TextMetrics {
+    // asked as a function: a TextMetrics fed from this same binding is a loop
+    text: {
+        fit.font; // measure again when the face changes
+        return PillUse.cut(root.full, c => fit.advanceWidth(c) <= root.maxW);
+    }
+    FontMetrics {
         id: fit
         font: root.font
     }

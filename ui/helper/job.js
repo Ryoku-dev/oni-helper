@@ -45,10 +45,4 @@ function left(status) {
     return typeof used === "number" && used >= 0 && used <= 100 ? Math.floor(100 - used) : -1;
 }
 
-// A key that must not answer a plan: one pressed before the person could
-// read it, or a key still held down from before.
-function ignored(armed, autoRepeat, activates) {
-    return !armed || (autoRepeat && activates);
-}
-
-if (typeof module !== "undefined") module.exports = { stage: stage, more: more, sentence: sentence, where: where, left: left, ignored: ignored };
+if (typeof module !== "undefined") module.exports = { stage: stage, more: more, sentence: sentence, where: where, left: left };

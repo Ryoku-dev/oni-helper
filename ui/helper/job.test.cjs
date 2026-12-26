@@ -39,11 +39,3 @@ test("the allowance left is shown only when known and Ember can answer", () => {
     assert.equal(job.where({ where: "Downloads", about: "3 files selected" }), "Downloads, 3 files selected");
     assert.equal(job.where({ where: "Displays", about: "" }), "Displays");
 });
-
-test("a held or early key never answers a plan", () => {
-    assert.equal(job.ignored(false, false, true), true);
-    assert.equal(job.ignored(false, false, false), true);
-    assert.equal(job.ignored(true, true, true), true);
-    assert.equal(job.ignored(true, true, false), false);
-    assert.equal(job.ignored(true, false, true), false);
-});

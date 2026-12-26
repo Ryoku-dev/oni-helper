@@ -11,6 +11,7 @@ Shape {
     readonly property real s: Lithic.scaleOf(root)
     property bool writing: false
     property bool editing: false
+    property string placeholder: I18n.tr("Ask a follow-up")
     property string cursor: ""            // "@send" when Send holds the keyboard
     property bool ring: false
     property bool rtl: false              // the buttons then stand at the left
@@ -68,7 +69,7 @@ Shape {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width
             horizontalAlignment: Text.AlignLeft
-            text: root.editing ? I18n.tr("Edit your question") : I18n.tr("Ask a follow-up")
+            text: root.editing ? I18n.tr("Edit your question") : root.placeholder
             px: 14
             color: Lithic.fg2
         }

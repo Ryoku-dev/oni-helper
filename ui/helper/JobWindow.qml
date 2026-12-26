@@ -35,8 +35,8 @@ Bubble {
     readonly property var progress: root.stage === "working" && root.page.progress || null
     property alias follow: followUp
     property alias rows: planRows
-    // false until the person had time to read a plan that just appeared
-    property bool armed: false
+    // the keyboard is in the app underneath
+    property bool away: false
     // the plan already answered, so its buttons are not pressed twice
     property string answered: ""
     signal close()
@@ -73,7 +73,10 @@ Bubble {
         out.push("close");
         return out;
     }
-    readonly property string home: root.follows ? "@follow" : root.order[0]
+    // Nothing is marked while a yes or a stop could be pressed by accident:
+    // Enter needs a Tab, an arrow or a press inside the window first.
+    readonly property string home: root.follows ? "@follow"
+        : ["plan", "looking", "working"].includes(root.stage) ? "" : root.order[0]
     function lit(key) { return root.ring && root.cursor === key; }
     function focusCursor() {
         if (root.cursor === "@follow") followUp.input.forceActiveFocus();
@@ -86,7 +89,7 @@ Bubble {
     function step(by, within) {
         const list = within || root.order;
         let i = list.indexOf(root.cursor);
-        i = i < 0 ? 0 : (i + by + list.length) % list.length;
+        i = i < 0 ? (by > 0 ? 0 : list.length - 1) : (i + by + list.length) % list.length;
         root.ring = true;
         root.setCursor(list[i]);
     }
@@ -95,9 +98,6 @@ Bubble {
     readonly property string stageKey: root.stage + (root.plan ? root.plan.id : "")
     function arrive() {
         if (root.stage === "plan") {
-            root.armed = false;
-            root.ring = true;
-            arming.restart();
             flick.contentY = 0;
             planRows.view.contentY = 0;
             const said = Job.sentence(root.plan, I18n.tr);
@@ -110,7 +110,18 @@ Bubble {
     }
     onStageKeyChanged: root.arrive()
     Component.onCompleted: root.arrive()
-    Timer { id: arming; interval: 400; onTriggered: root.armed = true }
+    onAwayChanged: if (root.away && root.stage === "plan") root.cursor = ""
+    function touched() {
+        if (root.stage !== "plan" || root.cursor !== "") return;
+        root.ring = true;
+        root.setCursor("yes");
+    }
+    // on top, and takes nothing: every press still reaches what is under it
+    Item {
+        anchors.fill: parent
+        z: 10
+        PointHandler { acceptedButtons: Qt.AllButtons; onActiveChanged: if (active) root.touched() }
+    }
 
     function answer(yes) {
         if (!root.plan || root.answered === root.plan.id) return;
@@ -134,18 +145,23 @@ Bubble {
     function key(event) {
         const k = event.key;
         const press = k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space;
-        if (root.stage === "plan" && Job.ignored(root.armed, event.isAutoRepeat === true, press)) return true;
+        // a key still held from before is not a new press
+        if (press && event.isAutoRepeat === true) return true;
         if (k === Qt.Key_Escape) {
             if (root.stage === "plan") root.answer(false);
-            else if (root.stage === "looking") root.stop();
-            else root.close();
+            else root.close();   // closing also stops a run that is still looking
             return true;
         }
         if (k === Qt.Key_Tab) { root.step(1); return true; }
         if (k === Qt.Key_Backtab) { root.step(-1); return true; }
         const typing = followUp.input.activeFocus;
         if (!typing && (k === Qt.Key_Left || k === Qt.Key_Right))  {
-            if (root.stage === "plan") root.step((k === Qt.Key_Left) !== root.rtl ? 1 : -1, ["yes", "no"]);
+            if (root.stage !== "plan") return true;
+            const toNo = (k === Qt.Key_Left) !== root.rtl;
+            if (root.cursor === "") {
+                root.ring = true;
+                root.setCursor(toNo ? "no" : "yes");
+            } else root.step(toNo ? 1 : -1, ["yes", "no"]);
             return true;
         }
         if (k === Qt.Key_Down || k === Qt.Key_Up) {
@@ -245,7 +261,7 @@ Bubble {
 
             // the model's words: quiet above a plan, the answer without one
             Text2 {
-                visible: !!root.plan && root.words !== ""
+                visible: !!root.plan && root.stage !== "undone" && root.words !== ""
                 width: parent.width
                 horizontalAlignment: Text.AlignLeft
                 text: root.words.trim()
@@ -264,7 +280,8 @@ Bubble {
             }
             Column {
                 id: change
-                visible: !!root.plan
+                // once put back the old list would no longer be true
+                visible: !!root.plan && root.stage !== "undone"
                 width: parent.width
                 spacing: Math.round(10 * root.s)
                 Accessible.role: Accessible.Grouping
@@ -507,6 +524,7 @@ Bubble {
         }
         FollowUp {
             id: followUp
+            placeholder: I18n.tr("Ask for something else")
             visible: root.follows
             width: parent.width
             rtl: root.rtl

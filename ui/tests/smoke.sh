@@ -169,6 +169,9 @@ ask) cat >> "$tmp/driver.sh" <<'SH'
         wtype "Hide the bar" -k Return -s 60 -k Return
         until [[ -f "$HOME/planned" ]]; do wait_step; done
         sleep 0.8
+        # nothing is marked yet, so Enter does nothing
+        wtype -k Return
+        sleep 0.5
         [[ ! -f "$HOME/applied" ]]
         python3 "$HOME/pointer.py" click 60 600
         python3 "$HOME/pointer.py" scroll 60 600
@@ -218,8 +221,6 @@ env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$tmp:$PATH" UI="$ui" \
 logs=()
 for log in motion pins fit anchor compose title job under; do [[ ! -f $tmp/$log ]] || logs+=("$tmp/$log"); done
 failures='TypeError:|ReferenceError:|Unable to assign|Binding loop detected|Motion failed|Pins failed|Fit failed|Compose failed|Title failed|Job failed|invalid context'
-# the hidden selection pill warns about its own labels on some Qt releases
-[[ ! -f $tmp/job ]] || sed -i '/QML PillLabel .*Binding loop/d' "$tmp/job"
 if ((${#logs[@]})) && grep -Eq "$failures" "${logs[@]}"; then
     grep -E "$failures" "${logs[@]}" >&2
     exit 1

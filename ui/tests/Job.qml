@@ -82,7 +82,7 @@ ShellRoot {
                 return;
             }
             if (!win || !win.sized) return;
-            test.job = win.view === "window" ? test.find(win.contentItem, "armed") : null;
+            test.job = win.view === "window" ? test.find(win.contentItem, "answered") : null;
             const job = test.job;
             const root = win.contentItem;
             switch (step) {
@@ -102,18 +102,22 @@ ShellRoot {
                 if (!job || win.stageT < 1) return;
                 test.check(job.stage === "looking" && test.seen(root, "Looking") && test.seen(root, "Stop"), "not looking: " + job.stage);
                 test.check(win.stays && !win.catching, "a click elsewhere would end the job");
+                test.check(job.cursor === "", "Stop is marked before the keyboard was used");
+                test.press(Qt.Key_Return);
                 test.planned("waiting");
                 // the Enter that sent the question, again, at once
                 test.press(Qt.Key_Return);
-                test.check(job.stage === "plan" && !job.armed && job.cursor === "yes", "no plan with the ring on its yes");
-                test.press(Qt.Key_Return);
-                test.press(Qt.Key_Escape);
+                test.press(Qt.Key_Space);
+                test.check(job.stage === "plan" && job.cursor === "", "a new plan has a mark");
                 test.called('run {"prompt":"Rename these by date"}');
                 break;
             case 2: case 3: case 4: case 5:
                 break;
             case 6:
-                test.check(job.armed, "never armed");
+                test.press(Qt.Key_Return);
+                test.press(Qt.Key_Down);
+                test.press(Qt.Key_Return);
+                test.called('run {"prompt":"Rename these by date"}');
                 test.check(test.seen(root, "and 4 more") && test.seen(root, "2 files stay as they are.") && test.seen(root, "Rename") && test.seen(root, "No"), "plan incomplete");
                 test.check(job.rows.view.interactive && job.rows.view.height < job.rows.view.contentHeight, "more than six rows do not scroll");
                 test.check(win.stageBox.y >= 0 && win.stageBox.y + win.stageBox.height <= win.tall, "the plan leaves the screen");
@@ -121,12 +125,29 @@ ShellRoot {
                 test.check(win.view === "window" && !win.closing && !win.catching, "a plan went away on a click elsewhere");
                 test.press(Qt.Key_Return, { isAutoRepeat: true });
                 test.called('run {"prompt":"Rename these by date"}');
+                test.press(Qt.Key_Left);
+                test.check(job.cursor === "no", "a first Left does not mark No");
                 test.press(Qt.Key_Right);
-                test.check(job.cursor === "no", "Right does not move to No");
+                test.check(job.cursor === "yes", "Right does not move to Yes");
+                // the person went to the app and came back: Enter is harmless again
+                win.keysLent = true;
+                win.keysLent = false;
+                test.check(job.cursor === "", "the mark stayed after leaving");
+                test.press(Qt.Key_Return);
+                test.called('run {"prompt":"Rename these by date"}');
+                test.press(Qt.Key_Right);
+                test.check(job.cursor === "yes", "a first Right does not mark Yes");
+                test.press(Qt.Key_Right);
+                test.check(job.cursor === "no", "Right does not go round to No");
                 test.press(Qt.Key_Left);
                 test.check(job.cursor === "yes", "Left does not move back");
                 test.press(Qt.Key_Tab);
                 test.check(job.cursor === "no", "Tab does not move");
+                win.keysLent = true;
+                win.keysLent = false;
+                test.press(Qt.Key_Tab);
+                test.check(job.cursor === "yes", "a first Tab does not mark Yes");
+                test.press(Qt.Key_Tab);
                 test.press(Qt.Key_Backtab);
                 test.press(Qt.Key_Return);
                 test.called('decide {"plan":"p_1","yes":true}');
@@ -136,6 +157,9 @@ ShellRoot {
                 break;
             case 7:
                 test.check(job.stage === "working" && test.seen(root, "Working, 3 of 12") && test.seen(root, "IMG_2044.jpg") && !test.seen(root, "No"), "no progress");
+                test.press(Qt.Key_Return);
+                test.called('decide {"plan":"p_1","yes":true}');
+                test.press(Qt.Key_Tab);
                 test.press(Qt.Key_Return);
                 test.called("cancel {}");
                 test.planned("done", { said: "12 files renamed", undo: true });
@@ -155,10 +179,14 @@ ShellRoot {
                 break;
             case 9:
                 test.check(job.stage === "undone" && !job.canUndo, "still offers put back");
+                test.check(!job.rows.visible && !test.seen(root, test.plan.title) && test.seen(root, "Put back"), "the old list is still up after put back");
+                test.check(test.seen(root, "Ask for something else"), "the field does not ask for something else");
                 job.follow.text = "Now by size";
                 job.follow.submit();
                 test.called('followup {"prompt":"Now by size"}');
                 test.check(job.stage === "looking", "a follow-up does not look");
+                test.press(Qt.Key_Escape);
+                test.called("dismiss {}");
                 test.box();
                 break;
             case 10:

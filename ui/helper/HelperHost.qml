@@ -1310,6 +1310,7 @@ PanelWindow {
             leftPercent: Job.left(win.helper.status)
             rtl: I18n.rtl
             ring: win.ring
+            away: win.keysLent
             maxHeight: win.tall - 2 * win.m
             // a plan the app draws itself needs only its two buttons
             readonly property bool small: !!(plan && plan.drawn)

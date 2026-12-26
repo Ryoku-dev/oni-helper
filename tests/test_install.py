@@ -143,6 +143,18 @@ binds {{
         self.assertEqual(receipt.get("revision"), revision)
         self.assertIs(receipt["bundled"], True)
 
+    def test_an_install_cut_off_half_way_is_finished_by_the_next(self):
+        self.invoke("--no-start")
+        receipt = self.ui.parents[1] / ".install.json"
+        record = json.loads(receipt.read_text())
+        name = str(self.ui.relative_to(self.home))
+        record["files"][name] = "0" * 64
+        receipt.write_text(json.dumps(record))
+        self.invoke("--no-start")
+        self.assertNotEqual(json.loads(receipt.read_text())["files"][name], "0" * 64)
+        self.ui.write_text("mine")
+        self.assertIn("edited file", self.invoke("--no-start", fail=True))
+
     def test_a_prebuilt_copy_without_a_revision_file_still_names_the_commit(self):
         # Ryoni compares this record with the bundle it carries. A blank one
         # makes it run the installer again at every start.

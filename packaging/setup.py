@@ -119,7 +119,8 @@ def apply(install, add_shortcuts, no_start):
                 if parent.is_symlink():
                     raise SystemExit(f"Refusing to install through a symbolic link at {parent}")
         check_file(path)
-        if path.exists() and digest(path.read_bytes()) != owned.get(path):
+        # an install cut off half way left some of these very files and the old record
+        if path.exists() and path.read_bytes() != files.get(path) and digest(path.read_bytes()) != owned.get(path):
             raise SystemExit(f"Refusing to overwrite an unrecognized or edited file at {path}")
     binds = bind_shortcuts(old, asked=add_shortcuts) if want_binds else []
     if not install:

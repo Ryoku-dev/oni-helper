@@ -90,7 +90,7 @@ cp -R "$ui" "$tmp/fit-ui"
 cp "$ui/tests/Fit.qml" "$tmp/fit-ui/shell.qml"
 cp -R "$ui" "$tmp/pins-ui"
 cp "$ui/tests/Pins.qml" "$tmp/pins-ui/shell.qml"
-echo 'hotkey-overlay { skip-at-startup; }' > "$tmp/niri.kdl"
+printf '%s\n' 'hotkey-overlay { skip-at-startup; }' 'window-rule { open-fullscreen true; }' > "$tmp/niri.kdl"
 
 if [[ $compositor == niri ]]; then
     cat > "$tmp/driver.sh" <<'SH'
@@ -172,14 +172,14 @@ ask) cat >> "$tmp/driver.sh" <<'SH'
         wtype -k Return
         sleep 0.5
         [[ ! -f "$HOME/applied" ]]
-        python3 "$HOME/pointer.py" click 60 600
-        python3 "$HOME/pointer.py" scroll 60 600
+        python3 "$HOME/pointer.py" click 400 600
+        python3 "$HOME/pointer.py" scroll 400 600
         until grep -q "Under click" "$HOME/under" && grep -q "Under wheel" "$HOME/under"; do wait_step; done
         layers | grep -q ryoku-oni-helper
         # over the window and back to the app: the keys go along
         python3 "$HOME/pointer.py" move 640 180
         sleep 0.3
-        python3 "$HOME/pointer.py" click 60 600
+        python3 "$HOME/pointer.py" click 400 600
         sleep 0.5
         wtype -k Return
         until grep -q "Under key" "$HOME/under"; do wait_step; done

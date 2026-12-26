@@ -312,8 +312,9 @@ Bubble {
             width: parent.width
             height: Math.round(54 * root.s)
             Text2 {
+                // the plain question box has its chips here
                 id: leftText
-                visible: root.leftPercent >= 0 && !root.onboarding
+                visible: !!root.ask && root.leftPercent >= 0 && !root.onboarding
                 x: root.side(Math.round(16 * root.s), width, parent.width)
                 y: Math.round(13 * root.s)
                 width: Math.min(implicitWidth, parent.width - Math.round(84 * root.s) - modelChip.width)

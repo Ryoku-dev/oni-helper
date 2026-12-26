@@ -15,7 +15,7 @@ ShellRoot {
         oni.take({ on: true, seq: test.seq++, surface: "composer", keyboard: true,
             anchor: { kind: "pointer", x: 640, y },
             selection: { mode: "read", text: test.quote, source: "primary" },
-            status: { ready: true, model: "Example" }, actions: [] });
+            status: { ready: true, model: "Example", usedPercent: 38 }, actions: [] });
     }
     function check(ok, why) {
         if (!ok) {
@@ -31,6 +31,13 @@ ShellRoot {
             if (hit) return hit;
         }
         return null;
+    }
+    function says(item, words) {
+        if (!item.visible) return false;
+        if (String(item.text || "").includes(words)) return true;
+        for (const child of item.children)
+            if (test.says(child, words)) return true;
+        return false;
     }
     Component.onCompleted: test.show(600)
     Timer {
@@ -56,6 +63,8 @@ ShellRoot {
                 const dragTop = win.anchor.y - win.anchor.reach - 10;
                 test.check(box.y + box.height <= dragTop || box.y >= win.anchor.y + 10,
                     "composer covers the selection: " + box.y + "+" + box.height + " vs drag from " + dragTop);
+                // the allowance has no room beside the chips of a plain question
+                test.check(!test.says(win.contentItem, "left this month"), "the allowance is drawn over the chips");
                 tick.top = box.y;
                 break;
             case 2:

@@ -633,7 +633,7 @@ PanelWindow {
         if (dict) win.openDict(from);
         else win.openWindow(from, args.prompt ? args.prompt : (a ? a.title : id));
         win.helper.call("run", args, (ok, value, error) => {
-            if (win.closing || win.seenSeq !== seq) return;
+            if (win.closing || win.view === "" || win.seenSeq !== seq) return;
             if (ok) {
                 win.expectPage = Number(value && value.page !== undefined ? value.page : -1);
                 win.settlePending();
@@ -663,7 +663,7 @@ PanelWindow {
         const from = win.stageTo;
         win.openWindow(from, text);
         win.helper.call("run", { prompt: text }, (ok, value, error) => {
-            if (win.closing || win.seenSeq !== seq) return;
+            if (win.closing || win.view === "" || win.seenSeq !== seq) return;
             win.settleCall(ok, value, error);
             if (ok) return;
             // refused: back to the box with the question still in it

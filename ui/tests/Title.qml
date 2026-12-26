@@ -4,15 +4,19 @@ import Quickshell
 import Lithic
 
 // A multi-line question shows its first line as the window's title, not its lines run together.
-// Then the service refuses: an edited question and one about a picture keep their words.
+// Then the service refuses: an edited question and one about a picture keep their words, and
+// one closed before the refusal comes stays closed.
 ShellRoot {
     id: test
     OniHelper {
         id: oni
         function call(method, args, cb) {
-            if (cb) cb(false, null, "The model is now Example. Ask again to use it.");
+            const refuse = () => { if (cb) cb(false, null, "The model is now Example. Ask again to use it."); };
+            if (test.late) test.refuse = refuse; else refuse();
         }
     }
+    property bool late: false
+    property var refuse: null
     property int seq: 1
     function compose(selection) {
         oni.take({ on: true, seq: test.seq++, surface: "composer", keyboard: true, anchor: { kind: "pointer", x: 550, y: 300 },
@@ -64,6 +68,14 @@ ShellRoot {
                 step = 6;
                 return;
             }
+            if (step === 8) {
+                if (win && win.view !== "") return;
+                test.refuse();
+                test.check(!oni.overlay || oni.overlay.view === "", "a closed bubble opened again");
+                console.log("Oni title passed");
+                Qt.exit(0);
+                return;
+            }
             if (!win || !win.sized || win.stageT !== 1) return;
             const box = step > 2 && test.find(win.contentItem, i => i.sendsLine !== undefined);
             if (step === 3) {
@@ -82,8 +94,18 @@ ShellRoot {
             if (step === 6) {
                 if (win.view !== "composer" || !box) return;
                 test.check(box.text === "", "the next box has the words of another: " + box.text);
-                console.log("Oni title passed");
-                Qt.exit(0);
+                // the note of one refusal still shows when the next comes, to a bubble closed meanwhile
+                win.sendQuestion("First");
+                step = 7;
+                return;
+            }
+            if (step === 7) {
+                if (win.view !== "composer" || !box) return;
+                test.late = true;
+                win.sendQuestion("Second");
+                test.late = false;
+                win.closeAll();
+                step = 8;
                 return;
             }
             if (win.view !== "window") return;

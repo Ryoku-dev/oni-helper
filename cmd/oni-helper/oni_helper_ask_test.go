@@ -643,7 +643,7 @@ func TestAskAgainByItselfSaysThatTheModelChanged(t *testing.T) {
 	d, h, fake := newAskTest(t)
 	fake.set(t, "apply", "allow")
 	askPlanned(t, d, h)
-	// read, not only set: the list read in the background may land after this
+	h.bg.Wait() // a list read earlier lands before the one below
 	fake.set(t, "models", `[{"harness":"pi","provider":"local","model":"b","name":"B"}]`)
 	h.reloadMenu(h.epoch)
 	h.mu.Lock()

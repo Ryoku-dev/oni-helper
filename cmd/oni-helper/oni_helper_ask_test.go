@@ -532,6 +532,12 @@ func TestAskPutBackOutlivesTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	offered("asked on")
+	// the thread goes on, so its model has to know
+	oniHelperWaitFrame(t, h, "answered", func(f oniHelperFrame) bool { return askPage(f).State == "done" })
+	if _, err := oniHelperCall(t, d, "followup", `{"prompt":"what is it now?"}`); err != nil {
+		t.Fatal(err)
+	}
+	fake.waitFor(t, "in-3", "The person had it put back")
 
 	// asked on while the first job still works
 	h.dismiss()

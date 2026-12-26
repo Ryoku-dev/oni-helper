@@ -117,6 +117,7 @@ Bubble {
     }
     Timer { id: copiedHold; interval: 600; onTriggered: root.primary() }
     property int seen: 0
+    readonly property int alt: Number(root.lastTurn.alt || 0)
     // Fit the height to the thread, however short, up to 70% of the screen. It
     // never goes through resizeDone, so the size the person chose stays what the
     // next window opens at.
@@ -459,6 +460,8 @@ Bubble {
                     root.dragDone();
                 } else fitSoon.restart();
             }
+            // another answer to the same question, by the pager
+            function onAltChanged() { if (root.fitted && !root.writing) fitSoon.restart(); }
             // a reply that was not streamed, or an error and its Retry, add a turn
             // without a writing phase: bring the newest turn into view
             function onTurnsChanged() {

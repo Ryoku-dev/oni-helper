@@ -13,10 +13,11 @@ ShellRoot {
     function page(turn, prompt, state, text, error) {
         return { turn, action: "ask", prompt, title: prompt, state, text: text || "", error: error || "" };
     }
-    function show(pages, quoted) {
+    property var pair: []
+    function show(pages, quoted, at) {
         oni.take({ on: true, seq: test.seq++, surface: "window", keyboard: true,
             selection: quoted ? { text: quoted } : {}, status: { ready: true }, anchor: { kind: "pointer", x: 310, y: 120 },
-            pages, page: pages.length - 1 });
+            pages, page: at === undefined ? pages.length - 1 : at });
     }
     function check(ok, why) {
         if (!ok) {
@@ -111,6 +112,19 @@ ShellRoot {
                 if (tick.wait(900)) return;
                 const r = answer.regenRect();
                 test.check(r.y >= 0 && r.y + r.height <= answer.height, "Retry is out of view: " + r.y + " of " + answer.height);
+                // a short answer and a long one to the same question, by the pager
+                test.pair = [test.page(0, "Hi?", "done", test.long), test.page(0, "Hi?", "done", "Hi")];
+                test.show(test.pair);
+                break;
+            case 9:
+                if (tick.wait(900)) return;
+                tick.held = answer.height;
+                test.check(win.answerScroll.empty < 16 * win.s, "the short of two answers left " + win.answerScroll.empty);
+                test.show(test.pair, "", 0);
+                break;
+            case 10:
+                if (tick.wait(900)) return;
+                test.check(answer.height > tick.held + 100, "paging to a long answer kept " + answer.height);
                 console.log("Oni fit passed", Lithic.design);
                 Qt.quit();
                 break;

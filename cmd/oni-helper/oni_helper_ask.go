@@ -79,6 +79,7 @@ type oniAppResult struct {
 type oniJobUndo struct {
 	app     gate.App
 	receipt string
+	thread  string
 }
 
 // lookupApp is Ryoni's row for an app, by its id or the window's app id. A
@@ -348,7 +349,7 @@ func (h *oniHelper) undoPlan(plan string) error {
 // leaveJobsLocked takes the way back out of a window that is closed or goes on
 // to the next question. offer then puts it on a notice.
 func (h *oniHelper) leaveJobsLocked() (offer func()) {
-	offer = func() {}
+	offer, thread := func() {}, h.frame.Thread
 	for i := range h.frame.Pages {
 		page := &h.frame.Pages[i]
 		if page.app == nil || page.Plan == nil || page.Plan.receipt == "" || page.Plan.State != "done" && page.Plan.State != "failed" {
@@ -356,13 +357,13 @@ func (h *oniHelper) leaveJobsLocked() (offer func()) {
 		}
 		app, receipt, said := page.app.app, page.Plan.receipt, page.Said
 		page.Plan.receipt, page.Undo = "", false
-		offer = func() { h.offerUndoLocked(app, receipt, said) }
+		offer = func() { h.offerUndoLocked(app, receipt, thread, said) }
 	}
 	return offer
 }
 
-func (h *oniHelper) offerUndoLocked(app gate.App, receipt, said string) {
-	h.undo = &oniHelperUndo{job: &oniJobUndo{app: app, receipt: receipt}}
+func (h *oniHelper) offerUndoLocked(app gate.App, receipt, thread, said string) {
+	h.undo = &oniHelperUndo{job: &oniJobUndo{app: app, receipt: receipt, thread: thread}}
 	h.frame.Undo = true
 	h.setNoticeLocked(said)
 }
@@ -371,7 +372,7 @@ func (h *oniHelper) offerUndoLocked(app gate.App, receipt, said string) {
 func (h *oniHelper) undoClosed(job *oniJobUndo) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.runJobLocked(job.app, "undo", job.receipt, "", "")
+	h.runJobLocked(job.app, "undo", job.receipt, "", job.thread)
 }
 
 // runJobLocked runs apply or undo on its own: closing the window does not stop
@@ -412,6 +413,8 @@ func (h *oniHelper) endJobLocked(app gate.App, verb, plan, thread string, result
 		h.noteLocked(thread, "The person said yes, but it did not work, or only in part. The app told the person why. Look again before you say what is true now.")
 	case result.OK:
 		h.noteLocked(thread, "The person had it put back. "+oniNameless(result.Said))
+	default:
+		h.noteLocked(thread, "The person asked to have it put back, but that did not work, or only in part.")
 	}
 	if !h.on {
 		return
@@ -420,7 +423,7 @@ func (h *oniHelper) endJobLocked(app gate.App, verb, plan, thread string, result
 	if page == nil {
 		// a put back that failed is offered again with the receipt the app still takes
 		if result.Undo != "" {
-			h.offerUndoLocked(app, result.Undo, result.Said)
+			h.offerUndoLocked(app, result.Undo, thread, result.Said)
 		} else {
 			h.setNoticeLocked(result.Said)
 		}

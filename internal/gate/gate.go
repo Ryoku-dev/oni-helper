@@ -135,7 +135,7 @@ func (g *Gate) Complete(ctx context.Context, c Completion, delta func(string)) (
 		return g.askRyoni(ctx, c, delta)
 	}
 	if c.App != nil {
-		return out, wire.NewError("no-tools-model", "This model cannot do jobs in apps. Choose another model.")
+		return out, wire.NewError("no-tools-model", "This model cannot do jobs in apps. Choose Ryoku Ember, Ryoni Auto or Ryoni Free from the model menu.")
 	}
 	raw, err := json.Marshal(map[string]any{"model": g.model, "messages": encodeMessages(c.Messages), "stream": true})
 	if err != nil {

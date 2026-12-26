@@ -147,8 +147,10 @@ function settle(x, y, w, h, W, H, s) {
 }
 
 // The left edge of a box that changes its width: the edge nearer the anchor
-// stays, so a window at a button does not walk away from it
+// stays, so a window at a button does not walk away from it. One still where
+// lineUp put it is lined up again: at its old width it may have been pushed in
 function hold(x, w, next, anchor, W, s) {
+    if (anchor && anchor.within && Math.abs(x - lineUp(anchor, w, W, margin * s)) < 1) return lineUp(anchor, next, W, margin * s);
     var toRight = anchor && Math.abs(x + w - anchor.x) < Math.abs(anchor.x - x);
     return clampX(toRight ? x + w - next : x, next, W, margin * s);
 }

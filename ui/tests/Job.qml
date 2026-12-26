@@ -303,7 +303,12 @@ ShellRoot {
                 test.planned("done", { said: "12 files renamed" }, Object.assign({}, test.plan, { drawn: true }));
                 break;
             case 42:
-                test.check(win.keysLent, "the app's window, where Undo is, does not get the keyboard back");
+                test.check(!win.keysLent && win.leaving, "whoever types on after the yes is no longer in the bubble");
+                win.leftAt = null;           // the test's own pointer rests somewhere too
+                win.pointerAt(900, 600);
+                test.check(!win.keysLent, "a pointer that rests took the keyboard");
+                win.pointerAt(904, 600);
+                test.check(win.keysLent && !win.leaving && !win.catching, "a pointer on its way to the app's own Undo does not bring the keyboard");
                 console.log("Oni job passed");
                 Qt.quit();
             }

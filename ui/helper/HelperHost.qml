@@ -96,7 +96,7 @@ PanelWindow {
             win.heldSeq = -1;
         }
     }
-    readonly property bool catching: win.modal && (!win.stays || win.menuOpen)
+    readonly property bool catching: win.modal && (!win.stays || win.menuOpen || win.leaving)
     readonly property bool loose: win.stageNext === "" && ((win.view === "window" && win.pinned) || win.view === "shrunk" || win.reading)
     WlrLayershell.keyboardFocus: win.stays && win.keysLent && !win.menuOpen ? WlrKeyboardFocus.OnDemand
         : win.modal ? WlrKeyboardFocus.Exclusive : win.loose ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
@@ -110,10 +110,29 @@ PanelWindow {
     readonly property bool stays: win.jobStage !== "" && (win.jobStage === "looking" || !!(win.shown && win.shown.plan))
     // the pointer left a staying job for the app: the keyboard goes with it
     property bool keysLent: false
-    onStaysChanged: if (win.stays) win.keysLent = false
-    // a plan drawn in the app's window ends there, where its own Undo is: a pointer
-    // that never was over the bubble cannot leave it to hand the keyboard back
-    onJobStageChanged: if (["done", "failed", "undone"].indexOf(win.jobStage) >= 0 && win.shown.plan.drawn && !overJob.hovered) win.keysLent = true
+    onStaysChanged: if (win.stays) win.keep()
+    // The pointer is outside, but nobody moved it there: the bubble changed its shape, or a plan
+    // drawn in the app's window ended. Whoever types on is still in the bubble; whoever
+    // reaches for the app, where its own Undo is, moves the pointer first.
+    property bool leaving: false
+    property var leftAt: null
+    function keep() { win.keysLent = false; win.leaving = false; win.leftAt = null; }
+    function lend() { win.leaving = false; win.keysLent = true; }
+    function pointerAt(x, y) {
+        if (!win.leaving || win.menuOpen) return;
+        const b = win.stageBox;
+        if (x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height) return;
+        if (win.leftAt === null) win.leftAt = Qt.point(x, y);
+        else if (win.leftAt.x !== x || win.leftAt.y !== y) win.lend();
+    }
+    Timer { id: reshaped; interval: 300 }
+    onJobStageChanged: {
+        reshaped.restart();
+        if (["done", "failed", "undone"].indexOf(win.jobStage) >= 0 && win.shown.plan.drawn && !overJob.hovered) {
+            win.keep();
+            win.leaving = true;
+        }
+    }
 
     // ── what shows
     property string view: ""                 // pill | composer | window | dict | shrunk
@@ -941,7 +960,11 @@ PanelWindow {
             anchors.fill: parent
             enabled: win.catching
             acceptedButtons: Qt.AllButtons
-            onPressed: mouse => win.backdropPress(mouse.x, mouse.y)
+            onPressed: mouse => win.leaving && !win.menuOpen ? win.lend() : win.backdropPress(mouse.x, mouse.y)
+        }
+        HoverHandler {
+            enabled: win.leaving
+            onPointChanged: if (hovered) win.pointerAt(point.position.x, point.position.y)
         }
 
         // the pill
@@ -1002,7 +1025,11 @@ PanelWindow {
                 HoverHandler {
                     id: overJob
                     enabled: win.stays
-                    onHoveredChanged: win.keysLent = !hovered
+                    onHoveredChanged: {
+                        if (hovered) win.keep();
+                        else if (!reshaped.running) win.lend();
+                        else if (!win.keysLent) win.leaving = true;
+                    }
                 }
             }
             WritingPill {
@@ -1169,7 +1196,10 @@ PanelWindow {
         return !left ? "" : left.of ? I18n.tr("%1 of %2 free asks left this month").arg(left.asks).arg(left.of) : I18n.tr("Ember, %1% left this month").arg(left.percent);
     }
     // the window that opens or grows while a note stands would come to lie under it
-    onStageBoxChanged: if (placard.visible && win.view !== "" && win.view !== "shrunk") win.noteAt = win.notePlace()
+    onStageBoxChanged: {
+        reshaped.restart();
+        if (placard.visible && win.view !== "" && win.view !== "shrunk") win.noteAt = win.notePlace();
+    }
     function notePlace() { return Placement.note(win.stageBox, placard.width, placard.height, win.wide, win.tall, win.s); }
     function note(text, undo, putBack) {
         if (!text) return;

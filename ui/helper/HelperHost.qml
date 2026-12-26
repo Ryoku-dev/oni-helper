@@ -574,12 +574,12 @@ PanelWindow {
     Connections {
         target: win.helper
         function onFrameChanged() { win.sync(); }
-        function onSaidSeqChanged() { win.note(win.helper.said, win.helper.saidUndo); }
+        function onSaidSeqChanged() { win.note(win.helper.said, win.helper.saidUndo, win.helper.saidPutBack); }
     }
     Component.onCompleted: {
         win.seenSeq = win.helper.doneSeq;
         win.sync();
-        if (win.helper.said !== "") win.note(win.helper.said, win.helper.saidUndo);
+        if (win.helper.said !== "") win.note(win.helper.said, win.helper.saidUndo, win.helper.saidPutBack);
     }
 
     // ── what the surfaces ask for
@@ -1160,11 +1160,11 @@ PanelWindow {
     // where the note shows, taken when it opens: by the open surface, so a
     // choice made there is read there, and still while that surface goes
     property var noteAt: null
-    function note(text, undo) {
+    function note(text, undo, putBack) {
         if (!text) return;
         win.noteAt = win.view !== "" && win.view !== "shrunk" ? Placement.note(win.stageBox, placard.width, placard.height, win.wide, win.tall, win.s) : null;
         placard.message = text;
-        placard.actionText = undo ? I18n.tr("Undo") : "";
+        placard.actionText = !undo ? "" : putBack ? I18n.tr("Put back") : I18n.tr("Undo");
         placard.close();
         placard.open();
         win.helper.said = "";

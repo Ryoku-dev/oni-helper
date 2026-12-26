@@ -161,7 +161,9 @@ type oniHelperFrame struct {
 	Status    oniHelperStatus `json:"status"`
 	Speak     oniHelperSpeak  `json:"speak"`
 	Undo      bool            `json:"undo"`
-	Notice    string          `json:"notice"`
+	// PutBack: the notice's undo is for a job an app did, not for typed text.
+	PutBack bool   `json:"putBack,omitempty"`
+	Notice  string `json:"notice"`
 	// NoticeSeq bumps with every notice, so the same text shows again.
 	NoticeSeq uint64 `json:"noticeSeq"`
 }
@@ -359,6 +361,7 @@ func (h *oniHelper) publishLocked() {
 		return
 	}
 	f := h.frame
+	f.PutBack = f.Undo && h.undo != nil && h.undo.job != nil
 	f.On = true
 	if f.Pages == nil {
 		f.Pages = []oniHelperPage{}

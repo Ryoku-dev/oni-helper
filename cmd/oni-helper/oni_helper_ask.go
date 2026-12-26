@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -165,7 +166,7 @@ func (h *oniHelper) askFocused(epoch uint64, win oniHelperWindow) bool {
 		return false
 	}
 	app, err := h.lookupApp(func(a gate.App) bool { return a.Window == win.App }, false)
-	if err != nil {
+	if err != nil || app.NoContext {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
@@ -180,7 +181,8 @@ func (h *oniHelper) askFocused(epoch uint64, win oniHelperWindow) bool {
 	if len(out) > oniAskContextMax {
 		cancel()
 	}
-	if cmd.Wait() != nil || readErr != nil {
+	// a command that answers nothing has no context to give
+	if cmd.Wait() != nil || readErr != nil || !bytes.HasPrefix(bytes.TrimSpace(out), []byte("{")) {
 		return false
 	}
 	return h.askApp(app.ID, out) == nil
@@ -431,7 +433,7 @@ func oniRunApp(ctx context.Context, app gate.App, verb, id string, progress func
 	}()
 	var last []byte
 	in := bufio.NewScanner(reader)
-	in.Buffer(nil, 64<<10)
+	in.Buffer(nil, 1<<20)
 	for in.Scan() {
 		last = append(last[:0], in.Bytes()...)
 		var line struct{ Progress *oniProgress }
@@ -454,20 +456,38 @@ func oniRunApp(ctx context.Context, app gate.App, verb, id string, progress func
 		Said string
 		Undo string
 	}
-	if !utf8.Valid(last) || json.Unmarshal(last, &result) != nil || result.OK == nil || !wire.HelperWords(result.Said, 1, 300) ||
-		result.Undo != "" && !wire.HelperIDValid(result.Undo) || *result.OK && exit != nil {
-		if ctx.Err() != nil {
-			return failed("Stopped. Check what changed in " + app.Name + ".")
-		}
-		return failed(app.Name + " did not say what it did. Check it before you try again.")
+	parsed := json.Unmarshal(last, &result) == nil && result.OK != nil
+	// whatever else is wrong with the answer, the way back is never lost
+	var receipt string
+	if parsed && wire.HelperIDValid(result.Undo) {
+		receipt = result.Undo
 	}
-	out := oniAppResult{OK: *result.OK, Said: result.Said, Undo: result.Undo}
+	said := ""
+	if parsed && utf8.Valid(last) {
+		// too long is cut, never refused
+		if runes := []rune(result.Said); len(runes) > 300 {
+			result.Said = string(runes[:300])
+		}
+		if wire.HelperWords(result.Said, 1, 300) {
+			said = result.Said
+		}
+	}
+	if said == "" || *result.OK && exit != nil {
+		if ctx.Err() != nil {
+			said = "Stopped. Check what changed in " + app.Name + "."
+		} else {
+			said = app.Name + " did not say what it did. Check it before you try again."
+		}
+		return oniAppResult{Code: "failed", Said: said, Undo: receipt}
+	}
+	out := oniAppResult{OK: *result.OK, Said: said, Undo: receipt}
 	if !out.OK {
 		out.Code = result.Code
 		if !slices.Contains([]string{"stale", "gone", "denied", "failed"}, out.Code) {
 			out.Code = "failed"
 		}
-		if out.Code == "gone" {
+		// only a plan grows old; a put back that fails says why itself
+		if out.Code == "gone" && verb == "apply" {
 			out.Said = errOniPlanGone.Error()
 		}
 	}

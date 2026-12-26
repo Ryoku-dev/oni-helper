@@ -41,6 +41,8 @@ type thread struct {
 	used     time.Time
 	// app is set for a job in an app: no system rule of Oni's, no fences.
 	app *wire.HelperApp
+	// notes are what became of a plan before its answer had ended.
+	notes []string
 }
 
 // ruled is how many messages stand before the first question.
@@ -240,10 +242,15 @@ func (s *Service) newJobLocked(args wire.HelperRunArgs, set settings.Helper) (*t
 func (s *Service) Note(id, line string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if t := s.threads[id]; t != nil && t.app != nil {
-		if n := len(t.messages); t.messages[n-1].Role == llm.RoleAssistant {
-			t.messages[n-1].Content += "\n" + line
-		}
+	t := s.threads[id]
+	if t == nil || t.app == nil {
+		return
+	}
+	// a yes or no can come while the run is still ending: keep it for the answer
+	if t.running != "" {
+		t.notes = append(t.notes, line)
+	} else if n := len(t.messages); t.messages[n-1].Role == llm.RoleAssistant {
+		t.messages[n-1].Content += "\n" + line
 	}
 }
 
@@ -350,13 +357,14 @@ func (s *Service) answer(ctx context.Context, r *run, req gate.Completion) {
 	t := s.threads[r.thread]
 	if t != nil && t.running == r.id {
 		t.running = ""
-		if err == nil {
-			content := res.Text
-			if len(shown) > 0 {
-				content = strings.TrimSpace(content + "\n" + strings.Join(shown, "\n"))
-			}
+		// what the person decided is remembered even when the run then failed
+		if err == nil || len(t.notes) > 0 {
+			content := strings.TrimSpace(strings.Join(slices.Concat([]string{res.Text}, shown, t.notes), "\n"))
 			t.messages = append(t.messages, llm.Message{Role: llm.RoleAssistant, Content: content})
-			t.answer = res.Text
+			if err == nil {
+				t.answer = res.Text
+			}
+			t.notes = nil
 		}
 	}
 	delete(s.runs, r.id)

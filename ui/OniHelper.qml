@@ -70,10 +70,12 @@ Scope {
     // a one-line note on a placard (the window shows it)
     property string said: ""
     property bool saidUndo: false
+    property bool saidPutBack: false
     property int saidSeq: 0
-    function say(text, undo) {
+    function say(text, undo, putBack) {
         oni.said = text;
         oni.saidUndo = !!undo;
+        oni.saidPutBack = !!putBack;
         oni.saidSeq++;
         oni.up = true;
     }
@@ -102,7 +104,7 @@ Scope {
             oni.lastNotice = mark;
         } else if (mark !== oni.lastNotice) {
             oni.lastNotice = mark;
-            if (notice !== "") oni.say(notice, f.undo === true);
+            if (notice !== "") oni.say(notice, f.undo === true, f.putBack === true);
         }
         // A dismiss clears the daemon's pages immediately. Keep the painted
         // frame until the exit ends, even if the stream delivers a late update.

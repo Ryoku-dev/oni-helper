@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"ryoku/oni/internal/engine"
+	"ryoku/oni/internal/gate"
 )
 
 // A fake Ryoni engine and a fake app command. "mode" picks what the engine
@@ -16,7 +17,7 @@ import (
 const askEngineScript = `#!/bin/sh
 dir=$(dirname "$0")
 case "$2" in
-apps) printf '[{"id":"settings","name":"Settings","oni":"lightbulb","window":"ryoku-hub","command":["%s/app"]}]\n' "$dir"; exit 0 ;;
+apps) printf '[{"id":"settings","name":"Settings","oni":"lightbulb","window":"ryoku-hub","command":["%s/app"]},{"id":"files","name":"Ryofiles","oni":"cat","window":"ryofiles","command":["%s/app"],"noContext":true}]\n' "$dir" "$dir"; exit 0 ;;
 models) echo '[]'; exit 0 ;;
 esac
 n=$(ls "$dir" | grep -c '^in-')
@@ -28,6 +29,7 @@ show) echo '{"tool":"settings_show","ok":true}'; echo '{"show":{"title":"1 setti
 old) echo '{"error":"Update Settings to ask it for things.","code":"app-old"}'; exit 1 ;;
 badplan) echo '{"plan":{"id":"p 1","title":"x","yes":"Go","rows":[],"total":0}}' ;;
 planhang) echo "$plan"; : > "$dir/started"; exec /bin/sleep 30 ;;
+planwait) echo "$plan"; while [ ! -e "$dir/go" ]; do /bin/sleep 0.05; done ;;
 *) echo '{"tool":"settings_find","ok":true}'; echo '{"tool":"settings_plan","ok":true}'; echo "$plan" ;;
 esac
 echo '{"done":true}'
@@ -47,14 +49,18 @@ apply)
 	partial) echo '{"ok":false,"code":"failed","said":"One setting changed.","undo":"r_part"}'; exit 1 ;;
 	garbage) echo 'not json'; exit 0 ;;
 	lying) echo '{"ok":true,"said":"Done","undo":"r_1"}'; exit 1 ;;
-	control) printf '{"ok":true,"said":"Done\\u001b[2J","undo":""}\n' ;;
+	long) printf '{"ok":true,"said":"'; head -c 100000 /dev/zero | tr '\0' x; echo '","undo":"r_long"}' ;;
+	forgot) echo '{"ok":true,"said":"Bar hidden","undo":"r_1"}' ;;
+	control) printf '{"ok":true,"said":"Done\\u001b[2J","undo":"r_c"}\n' ;;
 	huge) head -c 200000 /dev/zero | tr '\0' x; echo ;;
 	slow) trap 'echo "{\"ok\":false,\"code\":\"failed\",\"said\":\"Stopped halfway.\",\"undo\":\"r_half\"}"; exit 1' TERM
 		: > "$dir/applying"; while :; do /bin/sleep 0.05; done ;;
 	wait) : > "$dir/applying"; while [ ! -e "$dir/go" ]; do /bin/sleep 0.05; done; echo '{"ok":true,"said":"Bar hidden","undo":"r_1"}' ;;
 	*) echo '{"ok":true,"said":"Bar hidden","undo":"r_1"}' ;;
 	esac ;;
-undo) echo '{"ok":true,"said":"Put back","undo":""}' ;;
+undo)
+	[ "$mode" = forgot ] && { echo '{"ok":false,"code":"gone","said":"This cannot be put back any more.","undo":""}'; exit 1; }
+	echo '{"ok":true,"said":"Put back","undo":""}' ;;
 esac
 `
 
@@ -262,7 +268,7 @@ func TestAskDismissSwitchOffAndCancel(t *testing.T) {
 	h.dismiss()
 	fake.set(t, "go", "")
 	f := oniHelperWaitFrame(t, h, "notice", func(f oniHelperFrame) bool { return f.Notice != "" })
-	if f.Notice != "Bar hidden" || !f.Undo || f.Surface != "none" || strings.Contains(fake.read("app-calls"), "drop") {
+	if f.Notice != "Bar hidden" || !f.Undo || !f.PutBack || f.Surface != "none" || strings.Contains(fake.read("app-calls"), "drop") {
 		t.Fatalf("notice: %+v %q", f, fake.read("app-calls"))
 	}
 	if _, err := oniHelperCall(t, d, "undo", `{}`); err != nil {
@@ -326,7 +332,7 @@ func TestAskRefusalsFromTheApp(t *testing.T) {
 		askPlanned(t, d, h)
 		decide(t, d, true)
 		page := askState(t, h, "failed")
-		if page.Code != want.code || page.Said != want.said || page.Undo != (mode == "partial") {
+		if page.Code != want.code || page.Said != want.said || page.Undo != (mode == "partial" || mode == "lying" || mode == "control") {
 			t.Fatalf("%s: %+v", mode, page)
 		}
 		h.dismiss()
@@ -428,5 +434,67 @@ func TestAskCommandExitCodes(t *testing.T) {
 	var code exitCode
 	if err := run([]string{"ask", "settings"}); !errors.As(err, &code) || code != 3 {
 		t.Fatalf("switched off: %v", err)
+	}
+}
+
+func TestAskKeepsTheReceiptOfALongAnswer(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	fake.set(t, "apply", "long")
+	askPlanned(t, d, h)
+	decide(t, d, true)
+	page := askState(t, h, "done")
+	if page.Said != strings.Repeat("x", 300) || !page.Undo {
+		t.Fatalf("long said: %d %v", len(page.Said), page.Undo)
+	}
+	h.dismiss()
+
+	// a put back the app cannot do says why, not that the plan was old
+	fake.set(t, "apply", "forgot")
+	askPlanned(t, d, h)
+	decide(t, d, true)
+	askState(t, h, "done")
+	if _, err := oniHelperCall(t, d, "undoPlan", `{"plan":"p_1"}`); err != nil {
+		t.Fatal(err)
+	}
+	if page := askState(t, h, "failed"); page.Said != "This cannot be put back any more." {
+		t.Fatalf("put back: %+v", page)
+	}
+}
+
+// The plan can be on screen, and answered, before the model's run has ended.
+func TestAskDecisionBeforeTheRunEndsIsRemembered(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	if _, err := oniHelperCall(t, d, "ask", `{"app":"settings"}`); err != nil {
+		t.Fatal(err)
+	}
+	fake.set(t, "mode", "planwait")
+	if _, err := oniHelperCall(t, d, "run", `{"prompt":"hide the bar"}`); err != nil {
+		t.Fatal(err)
+	}
+	oniHelperWaitFrame(t, h, "plan", func(f oniHelperFrame) bool { return askPage(f).Plan != nil })
+	decide(t, d, true)
+	oniHelperWaitFrame(t, h, "done while writing", func(f oniHelperFrame) bool { p := askPage(f); return p.State == "writing" && p.Plan.State == "done" })
+	fake.set(t, "go", "")
+	oniHelperWaitFrame(t, h, "run over", func(f oniHelperFrame) bool { return askPage(f).State == "done" })
+	fake.set(t, "mode", "words")
+	if _, err := oniHelperCall(t, d, "followup", `{"prompt":"thanks"}`); err != nil {
+		t.Fatal(err)
+	}
+	fake.waitFor(t, "in-1", "The person said yes. Bar hidden")
+}
+
+func TestAskByKeyLeavesAnAppWithoutContextAlone(t *testing.T) {
+	_, h, fake := newAskTest(t)
+	fake.set(t, "context", `{"where":"Downloads"}`)
+	win := oniHelperWindow{App: "ryofiles", Pid: 7}
+	if _, err := h.lookupApp(func(a gate.App) bool { return a.ID == "files" }, true); err != nil {
+		t.Fatal(err)
+	}
+	if h.askFocused(h.epoch, win) || fake.read("app-calls") != "" {
+		t.Fatalf("the key ran it: %q", fake.read("app-calls"))
+	}
+	fake.set(t, "context", "")
+	if h.askFocused(h.epoch, oniHelperWindow{App: "ryoku-hub", Pid: 7}) {
+		t.Fatal("an empty context opened the app's box")
 	}
 }

@@ -398,7 +398,7 @@ func (h *oniHelper) stream(ctx context.Context, stop context.CancelFunc, gen uin
 		var event oniHelperRunEvent
 		if !ended && json.Unmarshal(line, &event) == nil {
 			// a plan nobody will see must not leave its preview behind
-			if event.Kind == "plan" && event.Plan != nil && app != nil && !h.writing(gen) {
+			if event.Kind == "plan" && event.Plan != nil && app != nil && (ctx.Err() != nil || !h.writing(gen)) {
 				h.drop(app.app, event.Plan.ID)
 				return
 			}

@@ -266,6 +266,8 @@ type App struct {
 	Oni     string   `json:"oni"`
 	Window  string   `json:"window"`
 	Command []string `json:"command"`
+	// NoContext: the command cannot say where the person is yet, so the key leaves it alone.
+	NoContext bool `json:"noContext"`
 }
 
 var appID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)

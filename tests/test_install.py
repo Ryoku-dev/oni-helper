@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -152,8 +153,71 @@ binds {{
         receipt.write_text(json.dumps(record))
         self.invoke("--no-start")
         self.assertNotEqual(json.loads(receipt.read_text())["files"][name], "0" * 64)
-        self.ui.write_text("mine")
-        self.assertIn("edited file", self.invoke("--no-start", fail=True))
+
+    def kept(self):
+        """What was moved aside: {place in its folder: file}."""
+        root = self.home / ".local/share/oni-helper-kept"
+        return {str(p.relative_to(root).relative_to(p.relative_to(root).parts[0])): p for p in root.rglob("*") if p.is_file()}
+
+    def test_a_file_edited_by_hand_is_moved_aside_with_its_time(self):
+        self.invoke("--no-start")
+        for path in (self.ui, self.binary):
+            path.write_text("mine")
+            os.utime(path, (1_000_000_000, 1_000_000_000))
+        self.invoke("--no-start")
+        self.assertEqual(self.kept().keys(), {"ui/shell.qml", "oni-helper"})
+        for path in self.kept().values():
+            self.assertEqual((path.read_text(), path.stat().st_mtime), ("mine", 1_000_000_000))
+            self.assertRegex(path.relative_to(self.home / ".local/share/oni-helper-kept").parts[0], r"^\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d$")
+        self.assertEqual(self.ui.read_bytes(), (ROOT / "ui/shell.qml").read_bytes())
+        # the same file again goes beside the first, never over it, and removing keeps both
+        self.ui.write_text("mine too")
+        self.invoke("--no-start", remove=True)
+        folders = self.home / ".local/share/oni-helper-kept"
+        self.assertEqual({p.read_text() for p in folders.rglob("shell.qml")}, {"mine", "mine too"})
+
+    def test_a_version_cut_off_without_a_word_is_healed_from_every_place(self):
+        # versions before "writing" wrote their files first and the record last
+        code = """if True:
+            import json, sys
+            sys.path.insert(0, sys.argv[1])
+            sys.argv, ui, left = ['setup.py', 'install', '--no-start'], sys.argv[2], [int(sys.argv[3])]
+            import setup
+            from pathlib import Path
+            read, put = Path.read_bytes, setup.write
+            Path.read_bytes = lambda p: read(p) + (b'\\n// B' if p.suffix == '.qml' and str(p).startswith(ui) else b'')
+            def write(path, *rest):
+                if path == setup.RECEIPT and b'"writing"' in rest[0]:
+                    return
+                left[0] -= 1
+                if left[0] < 0:
+                    raise SystemExit('power cut')
+                put(path, *rest)
+            setup.write = write
+            setup.apply(True, False, True)"""
+        self.invoke("--no-start")
+        record = json.loads((self.ui.parents[1] / ".install.json").read_text())
+        clean = self.home / "clean"
+        (self.home / ".local").rename(clean)
+        places = len(record["files"]) + 1
+        self.assertGreater(places, 50)
+        moved = 0
+        for writes in range(places):
+            with self.subTest(writes=writes):
+                shutil.rmtree(self.home / ".local", ignore_errors=True)
+                shutil.copytree(clean, self.home / ".local")
+                cut = subprocess.run([sys.executable, "-c", code, ROOT / "packaging", ROOT / "ui", str(writes)],
+                                     env=self.env, capture_output=True, text=True)
+                self.assertIn("power cut", cut.stderr)
+                left = {str(p.relative_to(self.ui.parents[1])): p.stat().st_mtime_ns
+                        for p in self.ui.parent.rglob("*.qml") if p.read_bytes().endswith(b"// B")}
+                self.invoke("--no-start")
+                self.assertEqual({name: p.stat().st_mtime_ns for name, p in self.kept().items()}, left)
+                self.assertEqual({name: hashlib.sha256((self.home / name).read_bytes()).hexdigest() for name in record["files"]},
+                                 record["files"])
+                self.assertEqual(json.loads((self.ui.parents[1] / ".install.json").read_text())["files"], record["files"])
+                moved = max(moved, len(left))
+        self.assertGreater(moved, 10)
 
     def test_a_version_after_one_that_was_cut_off_is_installed(self):
         # B stops after some files, and the person gets C before B is ever tried again
@@ -173,8 +237,7 @@ binds {{
         self.invoke("--no-start")
         self.assertNotIn("writing", json.loads(receipt.read_text()))
         self.assertFalse([p for p in qml if p.read_bytes().endswith(b"// B")])
-        self.ui.write_text("mine")
-        self.assertIn("edited file", self.invoke("--no-start", fail=True))
+        self.assertEqual(self.kept(), {})
 
     def test_a_prebuilt_copy_without_a_revision_file_still_names_the_commit(self):
         # Ryoni compares this record with the bundle it carries. A blank one
@@ -217,7 +280,7 @@ binds {{
         self.assertEqual(host.read_text(), "original")
         self.assertEqual(other.read_text(), "keep")
 
-    def test_extension_cannot_write_through_a_symlink_or_over_local_edits(self):
+    def test_extension_cannot_write_through_a_symlink_and_keeps_local_edits(self):
         folder = self.browser / "dist/chromium"
         folder.mkdir(parents=True)
         (folder / "src").symlink_to(self.home)
@@ -227,9 +290,9 @@ binds {{
         self.invoke("--no-start")
         script = folder / "src/helper.js"
         script.write_text("local edits")
-        self.invoke("--no-start", remove=True, fail=True)
-        self.assertTrue(self.binary.is_file())
-        self.assertEqual(script.read_text(), "local edits")
+        self.invoke("--no-start", remove=True)
+        self.assertFalse(self.binary.exists())
+        self.assertEqual(self.kept()["browser/dist/chromium/src/helper.js"].read_text(), "local edits")
 
     def test_upgrade_moves_niri_shortcuts_and_installs_launcher(self):
         for chord, verb in (("Alt+Alt_R", "tap"), ("Super+slash", "toggle")):
@@ -457,14 +520,11 @@ binds {{
         self.assertFalse(self.binary.exists())
         self.assertEqual(list(elsewhere.iterdir()), [])
 
-    def test_refuse_foreign_files_and_local_changes(self):
+    def test_keep_foreign_files_and_local_changes(self):
         self.binary.parent.mkdir(parents=True)
         self.binary.write_text("other")
-        self.invoke("--shortcuts", fail=True)
-        self.assertEqual(self.binary.read_text(), "other")
-        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
-        self.binary.unlink()
         self.invoke("--shortcuts")
+        self.assertEqual(self.kept()["oni-helper"].read_text(), "other")
         # A shortcut the user changed is theirs: uninstall leaves it
         edited = ["SUPER + ALT + Space", "other"]
         self.binds.write_text(json.dumps([edited, self.open]))

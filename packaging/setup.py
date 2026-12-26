@@ -6,9 +6,11 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from shortcuts import (
@@ -35,6 +37,7 @@ BROWSER = SHARE / "browser"
 KEYS = SHARE / "shortcuts.py"
 REMOVE = SHARE / "uninstall.sh"
 SETUP = SHARE / "setup.py"
+KEPT = SHARE.with_name("oni-helper-kept")
 
 
 def run(*args):
@@ -58,6 +61,22 @@ def revision():
     except (OSError, subprocess.SubprocessError):
         return ""
     return value if re.fullmatch(r"[a-f0-9]{40}", value) else ""
+
+
+def set_aside(paths):
+    """Moves files this installer does not know into a folder of their own, and never over another file.
+    Ryoni reads these folders and tells the person until they dismiss the line."""
+    stamp = time.strftime("%Y-%m-%d %H.%M.%S")
+    folder, n = KEPT / stamp, 1
+    while folder.exists():
+        n += 1
+        folder = KEPT / f"{stamp}-{n}"
+    for path in paths:
+        # as in the installed copy, and what lives elsewhere by its name: no hidden folders to look through
+        to = folder / (path.relative_to(SHARE) if path.is_relative_to(SHARE) else path.name)
+        to.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(path, to)
+    print(f"Moved {len(paths)} file(s) Oni Helper does not recognise to {folder}")
 
 
 def apply(install, add_shortcuts, no_start):
@@ -114,6 +133,7 @@ def apply(install, add_shortcuts, no_start):
             for path in (source / "src").iterdir():
                 if path.suffix in (".js", ".html", ".css", ".png"):
                     files[folder / "src" / path.name] = path.read_bytes()
+    strange = []
     for path in owned.keys() | files.keys():
         if path not in (BINARY, UNIT, LAUNCHER, ICON, KEYS, REMOVE, SETUP):
             if ".." in path.parts or not (path.is_relative_to(SHARE / "ui") or path.is_relative_to(BROWSER)):
@@ -126,7 +146,7 @@ def apply(install, add_shortcuts, no_start):
         check_file(path)
         # an install from before "writing" that was cut off left some of these very files
         if path.exists() and path.read_bytes() != files.get(path) and digest(path.read_bytes()) not in owned.get(path, ()):
-            raise SystemExit(f"Refusing to overwrite an unrecognized or edited file at {path}")
+            strange.append(path)
     binds = bind_shortcuts(old, asked=add_shortcuts) if want_binds else []
     if not install:
         drop_legacy_block()
@@ -138,6 +158,9 @@ def apply(install, add_shortcuts, no_start):
     new = {str(path.relative_to(HOME)): digest(data) for path, data in files.items()}
     if install:
         write(RECEIPT, json.dumps({**old, "writing": [*begun, new]}, indent=2).encode(), 0o600)
+    # edited by hand, or left by an older version that was cut off and wrote nothing down
+    if strange:
+        set_aside(strange)
     for path, data in files.items():
         write(path, data, 0o755 if path in (BINARY, REMOVE) else 0o644)
     for path in owned.keys() - files.keys():

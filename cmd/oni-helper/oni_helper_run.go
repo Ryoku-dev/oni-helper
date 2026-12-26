@@ -269,9 +269,6 @@ func (h *oniHelper) followup(prompt, model, shown string, edit bool) (int, error
 		return 0, errOniHelperNoAnswer
 	}
 	last := h.frame.Pages[len(h.frame.Pages)-1]
-	if model == "" {
-		model = last.pick
-	}
 	if err := h.namedLocked(shown, model, prompt); err != nil {
 		h.mu.Unlock()
 		return 0, err
@@ -414,9 +411,6 @@ func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn in
 	page := oniHelperPage{Turn: turn, Action: args.Action, Prompt: args.Prompt, Title: oniHelperPreview(title, 200), State: "writing", app: h.ask}
 	if args.Action == "translate" {
 		page.Language = args.Language
-	}
-	if args.Regenerate {
-		page.pick = args.Model
 	}
 	// named here, so a choice changed while this starts cannot take it
 	if args.Model == "" {

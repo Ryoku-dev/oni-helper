@@ -432,18 +432,55 @@ func TestOniHelperRunStreamsAnswer(t *testing.T) {
 	if f.Page != 2 {
 		t.Fatalf("shown page %d", f.Page)
 	}
-	// A follow-up on a chevron pick stays on that model; the shared one is untouched.
-	if _, err := oniHelperCall(t, d, "followup", `{"prompt":"And in Dutch?"}`); err != nil {
-		t.Fatal(err)
-	}
-	oniHelperWaitFrame(t, h, "follow-up on pick done", func(f oniHelperFrame) bool { return len(f.Pages) == 4 && f.Pages[3].State == "done" })
-	if args := fake.input(t, 3); args.Model != "p1/big" || args.Regenerate {
-		t.Fatalf("follow-up after a chevron pick: %+v", args)
-	}
 	if _, err := oniHelperCall(t, d, "page", `{"index":0}`); err != nil || oniHelperTopicFrame(t, h).Page != 0 {
 		t.Fatalf("pager: %v", err)
 	}
 
+}
+
+// "Answer again on another model" is for that one answer. The next question goes to the
+// model named beside the box, and to another once one is chosen there.
+func TestOniHelperNextQuestionGoesToTheBox(t *testing.T) {
+	fake := newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true, fake)
+	h.readContext = func() (oniContext, error) { return oniContext{Text: "Bonjour", Source: "selection"}, nil }
+	if err := h.open(); err != nil {
+		t.Fatal(err)
+	}
+	pages, sent := 0, 0
+	call := func(method, args string) oniHelperRunArgs {
+		t.Helper()
+		if _, err := oniHelperCall(t, d, method, args); err != nil {
+			t.Fatal(err)
+		}
+		pages++
+		oniHelperWaitFrame(t, h, method, func(f oniHelperFrame) bool { return len(f.Pages) == pages && f.Pages[pages-1].State == "done" })
+		sent++
+		return fake.input(t, sent-1)
+	}
+	call("run", `{"action":"translate","title":"Translate","language":"English"}`)
+	h.bg.Wait()
+	h.mu.Lock()
+	h.frame.Models = json.RawMessage(`[{"id":"pi/local/b","name":"B"}]`)
+	box := h.frame.Model
+	h.mu.Unlock()
+	if got := call("regenerate", `{"model":"p1/big"}`); got.Model != "p1/big" {
+		t.Fatalf("the pick itself went to %q", got.Model)
+	}
+	if got := call("followup", `{"prompt":"And in Dutch?","shown":"`+box+`"}`); got.Model != box {
+		t.Errorf("after a pick the question went to %q, the box names %q", got.Model, box)
+	}
+	call("regenerate", `{"model":"p1/big"}`)
+	if _, err := oniHelperCall(t, d, "setTarget", `{"harness":"pi","provider":"local","model":"b"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := call("followup", `{"prompt":"And in Danish?","shown":"pi/local/b"}`); got.Model != "pi/local/b" {
+		t.Errorf("after choosing B in the box the question went to %q", got.Model)
+	}
+	call("regenerate", `{"model":"p1/big"}`)
+	if got := call("followup", `{"prompt":"And in Norwegian?","shown":"pi/local/b","edit":true}`); got.Model != "pi/local/b" {
+		t.Errorf("an edited question went to %q", got.Model)
+	}
 }
 
 // A translation asked again in another language is another page of the same

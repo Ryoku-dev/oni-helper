@@ -520,12 +520,47 @@ binds {{
         self.assertFalse(self.binary.exists())
         self.assertEqual(list(elsewhere.iterdir()), [])
 
-    def test_keep_foreign_files_and_local_changes(self):
+    def test_a_strangers_program_stops_the_first_install(self):
         self.binary.parent.mkdir(parents=True)
         self.binary.write_text("other")
-        self.invoke("--shortcuts")
+        said = self.invoke("--shortcuts", fail=True).strip()
+        # Ryoni shows this line only when it is a plain sentence without a path
+        self.assertRegex(said, r"^[A-Z][\w' ,.:;-]{4,298}\.$")
+        self.assertIn("another oni-helper", said)
+        self.assertEqual((self.binary.read_text(), self.kept(), self.ui.exists()), ("other", {}, False))
+        self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"]])
+        # one of ours that was cut off had put its setup.py there first
+        self.ui.parents[1].mkdir(parents=True, exist_ok=True)
+        (self.ui.parents[1] / "setup.py").write_text("an older one")
+        self.invoke("--no-start")
         self.assertEqual(self.kept()["oni-helper"].read_text(), "other")
-        # A shortcut the user changed is theirs: uninstall leaves it
+
+    def test_a_full_disk_leaves_the_program_and_keeps_it_once(self):
+        self.invoke("--no-start")
+        self.binary.write_text("mine")
+        code = """if True:
+            import sys
+            sys.path.insert(0, sys.argv[1])
+            sys.argv = ['setup.py', 'install', '--no-start']
+            import setup
+            put = setup.write
+            def write(path, *rest):
+                if path == setup.BINARY:
+                    raise SystemExit('disk full')
+                put(path, *rest)
+            setup.write = write
+            setup.apply(True, False, True)"""
+        for _ in range(3):
+            cut = subprocess.run([sys.executable, "-c", code, ROOT / "packaging"], env=self.env, capture_output=True, text=True)
+            self.assertIn("disk full", cut.stderr)
+            self.assertEqual(self.binary.read_text(), "mine")
+        self.invoke("--no-start")
+        self.assertNotEqual(self.binary.read_text(), "mine")
+        folders = list((self.home / ".local/share/oni-helper-kept").iterdir())
+        self.assertEqual([p.read_text() for f in folders for p in f.rglob("*") if p.is_file()], ["mine"])
+
+    def test_a_shortcut_the_user_changed_is_theirs(self):
+        self.invoke("--shortcuts")
         edited = ["SUPER + ALT + Space", "other"]
         self.binds.write_text(json.dumps([edited, self.open]))
         self.invoke(remove=True)

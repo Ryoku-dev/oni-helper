@@ -64,8 +64,13 @@ def revision():
 
 
 def set_aside(paths):
-    """Moves files this installer does not know into a folder of their own, and never over another file.
+    """Keeps files this installer does not know in a folder of their own, and never over another file. They also
+    stay in place until the new ones replace them: a run cut off here must not leave the person without a program.
     Ryoni reads these folders and tells the person until they dismiss the line."""
+    # one a cut-off run already keeps is not kept twice
+    paths = [path for path in paths if not any(p.is_file() and p.samefile(path) for p in KEPT.rglob(path.name))]
+    if not paths:
+        return
     stamp = time.strftime("%Y-%m-%d %H.%M.%S")
     folder, n = KEPT / stamp, 1
     while folder.exists():
@@ -75,7 +80,14 @@ def set_aside(paths):
         # as in the installed copy, and what lives elsewhere by its name: no hidden folders to look through
         to = folder / (path.relative_to(SHARE) if path.is_relative_to(SHARE) else path.name)
         to.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(path, to)
+        try:
+            os.link(path, to)
+        except OSError:
+            try:
+                shutil.copy2(path, to)
+            except OSError:
+                to.unlink(missing_ok=True)
+                raise
     print(f"Moved {len(paths)} file(s) Oni Helper does not recognise to {folder}")
 
 
@@ -147,6 +159,12 @@ def apply(install, add_shortcuts, no_start):
         # an install from before "writing" that was cut off left some of these very files
         if path.exists() and path.read_bytes() != files.get(path) and digest(path.read_bytes()) not in owned.get(path, ()):
             strange.append(path)
+    # Every version wrote its setup.py before these, so without one here they are another program's
+    if not old and not SETUP.exists():
+        for path in strange:
+            if not path.is_relative_to(SHARE):
+                raise SystemExit(f"This computer already has another {path.name}, which Oni Helper did not put there. "
+                                 "Rename that one, then install Oni Helper again.")
     binds = bind_shortcuts(old, asked=add_shortcuts) if want_binds else []
     if not install:
         drop_legacy_block()

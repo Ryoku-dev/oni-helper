@@ -105,7 +105,6 @@ Column {
             y: list.visibleArea.yPosition * list.height
             width: Math.max(2, Math.round(3 * root.s))
             height: list.visibleArea.heightRatio * list.height
-            radius: width / 2
             color: Lithic.alpha(Lithic.fg2, 0.5)
         }
     }

@@ -61,6 +61,23 @@ esac
 		if err != nil || json.Unmarshal(out, &status) != nil || status.Ready != (c.why == "") || status.Why != c.why {
 			t.Fatalf("Ember status for %s / %s = %s (%v), want reason %q", c.ember, c.account, out, err, c.why)
 		}
+		if status.UsedPercent != nil {
+			t.Fatalf("Ember status for %s says %v%% is used, though nothing told it", c.ember, *status.UsedPercent)
+		}
+	}
+	// the share used comes through only as a percentage from a working plan
+	for said, want := range map[string]string{
+		`{"connected":true,"active":true,"usedPercent":93.1}`: "93.1",
+		`{"connected":true,"active":true,"usedPercent":0}`:    "0",
+		`{"connected":true,"active":true,"usedPercent":140}`:  "",
+		`{"connected":true,"active":true,"usedPercent":null}`: "",
+	} {
+		t.Setenv("EMBER", said)
+		out, err := e.Call(t.Context(), nil, "helper", "status")
+		var status struct{ UsedPercent json.RawMessage }
+		if err != nil || json.Unmarshal(out, &status) != nil || string(status.UsedPercent) != want {
+			t.Fatalf("Ember status for %s = %s (%v), want used %q", said, out, err, want)
+		}
 	}
 }
 

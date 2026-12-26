@@ -119,6 +119,8 @@ type oniHelperStatus struct {
 	Fix       string `json:"fix"`
 	FixAction string `json:"fixAction"`
 	Model     string `json:"model"`
+
+	UsedPercent *float64 `json:"usedPercent,omitempty"`
 }
 
 type oniHelperSpeak struct {

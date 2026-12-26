@@ -46,6 +46,9 @@ type HelperStatus struct {
 	// Model is what answers the quick actions: a Gate model id, or "Auto".
 	Model    string          `json:"model"`
 	Browsers []HelperBrowser `json:"browsers"`
+	// UsedPercent is how much of this month's Ember allowance is used; absent
+	// when another model answers or it is not known.
+	UsedPercent *float64 `json:"usedPercent,omitempty"`
 }
 
 // HelperBrowser is one browser the extension can be added to.

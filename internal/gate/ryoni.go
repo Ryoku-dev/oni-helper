@@ -106,8 +106,15 @@ func Ryoni(t Target) *Gate {
 // Account keys can exist without a plan. Use the Hub's public status,
 // never the key command, to tell whether Ember can take a question.
 func (g *Gate) EmberStatus(ctx context.Context) (why, action string) {
+	why, action, _ = g.EmberUsage(ctx)
+	return why, action
+}
+
+// EmberUsage is EmberStatus with the share of this month's allowance already
+// used, in percent. It is nil when Ember cannot answer or no one said.
+func (g *Gate) EmberUsage(ctx context.Context) (why, action string, used *float64) {
 	if (Target{g.harness, g.provider, g.model}) != Ember {
-		return "", ""
+		return "", "", nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -119,23 +126,28 @@ func (g *Gate) EmberStatus(ctx context.Context) (why, action string) {
 		Connected bool
 		Active    bool
 		Reason    string
+
+		UsedPercent *float64
 	}
 	usageOK := read(&usage, "account", "ember", "status")
 	if usageOK && usage.Connected && usage.Active && usage.Reason != "limit_reached" {
-		return "", ""
+		if p := usage.UsedPercent; p != nil && *p >= 0 && *p <= 100 {
+			return "", "", p
+		}
+		return "", "", nil
 	}
 	if usageOK && usage.Connected {
 		switch usage.Reason {
 		case "limit_reached":
-			return "Ember’s usage limit has been reached.", "ember-account"
+			return "Ember’s usage limit has been reached.", "ember-account", nil
 		case "unsupported_country":
-			return "Ember isn’t available in your country yet.", ""
+			return "Ember isn’t available in your country yet.", "", nil
 		case "account_on_hold":
-			return "This account is on hold. Write to contact@ryoku.dev.", ""
+			return "This account is on hold. Write to contact@ryoku.dev.", "", nil
 		case "consent_required":
-			return "Accept the current Account terms to use Ember", "ember-account"
+			return "Accept the current Account terms to use Ember", "ember-account", nil
 		case "not_entitled":
-			return "Ember needs a Ryoku Ember plan", "ember-plan"
+			return "Ember needs a Ryoku Ember plan", "ember-plan", nil
 		}
 	}
 	var account struct {
@@ -144,13 +156,13 @@ func (g *Gate) EmberStatus(ctx context.Context) (why, action string) {
 	}
 	if read(&account, "account", "status") {
 		if account.State == "signed_out" {
-			return "Sign in to use Ember", "ember-sign-in"
+			return "Sign in to use Ember", "ember-sign-in", nil
 		}
 		if account.State == "signed_in" && account.Ember.Entitlement != nil && !*account.Ember.Entitlement {
-			return "Ember needs a Ryoku Ember plan", "ember-plan"
+			return "Ember needs a Ryoku Ember plan", "ember-plan", nil
 		}
 	}
-	return "Could not check Ryoku Ember. Try again.", ""
+	return "Could not check Ryoku Ember. Try again.", "", nil
 }
 
 func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (CompletionResult, error) {

@@ -353,6 +353,46 @@ func (h *oniHelper) undoPlan(plan string) error {
 	return nil
 }
 
+// lookPlan takes Put back away when the person used the app's own. It is asked
+// when the window gets the pointer or grows back; an app that cannot say keeps
+// what is shown.
+func (h *oniHelper) lookPlan(plan string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	page := h.planPageLocked(plan)
+	if page == nil || page.Plan.receipt == "" || page.Plan.State != "done" && page.Plan.State != "failed" || h.looking {
+		return nil
+	}
+	h.looking = true
+	app, receipt, thread := page.app.app, page.Plan.receipt, h.frame.Thread
+	h.background(func() {
+		back := oniIsBack(app, receipt)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.looking = false
+		page := h.planPageLocked(plan)
+		if back && page != nil && page.Plan.receipt == receipt && page.Undo {
+			h.endJobLocked(app, "undo", plan, thread, oniWasBack(app))
+		}
+	})
+	return nil
+}
+
+// oniIsBack asks the app whether a job was put back already.
+func oniIsBack(app gate.App, receipt string) bool {
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	cmd := exec.CommandContext(ctx, app.Command[0], append(slices.Clone(app.Command[1:]), "show", receipt)...)
+	cmd.WaitDelay = oniAskStopWait
+	out, err := cmd.Output()
+	var job struct{ State string }
+	return err == nil && json.Unmarshal(out, &job) == nil && job.State == "back"
+}
+
+func oniWasBack(app gate.App) oniAppResult {
+	return oniAppResult{OK: true, Said: "Put back in " + app.Name + "."}
+}
+
 // leaveJobsLocked takes the way back out of a window that is closed or goes on
 // to the next question. offer then puts it on a notice.
 func (h *oniHelper) leaveJobsLocked() (offer func()) {
@@ -404,6 +444,10 @@ func (h *oniHelper) runJobLocked(app gate.App, verb, id, plan, thread string) {
 				h.publishLocked()
 			}
 		})
+		// gone is also a receipt too old to use, and that did fail
+		if verb == "undo" && result.Code == "gone" && oniIsBack(app, id) {
+			result = oniWasBack(app)
+		}
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		delete(h.jobs, key)

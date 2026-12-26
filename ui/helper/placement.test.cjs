@@ -172,3 +172,12 @@ test('a note sits right under the window that made the choice', () => {
     assert.deepEqual(P.note({ ...tall, x: 400 }, 400, 48, W, H, 1), { x: 452, y: 780 - 8 - 48 });
     assert.equal(P.note(null, 400, 48, W, H, 1), null);
 });
+
+test('a window that changes its width keeps the edge at its button', () => {
+    // the button is near the right edge of the screen, then near the left
+    assert.equal(P.hold(764, 504, 440, { x: 1240, y: 20 }, W, 1), 828);
+    assert.equal(P.hold(828, 440, 380, { x: 1240, y: 20 }, W, 1), 888);
+    assert.equal(P.hold(888, 380, 440, { x: 1240, y: 20 }, W, 1), 828);
+    assert.equal(P.hold(12, 440, 380, { x: 40, y: 20 }, W, 1), 12);
+    assert.equal(P.hold(1100, 168, 440, { x: 1110, y: 20 }, W, 1), W - 440 - 12);
+});

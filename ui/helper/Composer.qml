@@ -88,7 +88,8 @@ Bubble {
     }
     // the app's button may bring a question with it: put in the field, not sent
     onAskChanged: Qt.callLater(() => {
-        if (root.ask && root.ask.question) root.fill(root.ask.question);
+        // the box can be gone by now
+        if (root?.ask?.question) root.fill(root.ask.question);
     })
     function focusInput() {
         if (root.onboarding) {

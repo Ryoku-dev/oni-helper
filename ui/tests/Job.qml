@@ -289,6 +289,8 @@ ShellRoot {
                 break;
             case 38:
                 test.check(job.wanted <= job.height, "the result and put back do not fit: " + job.wanted + " in " + job.height);
+                win.lookJob();
+                test.called('lookPlan {"plan":"p_1"}');
                 // off the pointer, which rests in the middle of this screen
                 Tokens.uiScales = {};
                 win.winX = 0;

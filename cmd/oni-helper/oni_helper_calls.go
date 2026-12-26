@@ -72,6 +72,15 @@ func (h *oniHelper) registerCalls(d *daemon) {
 		}
 		return none(h.undoPlan(a.Plan))
 	})
+	call("lookPlan", "helper-quick", func(raw json.RawMessage) (any, error) {
+		var a struct {
+			Plan string `json:"plan"`
+		}
+		if err := decode(raw, &a); err != nil {
+			return nil, err
+		}
+		return none(h.lookPlan(a.Plan))
+	})
 	call("openShown", "helper-write", func(raw json.RawMessage) (any, error) {
 		var a struct {
 			Target string `json:"target"`

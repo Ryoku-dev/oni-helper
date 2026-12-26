@@ -252,9 +252,10 @@ type oniHelper struct {
 
 	runPage int
 
-	ask  *oniAskState // set while the window asks an app
-	apps []gate.App   // Ryoni's table, kept until the next menu refresh
-	jobs map[string]context.CancelFunc
+	ask     *oniAskState // set while the window asks an app
+	apps    []gate.App   // Ryoni's table, kept until the next menu refresh
+	jobs    map[string]context.CancelFunc
+	looking bool // the app is being asked whether a job was put back
 
 	first oniHelperRunArgs // the thread's first run, which an edited first question runs again
 

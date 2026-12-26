@@ -136,6 +136,13 @@ function settle(x, y, w, h, W, H, s) {
     return { x: clampX(x, w, W, m), y: clampY(y, h, H, m) };
 }
 
+// The left edge of a box that changes its width: the edge nearer the anchor
+// stays, so a window at a button does not walk away from it
+function hold(x, w, next, anchor, W, s) {
+    var toRight = anchor && Math.abs(x + w - anchor.x) < Math.abs(anchor.x - x);
+    return clampX(toRight ? x + w - next : x, next, W, margin * s);
+}
+
 // A note about a choice made in a window: under it, else over it, else beside
 // it, so its buttons stay free, else inside its foot; centred on it. Null without a window: the placard keeps
 // its own place.
@@ -154,4 +161,4 @@ function note(box, w, h, W, H, s) {
 }
 
 if (typeof module !== "undefined")
-    module.exports = { margin: margin, lines: lines, pill: pill, menu: menu, side: side, grow: grow, atPointer: atPointer, settle: settle, note: note };
+    module.exports = { margin: margin, lines: lines, pill: pill, menu: menu, side: side, grow: grow, atPointer: atPointer, settle: settle, hold: hold, note: note };

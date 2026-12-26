@@ -22,7 +22,8 @@ fi
 part=$2
 [[ $part == surfaces || $part == talk || $part == ask ]] || { echo "no such part: $part" >&2; exit 2; }
 tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
+# the session's document portal may still be letting go of its folder
+trap 'rm -rf -- "$tmp" 2> /dev/null || { sleep 1; rm -rf -- "$tmp"; }' EXIT
 
 cat > "$tmp/oni-helper" <<'BRIDGE'
 #!/usr/bin/env python3

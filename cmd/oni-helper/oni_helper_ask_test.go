@@ -62,6 +62,7 @@ apply)
 	wait) : > "$dir/applying"; while [ ! -e "$dir/go" ]; do /bin/sleep 0.05; done; echo '{"ok":true,"said":"Bar hidden","undo":"r_1"}' ;;
 	*) echo '{"ok":true,"said":"Bar hidden","undo":"r_1"}' ;;
 	esac ;;
+show) [ -e "$dir/back" ] || exit 2; echo '{"id":"r_1","state":"back","rows":[]}' ;;
 undo)
 	[ "$mode" = stuck ] && { echo '{"ok":false,"code":"failed","said":"Settings did not open.","undo":"r_1"}'; exit 1; }
 	[ "$mode" = forgot ] && { echo '{"ok":false,"code":"gone","said":"This cannot be put back any more.","undo":""}'; exit 1; }
@@ -646,5 +647,48 @@ func TestAskNamesNoAccountToTheModel(t *testing.T) {
 				t.Fatalf("sent to the model: %s", sent)
 			}
 		})
+	}
+}
+
+func TestAskSeesAJobPutBackInTheApp(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	look := func() {
+		t.Helper()
+		if _, err := oniHelperCall(t, d, "lookPlan", `{"plan":"p_1"}`); err != nil {
+			t.Fatal(err)
+		}
+		h.bg.Wait()
+	}
+	askPlanned(t, d, h)
+	look() // nothing was done yet, so there is nothing to ask the app
+	decide(t, d, true)
+	askState(t, h, "done")
+	if strings.Contains(fake.read("app-calls"), "show") {
+		t.Fatal("asked about a plan that was not done")
+	}
+	// an app without the verb keeps its Put back
+	look()
+	if page := askState(t, h, "done"); !page.Undo || page.Said != "Bar hidden" {
+		t.Fatalf("after an app that cannot say: %+v", page)
+	}
+	fake.set(t, "back", "")
+	look()
+	if page := askState(t, h, "undone"); page.Undo || page.Said != "Put back in Settings." || strings.Contains(fake.read("app-calls"), "undo") {
+		t.Fatalf("put back in the app: %+v", page)
+	}
+}
+
+func TestAskPutBackTwiceIsNoFailure(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	fake.set(t, "apply", "forgot")
+	askPlanned(t, d, h)
+	decide(t, d, true)
+	askState(t, h, "done")
+	fake.set(t, "back", "")
+	if _, err := oniHelperCall(t, d, "undoPlan", `{"plan":"p_1"}`); err != nil {
+		t.Fatal(err)
+	}
+	if page := askState(t, h, "undone"); page.Undo || page.Said != "Put back in Settings." || page.Code != "" {
+		t.Fatalf("put back twice: %+v", page)
 	}
 }

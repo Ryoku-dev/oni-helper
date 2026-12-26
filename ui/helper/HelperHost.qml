@@ -673,7 +673,7 @@ PanelWindow {
             : Math.max(Math.round(400 * win.s), win.helper.winWidth || Math.round(504 * win.s)));
         const h = Math.min(win.job ? Math.round(230 * win.s) : win.helper.winHeight || Math.round((win.hasSel ? 346 : 400) * win.s), win.tall - 2 * win.m);
         const at = Placement.grow(from.x, from.y, win.winW, h, win.wide, win.tall, win.anchor, win.s, 300);
-        win.winX = at.x;
+        win.winX = win.job ? Placement.hold(from.x, from.width, win.winW, win.anchor, win.wide, win.s) : at.x;
         win.winY = at.y;
         win.winH = at.h;
         win.unfold("window", from);
@@ -746,6 +746,12 @@ PanelWindow {
         win.origin = "shrunk";
         win.unfold("window", r);
         win.takeKeys();
+        win.lookJob();
+    }
+    // the job may have been put back in the app's own window meanwhile
+    function lookJob() {
+        const page = win.job ? win.shown : null;
+        if (page && page.undo && page.plan) win.helper.call("lookPlan", { plan: page.plan.id });
     }
     function speakText(text) {
         win.readX = win.pillAt.x;
@@ -1026,7 +1032,7 @@ PanelWindow {
                     id: overJob
                     enabled: win.stays
                     onHoveredChanged: {
-                        if (hovered) win.keep();
+                        if (hovered) { win.keep(); win.lookJob(); }
                         else if (!reshaped.running) win.lend();
                         else if (!win.keysLent) win.leaving = true;
                     }
@@ -1360,8 +1366,9 @@ PanelWindow {
             // a plan the app draws itself needs only its two buttons
             readonly property bool small: !!(plan && plan.drawn)
             function fit() {
-                win.winW = Math.min(win.wide - 2 * win.m, Math.round((small ? 380 : 440) * win.s));
-                win.winX = Placement.clampX(win.winX, win.winW, win.wide, win.m);
+                const w = Math.min(win.wide - 2 * win.m, Math.round((small ? 380 : 440) * win.s));
+                win.winX = Placement.hold(win.winX, win.winW, w, win.anchor, win.wide, win.s);
+                win.winW = w;
                 win.fitJob(wanted);
             }
             onSmallChanged: fit()

@@ -446,6 +446,69 @@ func TestOniHelperRunStreamsAnswer(t *testing.T) {
 
 }
 
+// After "answer again on another model" the talk goes on with that model and the box names it,
+// until another is chosen there. The saved choice is not touched.
+func TestOniHelperBoxNamesThePick(t *testing.T) {
+	fake := newOniHelperFake(t)
+	d, h := newOniHelperTest(t, true, fake)
+	h.readContext = func() (oniContext, error) { return oniContext{Text: "Bonjour", Source: "selection"}, nil }
+	if err := h.open(); err != nil {
+		t.Fatal(err)
+	}
+	pages, sent := 0, 0
+	call := func(method, args string) oniHelperRunArgs {
+		t.Helper()
+		if _, err := oniHelperCall(t, d, method, args); err != nil {
+			t.Fatal(err)
+		}
+		pages++
+		oniHelperWaitFrame(t, h, method, func(f oniHelperFrame) bool { return len(f.Pages) == pages && f.Pages[pages-1].State == "done" })
+		sent++
+		return fake.input(t, sent-1)
+	}
+	call("run", `{"action":"translate","title":"Translate","language":"English"}`)
+	h.bg.Wait()
+	h.mu.Lock()
+	h.frame.Models = json.RawMessage(`[{"id":"pi/local/b","name":"B"},{"id":"p1/big","name":"Big"}]`)
+	saved := h.frame.Model
+	h.mu.Unlock()
+	// the box names the pick before anything is typed
+	call("regenerate", `{"model":"p1/big"}`)
+	if f := oniHelperTopicFrame(t, h); f.Pick != "p1/big" || f.Model != saved {
+		t.Fatalf("after a pick the box names %q, the saved model is %q", f.Pick, f.Model)
+	}
+	for _, args := range []string{`{"prompt":"In Dutch?","shown":"p1/big"}`, `{"prompt":"In Danish?","shown":"p1/big"}`, `{"prompt":"In Norse?","shown":"p1/big","edit":true}`} {
+		if got := call("followup", args); got.Model != "p1/big" {
+			t.Errorf("%s went to %q", args, got.Model)
+		}
+	}
+	if got := call("regenerate", `{"shown":"p1/big"}`); got.Model != "p1/big" {
+		t.Errorf("Regenerate went to %q", got.Model)
+	}
+	// a window that still names the saved model is told, and nothing is sent
+	if _, err := oniHelperCall(t, d, "followup", `{"prompt":"In Finnish?","shown":"`+saved+`"}`); err == nil || err.Error() != "The model is now Big. Ask again to use it." {
+		t.Errorf("a question under another name: %v", err)
+	}
+	// a choice in the box wins, also over a pick made again
+	for _, args := range []string{`{"prompt":"In Basque?","shown":"pi/local/b"}`, `{"prompt":"In Breton?","shown":"pi/local/b","edit":true}`} {
+		if _, err := oniHelperCall(t, d, "setTarget", `{"harness":"pi","provider":"local","model":"b"}`); err != nil {
+			t.Fatal(err)
+		}
+		if f := oniHelperTopicFrame(t, h); f.Pick != "" || f.Model != "pi/local/b" {
+			t.Fatalf("after a choice the box names %q, %q", f.Pick, f.Model)
+		}
+		if got := call("followup", args); got.Model != "pi/local/b" {
+			t.Errorf("%s went to %q", args, got.Model)
+		}
+		call("regenerate", `{"model":"p1/big"}`)
+	}
+	// the next bubble starts on the saved model
+	h.dismiss()
+	if f := oniHelperTopicFrame(t, h); f.Pick != "" || f.Model != "pi/local/b" {
+		t.Errorf("after closing the box names %q, %q", f.Pick, f.Model)
+	}
+}
+
 // A translation asked again in another language is another page of the same
 // turn: the selection again, in a new thread, titled by the language.
 func TestOniHelperTranslateAgainInAnotherLanguage(t *testing.T) {

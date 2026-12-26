@@ -102,9 +102,6 @@ type oniHelperPage struct {
 	Code         string `json:"code"`
 	Fix          string `json:"fix"`
 	FixAction    string `json:"fixAction"`
-	// pick is the model a Regenerate chevron asked for. It is a one-off
-	// for that answer, so follow-ups on it stay on it.
-	pick string
 	// A job in an app: how many tools ran, and what came of it.
 	Steps    int              `json:"steps,omitempty"`
 	Plan     *oniPagePlan     `json:"plan,omitempty"`
@@ -164,9 +161,12 @@ type oniHelperFrame struct {
 	Page      int                `json:"page"`
 	Pages     []oniHelperPage    `json:"pages"`
 
-	Actions   json.RawMessage `json:"actions"`
-	Models    json.RawMessage `json:"models"`
-	Model     string          `json:"model"`
+	Actions json.RawMessage `json:"actions"`
+	Models  json.RawMessage `json:"models"`
+	Model   string          `json:"model"`
+	// Pick is the model Regenerate's ▾ asked for: the open answer goes on with it,
+	// under its name, until another is chosen or the answer closes.
+	Pick      string          `json:"pick,omitempty"`
 	Pins      oniHelperPins   `json:"pins"`
 	Languages []string        `json:"languages"`
 	Status    oniHelperStatus `json:"status"`
@@ -528,6 +528,7 @@ func (h *oniHelper) clearLocked() {
 	h.frame.Selection = oniHelperSelection{}
 	h.frame.Copied = ""
 	h.frame.Thread = ""
+	h.frame.Pick = ""
 	h.frame.Page = 0
 	h.frame.Pages = nil
 
@@ -900,6 +901,12 @@ func (h *oniHelper) setTarget(t gate.Target) error {
 	if _, err := h.d.settings.preferences(raw); err != nil {
 		return err
 	}
+	h.mu.Lock()
+	if h.frame.Pick != "" {
+		h.frame.Pick = ""
+		h.publishLocked()
+	}
+	h.mu.Unlock()
 	// a popup that said "Ember can't answer" learns the new model can
 	if epoch, err := h.access(); err == nil {
 		h.background(func() { h.refreshStatus(epoch, 0) })

@@ -28,8 +28,9 @@ Scope {
     readonly property var status: oni.frame.status || ({ ready: true })
     readonly property var speak: oni.frame.speak || ({ state: "idle" })
     readonly property var models: oni.frame.models || []
-    // without Ember and with none chosen, the one that takes typed questions meanwhile
-    readonly property string model: String(oni.status.instead ? oni.status.instead.id : oni.frame.model || "")
+    // the one this answer was asked again on; without Ember and with none chosen, the
+    // one that takes typed questions meanwhile
+    readonly property string model: String(oni.frame.pick ? oni.frame.pick : oni.status.instead ? oni.status.instead.id : oni.frame.model || "")
 
     // what outlives one window: kept here, the window reads it
     property var drafts: ({})

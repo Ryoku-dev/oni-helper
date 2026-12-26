@@ -218,6 +218,11 @@ ShellRoot {
                 test.check(win.setupLine === "", "the reason of the last press stays");
                 win.run("ask", win.stageTo, { prompt: "What is this?" });
                 test.check(win.view === "window", "a typed question was not sent");
+                // answered again on another model: the box names that one, also when the chosen one cannot answer
+                oni.frame = Object.assign({}, oni.frame, { model: "ryoni/ember/ember", pick: "p1/big", status: { ready: false, why: "Sign in to use Ember" },
+                    models: [{ id: "ryoni/ember/ember", name: "Ryoku Ember" }, { id: "p1/big", name: "Big" }] });
+                test.check(win.modelName === "Big" && oni.named("followup", { prompt: "x" }).shown === "p1/big",
+                    "the box does not name the picked model: " + win.modelName);
                 console.log("Oni motion passed", Lithic.design);
                 Qt.quit();
                 break;

@@ -269,9 +269,6 @@ func (h *oniHelper) followup(prompt, model, shown string, edit bool) (int, error
 		return 0, errOniHelperNoAnswer
 	}
 	last := h.frame.Pages[len(h.frame.Pages)-1]
-	if model == "" {
-		model = last.pick
-	}
 	if err := h.namedLocked(shown, model, prompt); err != nil {
 		h.mu.Unlock()
 		return 0, err
@@ -355,6 +352,9 @@ func (h *oniHelper) regenerate(model, shown, language, title string) (int, error
 		h.first.Language = language
 		h.frame.Thread = ""
 	}
+	if model != "" {
+		h.frame.Pick = model
+	}
 	stop := h.runStop
 	index := h.beginPageLocked(args, title, last.Turn)
 	h.mu.Unlock()
@@ -364,10 +364,14 @@ func (h *oniHelper) regenerate(model, shown, language, title string) (int, error
 	return index, nil
 }
 
-// modelLocked is the model that takes a question nobody named one for. Only
+// modelLocked is the model that takes a question nobody named one for: the
+// one the open answer was asked again on, else the chosen one. Only
 // words the person typed below the ready model's name go there; a one-press
 // action stays with Ember and its reason.
 func (h *oniHelper) modelLocked(prompt string) string {
+	if h.frame.Pick != "" {
+		return h.frame.Pick
+	}
 	if m := h.frame.Status.Instead; m != nil && prompt != "" {
 		return m.ID
 	}
@@ -381,7 +385,7 @@ func (h *oniHelper) namedLocked(shown, model, prompt string) error {
 		shown = h.ask.named
 	}
 	now := h.modelLocked(prompt)
-	if shown == "" || model != "" || shown == now || prompt == "" && h.frame.Status.Instead != nil {
+	if shown == "" || model != "" || shown == now || prompt == "" && h.frame.Pick == "" && h.frame.Status.Instead != nil {
 		return nil
 	}
 	if h.ask != nil {
@@ -414,9 +418,6 @@ func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn in
 	page := oniHelperPage{Turn: turn, Action: args.Action, Prompt: args.Prompt, Title: oniHelperPreview(title, 200), State: "writing", app: h.ask}
 	if args.Action == "translate" {
 		page.Language = args.Language
-	}
-	if args.Regenerate {
-		page.pick = args.Model
 	}
 	// named here, so a choice changed while this starts cannot take it
 	if args.Model == "" {

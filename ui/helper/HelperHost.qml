@@ -700,7 +700,7 @@ PanelWindow {
     readonly property bool standIn: !!win.helper.status.instead
     // the box stands here for a one-press action, which only the chosen model may answer
     property bool pressed: false
-    readonly property string modelName: win.helper.status.ready === false && !win.standIn
+    readonly property string modelName: win.helper.status.ready === false && !win.standIn && !win.helper.frame.pick
         ? I18n.tr("Choose a model") : String(win.helper.modelNow.name || win.helper.status.model)
     function rememberDraft() {
         const it = stageLoader.item;

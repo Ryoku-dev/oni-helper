@@ -31,7 +31,7 @@ Bubble {
     property bool modelOpen: false
     // the app being asked; null for a question about the screen
     property var ask: null
-    property int leftPercent: -1
+    property string leftLine: ""
     property bool rtl: false
     readonly property string why: root.ask && root.ask.why || ""
     readonly property string whereLine: Job.where(root.ask)
@@ -314,11 +314,11 @@ Bubble {
             Text2 {
                 // the plain question box has its chips here
                 id: leftText
-                visible: !!root.ask && root.leftPercent >= 0 && !root.onboarding
+                visible: !!root.ask && root.leftLine !== "" && !root.onboarding
                 x: root.side(Math.round(16 * root.s), width, parent.width)
                 y: Math.round(13 * root.s)
                 width: Math.min(implicitWidth, parent.width - Math.round(84 * root.s) - modelChip.width)
-                text: I18n.tr("Ember, %1% left this month").arg(root.leftPercent)
+                text: root.leftLine
                 px: 11
                 color: Lithic.fg2
             }

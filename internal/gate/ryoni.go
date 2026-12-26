@@ -110,11 +110,11 @@ func (g *Gate) EmberStatus(ctx context.Context) (why, action string) {
 	return why, action
 }
 
-// EmberUsage is EmberStatus with the share of this month's allowance already
-// used, in percent. It is nil when Ember cannot answer or no one said.
-func (g *Gate) EmberUsage(ctx context.Context) (why, action string, used *float64) {
+// EmberUsage is EmberStatus with what is left of this month. It is empty when
+// Ember cannot answer or no one said.
+func (g *Gate) EmberUsage(ctx context.Context) (why, action string, left wire.HelperLeft) {
 	if (Target{g.harness, g.provider, g.model}) != Ember {
-		return "", "", nil
+		return "", "", left
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -127,27 +127,33 @@ func (g *Gate) EmberUsage(ctx context.Context) (why, action string, used *float6
 		Active    bool
 		Reason    string
 
-		UsedPercent *float64
+		wire.HelperLeft
 	}
 	usageOK := read(&usage, "account", "ember", "status")
-	if usageOK && usage.Connected && usage.Active && usage.Reason != "limit_reached" {
-		if p := usage.UsedPercent; p != nil && *p >= 0 && *p <= 100 {
-			return "", "", p
+	if usageOK && usage.Connected && usage.Active && !slices.Contains([]string{"limit_reached", "free_asks_used", "free_asks_paused"}, usage.Reason) {
+		if a := usage.Asks; a != nil && a.Left >= 0 && a.Left <= a.Limit {
+			left.Asks = a
+		} else if p := usage.UsedPercent; a == nil && p != nil && *p >= 0 && *p <= 100 {
+			left.UsedPercent = p
 		}
-		return "", "", nil
+		return "", "", left
 	}
 	if usageOK && usage.Connected {
 		switch usage.Reason {
 		case "limit_reached":
-			return "Ember’s usage limit has been reached.", "ember-account", nil
+			return "Ember’s usage limit has been reached.", "ember-account", left
+		case "free_asks_used":
+			return "This month’s free asks are used up. Get Ryoku Ember, or choose another model.", "ember-plan", left
+		case "free_asks_paused":
+			return "Free asks are used up for everyone right now. Choose another model.", "", left
 		case "unsupported_country":
-			return "Ember isn’t available in your country yet.", "", nil
+			return "Ember isn’t available in your country yet.", "", left
 		case "account_on_hold":
-			return "This account is on hold. Write to contact@ryoku.dev.", "", nil
+			return "This account is on hold. Write to contact@ryoku.dev.", "", left
 		case "consent_required":
-			return "Accept the current Account terms to use Ember", "ember-account", nil
+			return "Accept the current Account terms to use Ember", "ember-account", left
 		case "not_entitled":
-			return "Ember needs a Ryoku Ember plan", "ember-plan", nil
+			return "Ember needs a Ryoku Ember plan", "ember-plan", left
 		}
 	}
 	var account struct {
@@ -156,13 +162,13 @@ func (g *Gate) EmberUsage(ctx context.Context) (why, action string, used *float6
 	}
 	if read(&account, "account", "status") {
 		if account.State == "signed_out" {
-			return "Sign in to use Ember", "ember-sign-in", nil
+			return "Sign in to use Ember", "ember-sign-in", left
 		}
 		if account.State == "signed_in" && account.Ember.Entitlement != nil && !*account.Ember.Entitlement {
-			return "Ember needs a Ryoku Ember plan", "ember-plan", nil
+			return "Ember needs a Ryoku Ember plan", "ember-plan", left
 		}
 	}
-	return "Could not check Ryoku Ember. Try again.", "", nil
+	return "Could not check Ryoku Ember. Try again.", "", left
 }
 
 func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (CompletionResult, error) {

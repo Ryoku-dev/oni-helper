@@ -163,7 +163,7 @@ func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte
 		st := e.helper.Status(ctx)
 		if st.Ready {
 			st.Model, _ = session.gate.Names("")
-			st.Why, st.FixAction, st.UsedPercent = session.gate.EmberUsage(ctx)
+			st.Why, st.FixAction, st.HelperLeft = session.gate.EmberUsage(ctx)
 			st.Ready = st.Why == ""
 		} else {
 			st.Fix, st.FixAction = "", ""

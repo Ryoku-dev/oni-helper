@@ -1160,6 +1160,10 @@ PanelWindow {
     // where the note shows, taken when it opens: by the open surface, so a
     // choice made there is read there, and still while that surface goes
     property var noteAt: null
+    readonly property string leftLine: {
+        const left = Job.left(win.helper.status);
+        return !left ? "" : left.of ? I18n.tr("%1 of %2 free asks left this month").arg(left.asks).arg(left.of) : I18n.tr("Ember, %1% left this month").arg(left.percent);
+    }
     // the window that opens or grows while a note stands would come to lie under it
     onStageBoxChanged: if (placard.visible && win.view !== "" && win.view !== "shrunk") win.noteAt = win.notePlace()
     function notePlace() { return Placement.note(win.stageBox, placard.width, placard.height, win.wide, win.tall, win.s); }
@@ -1192,7 +1196,7 @@ PanelWindow {
             modelLetter: win.helper.modelNow.letter || ""
             modelOpen: win.menu === "model" && win.menuOwner === "composer"
             ask: win.job
-            leftPercent: Job.left(win.helper.status)
+            leftLine: win.leftLine
             rtl: !!win.job && I18n.rtl
             Component.onCompleted: {
                 const d = !win.sel.hasImage && win.helper.drafts[win.draftKey];
@@ -1314,7 +1318,7 @@ PanelWindow {
             pending: win.pending
             question: win.pending && win.pendingTurn && win.pendingTurn.prompt ? win.pendingTurn.prompt
                 : String(win.helper.page && (win.helper.page.prompt || win.helper.page.title) || win.pendingTitle)
-            leftPercent: Job.left(win.helper.status)
+            leftLine: win.leftLine
             rtl: I18n.rtl
             ring: win.ring
             away: win.keysLent

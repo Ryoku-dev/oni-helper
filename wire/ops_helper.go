@@ -46,9 +46,21 @@ type HelperStatus struct {
 	// Model is what answers the quick actions: a Gate model id, or "Auto".
 	Model    string          `json:"model"`
 	Browsers []HelperBrowser `json:"browsers"`
-	// UsedPercent is how much of this month's Ember allowance is used; absent
-	// when another model answers or it is not known.
+	HelperLeft
+}
+
+// HelperLeft is what is left of this month's Ember; empty when another model
+// answers or it is not known.
+type HelperLeft struct {
+	// UsedPercent is how much of the plan's allowance is used.
 	UsedPercent *float64 `json:"usedPercent,omitempty"`
+	// Asks is there instead for someone without the plan, who has a number of free asks.
+	Asks *HelperAsks `json:"asks,omitempty"`
+}
+
+type HelperAsks struct {
+	Limit int `json:"limit"`
+	Left  int `json:"left"`
 }
 
 // HelperBrowser is one browser the extension can be added to.

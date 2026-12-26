@@ -17,7 +17,7 @@ Bubble {
     property var page: null
     property bool pending: false
     property string question: ""
-    property int leftPercent: -1
+    property string leftLine: ""
     property bool rtl: false
     property bool ring: false
     property real maxHeight: 100000
@@ -540,11 +540,11 @@ Bubble {
             onSend: text => root.followup(text)
         }
         Text2 {
-            visible: root.leftPercent >= 0
+            visible: root.leftLine !== ""
             x: Math.round(6 * root.s)
             width: parent.width - 2 * x
             horizontalAlignment: Text.AlignLeft
-            text: I18n.tr("Ember, %1% left this month").arg(root.leftPercent)
+            text: root.leftLine
             px: 11
             color: Lithic.fg3
         }

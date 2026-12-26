@@ -52,6 +52,8 @@ esac
 		{`{"connected":true,"active":false,"reason":"unsupported_country"}`, `{"state":"signed_in","ember":{"entitlement":true}}`, "Ember isn’t available in your country yet."},
 		{`{"connected":true,"active":false,"reason":"account_on_hold"}`, `{"state":"signed_in","ember":{"entitlement":true}}`, "This account is on hold. Write to contact@ryoku.dev."},
 		{`{"connected":true,"active":false,"reason":"consent_required"}`, `{"state":"signed_in","ember":{"entitlement":true}}`, "Accept the current Account terms to use Ember"},
+		{`{"connected":true,"active":true,"reason":"free_asks_used","asks":{"limit":20,"left":0}}`, `{}`, "This month’s free asks are used up. Get Ryoku Ember, or choose another model."},
+		{`{"connected":true,"active":true,"reason":"free_asks_paused","asks":{"limit":20,"left":9}}`, `{}`, "Free asks are used up for everyone right now. Choose another model."},
 		{`{"connected":true,"active":false,"reason":"not_entitled"}`, `{}`, "Ember needs a Ryoku Ember plan"},
 	} {
 		t.Setenv("EMBER", c.ember)
@@ -63,6 +65,19 @@ esac
 		}
 		if status.UsedPercent != nil {
 			t.Fatalf("Ember status for %s says %v%% is used, though nothing told it", c.ember, *status.UsedPercent)
+		}
+	}
+	for said, want := range map[string]string{
+		`{"connected":true,"active":true,"asks":{"limit":20,"left":13}}`: `{"limit":20,"left":13}`,
+		`{"connected":true,"active":true,"asks":{"limit":20,"left":0}}`:  `{"limit":20,"left":0}`,
+		`{"connected":true,"active":true,"asks":{"limit":20,"left":21}}`: "",
+		`{"connected":true,"active":true,"asks":null,"usedPercent":4}`:   "",
+	} {
+		t.Setenv("EMBER", said)
+		out, err := e.Call(t.Context(), nil, "helper", "status")
+		var status struct{ Asks json.RawMessage }
+		if err != nil || json.Unmarshal(out, &status) != nil || string(status.Asks) != want {
+			t.Fatalf("Ember status for %s = %s (%v), want asks %q", said, out, err, want)
 		}
 	}
 	// the share used comes through only as a percentage from a working plan

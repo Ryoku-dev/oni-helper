@@ -39,10 +39,13 @@ function where(ask) {
     return [ask.where, ask.about].filter(Boolean).join(", ");
 }
 
-// What is left of this month's Ember, in whole percent; -1 when not known.
+// What is left of this month's Ember: { percent } with the plan, { asks, of }
+// without it, null when not known.
 function left(status) {
-    var used = status && status.ready !== false ? status.usedPercent : undefined;
-    return typeof used === "number" && used >= 0 && used <= 100 ? Math.floor(100 - used) : -1;
+    if (!status || status.ready === false) return null;
+    if (status.asks) return { asks: status.asks.left, of: status.asks.limit };
+    var used = status.usedPercent;
+    return typeof used === "number" && used >= 0 && used <= 100 ? { percent: Math.floor(100 - used) } : null;
 }
 
 if (typeof module !== "undefined") module.exports = { stage: stage, more: more, sentence: sentence, where: where, left: left };

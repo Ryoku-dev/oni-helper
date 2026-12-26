@@ -120,7 +120,7 @@ type oniHelperStatus struct {
 	FixAction string `json:"fixAction"`
 	Model     string `json:"model"`
 
-	UsedPercent *float64 `json:"usedPercent,omitempty"`
+	wire.HelperLeft
 }
 
 type oniHelperSpeak struct {

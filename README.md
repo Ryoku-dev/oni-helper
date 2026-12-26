@@ -52,7 +52,7 @@ Selecting text does not send it to a model. Running an action or submitting a qu
 
 ## Update or remove
 
-A copy that came with Ryoni renews itself: when Ryoni opens, and when you log in after an update. A copy you built yourself is left alone at login. Run the installer again after updating the checkout. It checks the previous installation before replacing managed files. Use **Disconnect** in Ryoni or Hub to restore a browser's previous registration, then restart the browser. To uninstall the helper, run `./uninstall.sh`. It restores managed browser registrations and removes the service, launcher, the shortcuts it added, UI and bundled extension files. Settings, saved actions and excerpts stay on disk. Remove any remaining extension entry in the browser.
+A copy that came with Ryoni is renewed when Ryoni opens after an update. Copies installed since 26 December 2026 also renew themselves when you log in. An older copy cannot do that, so quit Ryoni once after an update and open it again. A copy you built yourself is left alone at login. Run the installer again after updating the checkout. It checks the previous installation before replacing managed files. Use **Disconnect** in Ryoni or Hub to restore a browser's previous registration, then restart the browser. To uninstall the helper, run `./uninstall.sh`. It restores managed browser registrations and removes the service, launcher, the shortcuts it added, UI and bundled extension files. Settings, saved actions and excerpts stay on disk. Remove any remaining extension entry in the browser.
 
 ## Tests
 

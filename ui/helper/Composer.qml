@@ -5,6 +5,7 @@ import Lithic
 import Ryoku.Ui.Singletons
 import "look"
 import "payload.js" as Payload
+import "job.js" as Job
 
 // The prompt owns focus immediately. Tab walks the visible attachments,
 // the model chip and send button. The selection can be inspected in place.
@@ -28,6 +29,12 @@ Bubble {
     property bool oniModel: true
     property string modelLetter: ""
     property bool modelOpen: false
+    // the app being asked; null for a question about the screen
+    property var ask: null
+    property int leftPercent: -1
+    property bool rtl: false
+    readonly property string why: root.ask && root.ask.why || ""
+    readonly property string whereLine: Job.where(root.ask)
     property bool ring: false
     property string cursor: "@input"      // a chip key, @chip, @alt, @input, @send
     property alias text: input.text
@@ -41,6 +48,10 @@ Bubble {
     signal settings()
     signal model()     // the model menu, in place
     signal account()   // Ember's fix in the Ryoku Account
+    signal apps()      // Ryoku Apps, where what an app is missing is installed
+    // x positions do not mirror by themselves
+    function side(x, w, room) { return root.rtl ? room - x - w : x; }
+    LayoutMirroring.enabled: root.rtl
 
     width: Math.round(504 * root.s)
     height: col.implicitHeight
@@ -55,12 +66,13 @@ Bubble {
 
     // space between the sends line's text and the card's bottom edge
     readonly property real sendsGap: root.height - (sendsText.y + sendsText.contentHeight)
-    readonly property bool onboarding: root.setup !== ""
+    readonly property bool onboarding: root.setup !== "" || root.why !== ""
     readonly property string sendsLine: Payload.sends({
         quote: root.quote, browser: root.browserQuote, context: root.context, voice: root.voice
     })
     readonly property string modelLabel: (root.harness === "pi" ? "Pi · " : root.harness === "omp" ? "OMP · " : "") + root.modelName
     readonly property var order: {
+        if (root.why) return ["@chip", "@close"];
         if (root.onboarding) return ["@chip", "@alt", "@close"];
         const out = ["@input"];
         if (root.quote) out.push("@quote");
@@ -69,6 +81,15 @@ Bubble {
         out.push("@chip", "@send", "@close");
         return out;
     }
+    // text put there for the person, with the caret after it
+    function fill(value) {
+        input.text = value;
+        input.cursorPosition = input.text.length;
+    }
+    // the app's button may bring a question with it: put in the field, not sent
+    onAskChanged: Qt.callLater(() => {
+        if (root.ask && root.ask.question) root.fill(root.ask.question);
+    })
     function focusInput() {
         if (root.onboarding) {
             root.cursor = "@chip";
@@ -95,7 +116,8 @@ Bubble {
         return Qt.rect(p.x, p.y, it.width, it.height);
     }
     function activate(key) {
-        if (key === "@chip" && root.onboarding) { if (root.ember) root.model(); else root.settings(); }
+        if (key === "@chip" && root.why) root.apps();
+        else if (key === "@chip" && root.onboarding) { if (root.ember) root.model(); else root.settings(); }
         else if (key === "@alt") { if (root.ember) root.account(); else root.model(); }
         else if (key === "@chip") root.model();
         else if (key === "@close") root.discard();
@@ -155,12 +177,14 @@ Bubble {
             height: Math.max(Math.round(66 * root.s), view.height + Math.round(34 * root.s))
             OniBadge {
                 id: badge
-                x: Math.round(16 * root.s)
+                x: root.side(Math.round(16 * root.s), width, parent.width)
                 y: Math.round(16 * root.s)
+                face: root.ask && root.ask.oni || ""
                 box: 34
             }
             IconButton {
                 id: closeButton
+                LayoutMirroring.enabled: root.rtl
                 anchors.right: parent.right
                 anchors.rightMargin: Math.round(12 * root.s)
                 y: Math.round(16 * root.s)
@@ -172,21 +196,21 @@ Bubble {
             }
             Column {
                 visible: root.onboarding
-                x: badge.x + badge.width + Math.round(12 * root.s)
+                x: root.side(Math.round(62 * root.s), width, parent.width)
                 anchors.verticalCenter: parent.verticalCenter
-                width: closeButton.x - x - Math.round(6 * root.s)
+                width: parent.width - Math.round(112 * root.s)
                 spacing: Math.round(3 * root.s)
-                Text2 { text: I18n.tr("Oni Helper"); w: Font.DemiBold; px: 16 }
-                Text2 { text: root.setup; color: Lithic.fg2; px: 13; width: parent.width; wrapMode: Text.WordWrap }
+                Text2 { width: parent.width; horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft; text: root.ask ? I18n.tr("Ask %1").arg(root.ask.name) : I18n.tr("Oni Helper"); w: Font.DemiBold; px: 16 }
+                Text2 { horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft; text: root.why || root.setup; color: Lithic.fg2; px: 13; width: parent.width; wrapMode: Text.WordWrap }
             }
             // Five whole lines show; past that the text scrolls with the caret and
             // a thin bar says there is more.
             Flickable {
                 id: view
                 visible: !root.onboarding
-                x: badge.x + badge.width + Math.round(12 * root.s)
+                x: root.side(Math.round(62 * root.s), width, parent.width)
                 y: Math.round((parent.height - height) / 2)
-                width: closeButton.x - x - Math.round(8 * root.s)
+                width: parent.width - Math.round(114 * root.s)
                 height: Math.min(input.contentHeight, root.capHeight)
                 contentWidth: width
                 contentHeight: input.height
@@ -252,7 +276,10 @@ Bubble {
                     id: placeholder
                     visible: input.text.length === 0
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.quote.length ? I18n.tr("Ask about the selection")
+                    width: parent.width
+                    horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft
+                    text: root.ask ? I18n.tr("Ask %1").arg(root.ask.name)
+                        : root.quote.length ? I18n.tr("Ask about the selection")
                         : root.context.some(item => item.key === "image" && item.on) ? I18n.tr("Ask about this image")
                         : I18n.tr("Ask Oni anything")
                     px: 16
@@ -269,9 +296,31 @@ Bubble {
             }
             }
         }
+        // where the person is and what is selected: what the app will be told
+        Text2 {
+            visible: !!root.ask && !root.onboarding && root.whereLine !== ""
+            x: root.side(Math.round(62 * root.s), width, parent.width)
+            width: parent.width - Math.round(78 * root.s)
+            horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft
+            text: root.whereLine
+            px: 12
+            color: Lithic.fg2
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+        }
         Item {
             width: parent.width
             height: Math.round(54 * root.s)
+            Text2 {
+                id: leftText
+                visible: root.leftPercent >= 0 && !root.onboarding
+                x: root.side(Math.round(16 * root.s), width, parent.width)
+                y: Math.round(13 * root.s)
+                width: Math.min(implicitWidth, parent.width - Math.round(84 * root.s) - modelChip.width)
+                text: I18n.tr("Ember, %1% left this month").arg(root.leftPercent)
+                px: 11
+                color: Lithic.fg2
+            }
             Row {
                 visible: !root.onboarding
                 id: contextRow
@@ -324,6 +373,7 @@ Bubble {
             IconButton {
                 id: sendButton
                 visible: !root.onboarding
+                LayoutMirroring.enabled: root.rtl
                 anchors.right: parent.right
                 anchors.rightMargin: Math.round(14 * root.s)
                 y: Math.round(3 * root.s)
@@ -331,7 +381,7 @@ Bubble {
                 glyph: "arrow_upward"
                 glyphSize: 21
                 label: I18n.tr("Send")
-                Accessible.description: sendsLine
+                Accessible.description: root.ask ? root.whereLine : sendsLine
                 tier: root.hasText ? "accent" : "tonal"
                 enabled: root.hasText
                 lit: root.ring && root.cursor === "@send"
@@ -346,7 +396,8 @@ Bubble {
                 letter: root.modelLetter
                 open: root.modelOpen
                 h: 30
-                room: Math.max(40, (sendButton.x - contextRow.x - contextRow.width - Math.round(80 * root.s)) / root.s)
+                room: root.ask ? 190 : Math.max(40, (sendButton.x - contextRow.x - contextRow.width - Math.round(80 * root.s)) / root.s)
+                LayoutMirroring.enabled: root.rtl
                 anchors.right: sendButton.left
                 anchors.rightMargin: Math.round(8 * root.s)
                 y: Math.round(6 * root.s)
@@ -356,20 +407,21 @@ Bubble {
             }
             Row {
                 visible: root.onboarding
-                x: badge.x + badge.width + Math.round(12 * root.s)
+                x: root.side(Math.round(62 * root.s), width, parent.width)
                 y: Math.round(3 * root.s)
                 spacing: Math.round(14 * root.s)
                 // Ember not ready: another model is the way on, its account the fix
                 Chip {
                     id: setupMain
-                    text: root.ember ? I18n.tr("Choose another model") : I18n.tr("Open Oni Helper settings")
+                    text: root.why ? I18n.tr("Open Ryoku Apps") : root.ember ? I18n.tr("Choose another model") : I18n.tr("Open Oni Helper settings")
                     tier: "accent"
-                    trailing: root.ember ? "expand_more" : "arrow_outward"
+                    trailing: !root.why && root.ember ? "expand_more" : "arrow_outward"
                     lit: root.ring && root.cursor === "@chip"
                     focusShown: lit
                     onClicked: root.activate("@chip")
                 }
                 Chip {
+                    visible: !root.why
                     text: !root.ember ? I18n.tr("Choose another model") : root.fix === "ember-plan" ? I18n.tr("See plans") : I18n.tr("Open Ryoku Account")
                     lit: root.ring && root.cursor === "@alt"
                     focusShown: lit
@@ -379,7 +431,7 @@ Bubble {
         }
         Text2 {
             id: sendsText
-            visible: !root.onboarding
+            visible: !root.onboarding && !root.ask
             x: Math.round(14 * root.s)
             width: parent.width - 2 * x
             // room below, or the line sits on the card's bottom border

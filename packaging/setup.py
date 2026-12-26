@@ -89,7 +89,8 @@ def apply(install, add_shortcuts, no_start):
         for path in (ROOT / "ui").rglob("*"):
             if path.is_relative_to(ROOT / "ui/tests"):
                 continue
-            if path.suffix in (".qml", ".js") or path.name == "qmldir":
+            # the apps' faces are the only pictures the window loads
+            if path.suffix in (".qml", ".js", ".png") or path.name == "qmldir":
                 files[SHARE / path.relative_to(ROOT)] = path.read_bytes()
         source = ROOT / "browser"
         files[BROWSER / "register.py"] = (source / "register.py").read_bytes()

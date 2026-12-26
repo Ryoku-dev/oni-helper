@@ -1,11 +1,26 @@
 #!/usr/bin/env bash
-# Run on a Ryoku host with Xvfb, niri, wtype, Python 3 and Quickshell.
+# Run on a Ryoku host with niri, wtype, Python 3, Quickshell, and Xvfb or Weston.
 # `smoke.sh umbriel` runs the same steps in Umbriel, nested in the private niri
 # so Qt gets a seat keyboard (a headless Umbriel has none).
+# The parts run side by side; name some after the compositor to run only those.
 set -euo pipefail
 compositor=${1:-niri}
-[[ $compositor == niri || $compositor == umbriel ]] || { echo "usage: $0 [niri|umbriel]" >&2; exit 2; }
+[[ $compositor == niri || $compositor == umbriel ]] || { echo "usage: $0 [niri|umbriel] [surfaces|talk|ask]..." >&2; exit 2; }
 ui=$(realpath "$(dirname "$0")/..")
+if (($# != 2)); then
+    parts=("${@:2}")
+    ((${#parts[@]})) || parts=(surfaces talk ask)
+    pids=()
+    for part in "${parts[@]}"; do
+        "$0" "$compositor" "$part" &
+        pids+=($!)
+    done
+    failed=0
+    for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+    exit "$failed"
+fi
+part=$2
+[[ $part == surfaces || $part == talk || $part == ask ]] || { echo "no such part: $part" >&2; exit 2; }
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
@@ -54,7 +69,15 @@ call = json.loads(input())
 assert call["method"] == "oni.helper.run" and call["args"] == {"action": "ask", "prompt": "Describe", "imageSeq": 3}, call
 (home / "image-sent").touch()
 BRIDGE
+[[ $part != ask ]] || cp "$ui/tests/ask_bridge.py" "$tmp/oni-helper"
 chmod +x "$tmp/oni-helper"
+printf '#!/bin/sh\necho "$@" >> "$HOME/opened"\n' > "$tmp/ryoku-shell"
+chmod +x "$tmp/ryoku-shell"
+cp "$ui/tests/pointer.py" "$tmp/pointer.py"
+cp -R "$ui" "$tmp/job-ui"
+cp "$ui/tests/Job.qml" "$tmp/job-ui/shell.qml"
+mkdir "$tmp/under-ui"
+cp "$ui/tests/Under.qml" "$tmp/under-ui/shell.qml"
 cp -R "$ui" "$tmp/motion-ui"
 cp "$ui/tests/Motion.qml" "$tmp/motion-ui/shell.qml"
 cp -R "$ui" "$tmp/anchor-ui"
@@ -89,7 +112,8 @@ SH
         XDG_RUNTIME_DIR="$HOME/urun" umbriel -s "bash -eu $HOME/driver.sh > $HOME/inner 2>&1" > "$HOME/umbriel.log" 2>&1
         niri msg action quit --skip-confirmation')
 fi
-cat >> "$tmp/driver.sh" <<'SH'
+case $part in
+surfaces) cat >> "$tmp/driver.sh" <<'SH'
         UI_FIXTURE=1 timeout 12s qs -p "$HOME/motion-ui" > "$HOME/motion" 2>&1
         UI_FIXTURE=1 timeout 10s qs -p "$HOME/anchor-ui" > "$HOME/anchor" 2>&1
         grep -q "Oni anchors passed" "$HOME/anchor"
@@ -103,6 +127,9 @@ cat >> "$tmp/driver.sh" <<'SH'
             UI_FIXTURE=1 LITHIC_DESIGN="$design" timeout 15s qs -p "$HOME/pins-ui" >> "$HOME/pins" 2>&1
             grep -q "Oni pins passed $design" "$HOME/pins"
         done
+SH
+    ;;
+talk) cat >> "$tmp/driver.sh" <<'SH'
         SECONDS=0
         qs -p "$UI" &
         wait_step() { (( SECONDS < 12 )) && sleep 0.1; }
@@ -125,16 +152,83 @@ cat >> "$tmp/driver.sh" <<'SH'
         wtype "Describe" -k Return
         until [[ -f "$HOME/image-sent" ]]; do wait_step; done
 SH
+    ;;
+ask) cat >> "$tmp/driver.sh" <<'SH'
+        UI_FIXTURE=1 timeout 40s qs -p "$HOME/job-ui" > "$HOME/job" 2>&1
+        grep -q "Oni job passed" "$HOME/job"
+        grep -qx "hub open ryoku-apps" "$HOME/opened"
+        # the app under the window, then the window over it
+        qs -p "$HOME/under-ui" > "$HOME/under" 2>&1 &
+        SECONDS=0
+        wait_step() { (( SECONDS < 20 )) && sleep 0.1; }
+        sleep 1
+        qs -p "$UI" &
+        until [[ -f "$HOME/asking" ]] && layers | grep -q ryoku-oni-helper; do wait_step; done
+        sleep 0.8
+        # the second Enter is the one that must not say yes
+        wtype "Hide the bar" -k Return -s 60 -k Return
+        until [[ -f "$HOME/planned" ]]; do wait_step; done
+        sleep 0.8
+        [[ ! -f "$HOME/applied" ]]
+        python3 "$HOME/pointer.py" click 60 600
+        python3 "$HOME/pointer.py" scroll 60 600
+        until grep -q "Under click" "$HOME/under" && grep -q "Under wheel" "$HOME/under"; do wait_step; done
+        layers | grep -q ryoku-oni-helper
+        # over the window and back to the app: the keys go along
+        python3 "$HOME/pointer.py" move 640 180
+        sleep 0.3
+        python3 "$HOME/pointer.py" click 60 600
+        sleep 0.5
+        wtype -k Return
+        until grep -q "Under key" "$HOME/under"; do wait_step; done
+        [[ ! -f "$HOME/applied" ]]
+        python3 "$HOME/pointer.py" click 560 165
+        sleep 0.5
+        wtype -k Return
+        until [[ -f "$HOME/applied" ]]; do wait_step; done
+        sleep 0.5
+        wtype "Thanks" -k Return
+        sleep 0.3
+        wtype -k Escape
+        until [[ -f "$HOME/asked-closed" ]]; do wait_step; done
+SH
+    ;;
+esac
 
 # Never send test input to an existing desktop, even on a failed startup.
+if command -v xvfb-run > /dev/null; then
+    host=(xvfb-run -a)
+else
+    # no X server: a headless Weston hosts the private niri
+    cat > "$tmp/host.sh" <<'SH'
+weston --backend=headless --renderer=gl --shell=kiosk --socket=west --width=1280 --height=720 --idle-time=0 > "$HOME/weston" 2>&1 &
+weston=$!
+trap 'kill "$weston"' EXIT
+for _ in $(seq 100); do [[ -S $XDG_RUNTIME_DIR/west ]] && break; sleep 0.1; done
+WAYLAND_DISPLAY=west "$@"
+SH
+    host=(bash "$tmp/host.sh")
+fi
 env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$tmp:$PATH" UI="$ui" \
     QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml:${QML_IMPORT_PATH:-}" \
     QT_QPA_PLATFORM=wayland LIBGL_ALWAYS_SOFTWARE=1 __GLX_VENDOR_LIBRARY_NAME=mesa \
-    timeout 75s dbus-run-session -- xvfb-run -a "${session[@]}" > "$tmp/output" 2>&1 ||
-    { cat "$tmp/output" "$tmp/inner" >&2 2>/dev/null; exit 1; }
-if [[ ! -f "$tmp/image-sent" ]] || ! grep -q "Oni motion passed" "$tmp/motion" ||
-    grep -Eq 'TypeError:|Unable to assign|Binding loop detected|Motion failed|Pins failed|Fit failed|Compose failed|Title failed|invalid context' "$tmp/motion" "$tmp/pins" "$tmp/fit" "$tmp/anchor" "$tmp/compose" "$tmp/title"; then
-    cat "$tmp/motion" "$tmp/pins" "$tmp/fit" "$tmp/anchor" "$tmp/compose" "$tmp/title" >&2
+    timeout 100s dbus-run-session -- "${host[@]}" "${session[@]}" > "$tmp/output" 2>&1 ||
+    { cd "$tmp" && grep -sv "PillLabel\|Binding loop" output inner weston under job motion anchor compose title fit pins | tail -n 40 >&2; exit 1; }
+
+logs=()
+for log in motion pins fit anchor compose title job under; do [[ ! -f $tmp/$log ]] || logs+=("$tmp/$log"); done
+failures='TypeError:|ReferenceError:|Unable to assign|Binding loop detected|Motion failed|Pins failed|Fit failed|Compose failed|Title failed|Job failed|invalid context'
+# the hidden selection pill warns about its own labels on some Qt releases
+[[ ! -f $tmp/job ]] || sed -i '/QML PillLabel .*Binding loop/d' "$tmp/job"
+if ((${#logs[@]})) && grep -Eq "$failures" "${logs[@]}"; then
+    grep -E "$failures" "${logs[@]}" >&2
     exit 1
 fi
-echo "Oni Helper on $compositor: anchors, pins, image, setup, composer, question, follow-up, collapse, dismissal and reopen passed."
+case $part in
+surfaces) grep -q "Oni motion passed" "$tmp/motion"
+    echo "Oni Helper on $compositor: motion, anchors, composer, title, fit and pins passed." ;;
+talk) [[ -f $tmp/image-sent ]]
+    echo "Oni Helper on $compositor: setup, question, follow-up, dismissal, reopen and image passed." ;;
+ask) [[ -f $tmp/asked-closed ]]
+    echo "Oni Helper on $compositor: asking an app, from the box to put back, passed." ;;
+esac

@@ -96,6 +96,8 @@ binds {{
         self.invoke("--no-start", "--shortcuts")
         self.assertTrue(os.access(self.binary, os.X_OK))
         self.assertFalse((self.ui.parent / "tests").exists())
+        face = "helper/faces/lightbulb.png"
+        self.assertEqual((self.ui.parent / face).read_bytes(), (ROOT / "ui" / face).read_bytes())
         self.assertEqual(self.ui.read_bytes(), (ROOT / "ui/shell.qml").read_bytes())
         self.assertIn("ExecStart=%h/.local/bin/oni-helper serve", self.service.read_text())
         self.assertEqual(self.keybinds(), [["SUPER + Z", "kitty"], self.toggle, self.open])

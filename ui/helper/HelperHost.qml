@@ -11,6 +11,7 @@ import "languages.js" as Languages
 import "thread.js" as Thread
 import "keys.js" as KeyHold
 import "models.js" as Models
+import "job.js" as Job
 
 // The one window Oni Helper draws in: a transparent overlay over the output
 // that holds the anchor, taking the pointer only on its surfaces (the mask)
@@ -95,9 +96,20 @@ PanelWindow {
             win.heldSeq = -1;
         }
     }
+    readonly property bool catching: win.modal && (!win.stays || win.menuOpen)
     readonly property bool loose: win.stageNext === "" && ((win.view === "window" && win.pinned) || win.view === "shrunk" || win.reading)
-    WlrLayershell.keyboardFocus: win.modal ? WlrKeyboardFocus.Exclusive : win.loose ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: win.stays && win.keysLent && !win.menuOpen ? WlrKeyboardFocus.OnDemand
+        : win.modal ? WlrKeyboardFocus.Exclusive : win.loose ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     function takeKeys() { Qt.callLater(win.focusSurface); }
+
+    // the app this surface asks, kept while it folds away; null otherwise
+    property var job: null
+    // a job that is being looked at or waits for a yes stays up while the
+    // person uses the app under it: no click-away, and only it takes the pointer
+    readonly property string jobStage: win.job && win.view === "window" ? Job.stage(win.shown, win.pending) : ""
+    readonly property bool stays: win.jobStage !== "" && (win.jobStage === "looking" || !!(win.shown && win.shown.plan))
+    // the pointer left a staying job for the app: the keyboard goes with it
+    property bool keysLent: false
 
     // ── what shows
     property string view: ""                 // pill | composer | window | dict | shrunk
@@ -535,6 +547,7 @@ PanelWindow {
                 win.showPill();
                 if (win.ring) { pill.cursor = "mark"; win.takeKeys(); stage.forceActiveFocus(); }
             } else if (want === "composer") {
+                win.job = h.frame.ask || null;
                 win.closeMenu();
                 win.pinned = false;
                 win.context = { screen: false, copied: false, image: !!win.sel.hasImage };
@@ -545,6 +558,7 @@ PanelWindow {
                 win.unfold("composer", from);
                 win.takeKeys();
             } else if (want === "window") {
+                win.job = h.frame.ask || null;
                 win.closeMenu();
                 win.openWindow(win.pillUp ? win.pillRect : Qt.rect(win.anchor.x, win.anchor.y, 4, 4), String(h.page ? h.page.title || "" : ""));
             }
@@ -569,6 +583,7 @@ PanelWindow {
 
     // ── what the surfaces ask for
     function run(id, from, extra) {
+        win.job = null;
         // the model cannot answer: say why in place, with another model one
         // step away, never a silent switch
         if (win.helper.status.ready === false) {
@@ -603,12 +618,37 @@ PanelWindow {
         if (dict) win.openDict(from);
         else win.openWindow(from, args.prompt ? args.prompt : (a ? a.title : id));
     }
+    // as tall as what it holds, moved up when that would leave the screen
+    function fitJob(height) {
+        win.winH = Math.min(win.tall - 2 * win.m, height);
+        win.winY = Placement.clampY(win.winY, win.winH, win.tall, win.m);
+    }
+    function askApp(text) {
+        win.helper.lastQuestion = text;
+        win.forgetDraft();
+        win.pendingTurn = { kind: "run", prompt: text, title: text };
+        win.expectPage = 1e9;
+        const seq = win.seenSeq;
+        const from = win.stageTo;
+        win.helper.call("run", { prompt: text }, (ok, value, error) => {
+            if (win.closing || win.seenSeq !== seq) return;
+            win.settleCall(ok, value, error);
+            if (ok) return;
+            // refused: back to the box with the question still in it
+            win.helper.drafts = Object.assign({}, win.helper.drafts, { [win.draftKey]: text });
+            win.unfold("composer", win.stageBox);
+            win.takeKeys();
+        });
+        win.openWindow(from, text);
+    }
     function openWindow(from, title) {
         win.pendingTitle = title || "";
+        win.keysLent = false;
         win.closeMenu();
         if (win.view === "window" && !win.closing) { win.takeKeys(); return; }
-        win.winW = Math.min(win.wide - 2 * win.m, Math.max(Math.round(400 * win.s), win.helper.winWidth || Math.round(504 * win.s)));
-        const h = Math.min(win.helper.winHeight || Math.round((win.hasSel ? 346 : 400) * win.s), win.tall - 2 * win.m);
+        win.winW = Math.min(win.wide - 2 * win.m, win.job ? Math.round(440 * win.s)
+            : Math.max(Math.round(400 * win.s), win.helper.winWidth || Math.round(504 * win.s)));
+        const h = Math.min(win.job ? Math.round(230 * win.s) : win.helper.winHeight || Math.round((win.hasSel ? 346 : 400) * win.s), win.tall - 2 * win.m);
         const at = Placement.grow(from.x, from.y, win.winW, h, win.wide, win.tall, win.anchor, win.s, 300);
         win.winX = at.x;
         win.winY = at.y;
@@ -632,14 +672,20 @@ PanelWindow {
         const it = stageLoader.item;
         if (win.view !== "composer" || !it || win.sel.hasImage) return;
         const drafts = Object.assign({}, win.helper.drafts);
-        if (it.hasText) drafts[win.selText] = it.text;
-        else delete drafts[win.selText];
+        if (it.hasText) drafts[win.draftKey] = it.text;
+        else delete drafts[win.draftKey];
         win.helper.drafts = drafts;
     }
     function forgetDraft() {
         const drafts = Object.assign({}, win.helper.drafts);
-        delete drafts[win.selText];
+        delete drafts[win.draftKey];
         win.helper.drafts = drafts;
+    }
+    // a half-written question belongs to its selection, or to its app
+    readonly property string draftKey: win.job ? "ask:" + win.job.app : win.selText
+    function openApps() {
+        Quickshell.execDetached(["ryoku-shell", "hub", "open", "ryoku-apps"]);
+        win.closeAll();
     }
     // Ryoni opens on top; a pinned answer stays where it is
     function openSettings() {
@@ -748,7 +794,7 @@ PanelWindow {
             win.helper.call("regenerate", call.args, win.settleCall);
             return;
         }
-        const answered = win.view === "window" && win.turns.length > 0;
+        const answered = win.view === "window" && !win.job && win.turns.length > 0;
         // a failed answer is asked again on the model picked to replace it
         const retry = win.view === "window" && win.phase === "error";
         // the picked row names the note: the reply can beat the frame that moves modelNow
@@ -789,6 +835,8 @@ PanelWindow {
     readonly property string setupLine: String(stageLoader.item && stageLoader.item.setup || "")
     readonly property var contextChips: {
         const out = [];
+        // an app is told where the person is and nothing else
+        if (win.job) return out;
         if (win.sel.source === "browser" && win.sel.url) {
             const on = !!win.context.page;
             const host = String(win.sel.host || "");
@@ -819,6 +867,7 @@ PanelWindow {
         if (win.menuOpen) { stage.forceActiveFocus(); return; }
         const it = stageLoader.item;
         if (win.view === "composer" && it) it.focusInput();
+        else if (win.view === "window" && win.job && it && it.focusCursor) it.focusCursor();
         else if ((win.view === "window" || win.view === "dict") && it) it.forceActiveFocus();
         else if (win.reading) readPill.forceActiveFocus();
         else stage.forceActiveFocus();
@@ -851,7 +900,7 @@ PanelWindow {
     }
     function outsidePress() {
         if (win.stageNext !== "") return;
-        if (win.pinned) { win.closeMenu(); return; }
+        if (win.pinned || win.stays) { win.closeMenu(); return; }
         win.closeAll();
     }
 
@@ -859,7 +908,7 @@ PanelWindow {
     readonly property rect stageBox: unfoldItem.bounds
     // Each region follows an item, so it moves with it
     mask: Region {
-        Region { item: win.modal ? stage : null }
+        Region { item: win.catching ? stage : null }
         Region { item: pill.enabled ? pill : null }
         Region { item: win.menuOpen ? menuDrop : null }
         Region { item: win.sub !== "" ? subDrop : null }
@@ -886,7 +935,7 @@ PanelWindow {
         // press that reaches no surface is a press elsewhere
         MouseArea {
             anchors.fill: parent
-            enabled: win.modal
+            enabled: win.catching
             acceptedButtons: Qt.AllButtons
             onPressed: mouse => win.backdropPress(mouse.x, mouse.y)
         }
@@ -912,6 +961,7 @@ PanelWindow {
             ring: win.ring
             open: win.menuOwner === "pill" ? (win.menu === "lang" ? "translate:list" : win.menu) : ""
             onMark: {
+                win.job = null;
                 win.closeMenu();
                 win.origin = "pill";
                 win.context = { screen: false, copied: false };
@@ -943,8 +993,12 @@ PanelWindow {
             Loader {
                 id: stageLoader
                 active: win.view !== "" && win.view !== "shrunk"
-                sourceComponent: win.view === "composer" ? composerC : win.view === "window" ? windowC : win.view === "dict" ? dictC : null
+                sourceComponent: win.view === "composer" ? composerC : win.view === "window" ? (win.job ? jobC : windowC) : win.view === "dict" ? dictC : null
                 opacity: 1 - compact.opacity
+                HoverHandler {
+                    enabled: win.stays
+                    onHoveredChanged: win.keysLent = !hovered
+                }
             }
             WritingPill {
                 id: compact
@@ -1133,14 +1187,18 @@ PanelWindow {
             oniModel: !!win.helper.modelNow.oni
             modelLetter: win.helper.modelNow.letter || ""
             modelOpen: win.menu === "model" && win.menuOwner === "composer"
+            ask: win.job
+            leftPercent: Job.left(win.helper.status)
+            rtl: !!win.job && I18n.rtl
             Component.onCompleted: {
-                const d = !win.sel.hasImage && win.helper.drafts[win.selText];
-                if (d) text = d;
+                const d = !win.sel.hasImage && win.helper.drafts[win.draftKey];
+                if (d) fill(d);
             }
+            onApps: win.openApps()
             onSettings: win.openSettings()
             onModel: win.openMenu("model", "composer")
             onAccount: win.openAccount(String(win.helper.status.fixAction || ""))
-            onSend: text => win.sendQuestion(text)
+            onSend: text => win.job ? win.askApp(text) : win.sendQuestion(text)
             onToggleContext: key => win.toggleContext(key)
             onOpenActions: win.openMenu("actions", "composer")
             onRecall: if (win.helper.lastQuestion) text = win.helper.lastQuestion
@@ -1232,6 +1290,69 @@ PanelWindow {
                 id: guard
                 interval: 1000
                 onTriggered: answer.stopGuard = false
+            }
+        }
+    }
+    Component {
+        id: jobC
+        JobWindow {
+            id: jobView
+            bare: true
+            lifted: false
+            width: win.winW
+            height: win.winH
+            ask: win.job
+            page: win.shown
+            pending: win.pending
+            question: win.pending && win.pendingTurn && win.pendingTurn.prompt ? win.pendingTurn.prompt
+                : String(win.helper.page && (win.helper.page.prompt || win.helper.page.title) || win.pendingTitle)
+            leftPercent: Job.left(win.helper.status)
+            rtl: I18n.rtl
+            ring: win.ring
+            maxHeight: win.tall - 2 * win.m
+            // a plan the app draws itself needs only its two buttons
+            readonly property bool small: !!(plan && plan.drawn)
+            function fit() {
+                win.winW = Math.min(win.wide - 2 * win.m, Math.round((small ? 380 : 440) * win.s));
+                win.winX = Placement.clampX(win.winX, win.winW, win.wide, win.m);
+                win.fitJob(wanted);
+            }
+            onSmallChanged: fit()
+            onWantedChanged: win.fitJob(wanted)
+            Component.onCompleted: fit()
+            onClose: win.closeAll()
+            onStop: win.helper.call("cancel")
+            onDecide: (plan, yes) => win.helper.call("decide", { plan: plan, yes: yes }, (ok, value, error) => {
+                if (ok) return;
+                jobView.answered = "";
+                if (error) win.note(String(error), false);
+            })
+            onUndo: plan => win.helper.call("undoPlan", { plan: plan })
+            onOpen: target => win.helper.call("openShown", { target: target })
+            onFollowup: text => {
+                jobView.follow.text = "";
+                win.expect("follow", text);
+                win.helper.call("followup", { prompt: text }, (ok, value, error) => {
+                    win.settleCall(ok, value, error);
+                    if (!ok && jobView.follow.text === "") jobView.follow.text = text;
+                });
+            }
+            onRetry: {
+                win.expect("regen", "");
+                win.helper.call("regenerate", {}, win.settleCall);
+            }
+            onModel: win.openMenu("model", "window")
+            onApps: win.openApps()
+            onDragBy: (dx, dy) => {
+                win.handled = true;
+                win.winX += dx;
+                win.winY += dy;
+            }
+            onDragDone: {
+                win.handled = false;
+                const at = Placement.settle(win.winX, win.winY, win.winW, win.winH, win.wide, win.tall, win.s);
+                win.ease("winX", at.x);
+                win.ease("winY", at.y);
             }
         }
     }

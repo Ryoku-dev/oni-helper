@@ -13,6 +13,7 @@ Shape {
     property bool editing: false
     property string cursor: ""            // "@send" when Send holds the keyboard
     property bool ring: false
+    property bool rtl: false              // the buttons then stand at the left
     property alias text: field.text
     property alias input: field
     readonly property bool hasText: field.text.trim().length > 0
@@ -41,8 +42,8 @@ Shape {
     }
     TextInput {
         id: field
-        x: root.editing ? lead.x + lead.width + Math.round(8 * root.s) : Math.round(14 * root.s)
-        width: buttons.x - x - Math.round(6 * root.s)
+        x: root.rtl ? buttons.width + Math.round(11 * root.s) : root.editing ? lead.x + lead.width + Math.round(8 * root.s) : Math.round(14 * root.s)
+        width: root.rtl ? root.width - x - Math.round(14 * root.s) : buttons.x - x - Math.round(6 * root.s)
         anchors.verticalCenter: parent.verticalCenter
         color: Lithic.fg
         selectionColor: Lithic.alpha(Look.accent, 0.35)
@@ -65,6 +66,8 @@ Shape {
             id: hint
             visible: field.text.length === 0
             anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            horizontalAlignment: Text.AlignLeft
             text: root.editing ? I18n.tr("Edit your question") : I18n.tr("Ask a follow-up")
             px: 14
             color: Lithic.fg2

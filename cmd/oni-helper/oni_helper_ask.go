@@ -73,6 +73,8 @@ type oniAppResult struct {
 	Code string `json:"code"`
 	Said string `json:"said"`
 	Undo string `json:"undo"`
+	// Again asks for the person's question once more, now that the yes allows an answer.
+	Again bool `json:"again"`
 }
 
 // oniJobUndo is put back for a job whose window is gone.
@@ -155,6 +157,11 @@ func (h *oniHelper) askApp(id string, raw json.RawMessage) error {
 		ask.Name, ask.Oni = app.Name, app.Oni
 	}
 	win := h.focused()
+	// a bubble that just closed can still hold the focus when the button is pressed
+	for i := 0; i < 6 && given.Button != nil && app.Window != "" && win.App != app.Window; i++ {
+		time.Sleep(50 * time.Millisecond)
+		win = h.focused()
+	}
 	// the button's box is only worth something in the app's own window
 	var ext *oniTextExtents
 	if b := given.Button; b != nil && win.App == app.Window && b.X >= 0 && b.Y >= 0 && b.W > 0 && b.H > 0 && b.X < 1<<15 && b.Y < 1<<15 && b.W < 1<<12 && b.H < 1<<12 {
@@ -443,6 +450,8 @@ func (h *oniHelper) endJobLocked(app gate.App, verb, plan, thread string, result
 	// the next question was already asked, so this page is not on screen
 	if page != &h.frame.Pages[len(h.frame.Pages)-1] {
 		h.leaveJobsLocked()()
+	} else if verb == "apply" && result.Again {
+		h.background(func() { _, _ = h.regenerate("", "", "") })
 	}
 	h.publishLocked()
 }
@@ -501,10 +510,11 @@ func oniRunApp(ctx context.Context, app gate.App, verb, id string, progress func
 	}
 	exit := <-finished
 	var result struct {
-		OK   *bool
-		Code string
-		Said string
-		Undo string
+		OK    *bool
+		Code  string
+		Said  string
+		Undo  string
+		Again bool
 	}
 	parsed := json.Unmarshal(last, &result) == nil && result.OK != nil
 	// whatever else is wrong with the answer, the way back is never lost
@@ -530,7 +540,7 @@ func oniRunApp(ctx context.Context, app gate.App, verb, id string, progress func
 		}
 		return oniAppResult{Code: "failed", Said: said, Undo: receipt}
 	}
-	out := oniAppResult{OK: *result.OK, Said: said, Undo: receipt}
+	out := oniAppResult{OK: *result.OK, Said: said, Undo: receipt, Again: *result.OK && result.Again}
 	if !out.OK {
 		out.Code = result.Code
 		if !slices.Contains([]string{"stale", "gone", "denied", "failed"}, out.Code) {

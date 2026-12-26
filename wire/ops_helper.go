@@ -299,7 +299,9 @@ type HelperPlan struct {
 	Rows  []HelperPlanRow `json:"rows"`
 	Total int             `json:"total"`
 	Note  string          `json:"note"`
-	Drawn bool            `json:"drawn"`
+	// Warn says the note is a warning, not just a word about the plan.
+	Warn  bool `json:"warn"`
+	Drawn bool `json:"drawn"`
 }
 
 type HelperPlanRow struct {

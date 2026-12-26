@@ -1160,9 +1160,12 @@ PanelWindow {
     // where the note shows, taken when it opens: by the open surface, so a
     // choice made there is read there, and still while that surface goes
     property var noteAt: null
+    // the window that opens or grows while a note stands would come to lie under it
+    onStageBoxChanged: if (placard.visible && win.view !== "" && win.view !== "shrunk") win.noteAt = win.notePlace()
+    function notePlace() { return Placement.note(win.stageBox, placard.width, placard.height, win.wide, win.tall, win.s); }
     function note(text, undo, putBack) {
         if (!text) return;
-        win.noteAt = win.view !== "" && win.view !== "shrunk" ? Placement.note(win.stageBox, placard.width, placard.height, win.wide, win.tall, win.s) : null;
+        win.noteAt = win.view !== "" && win.view !== "shrunk" ? win.notePlace() : null;
         placard.message = text;
         placard.actionText = !undo ? "" : putBack ? I18n.tr("Put back") : I18n.tr("Undo");
         placard.close();

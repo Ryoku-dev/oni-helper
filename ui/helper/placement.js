@@ -136,8 +136,8 @@ function settle(x, y, w, h, W, H, s) {
     return { x: clampX(x, w, W, m), y: clampY(y, h, H, m) };
 }
 
-// A note about a choice made in a window: under it, else over it, else
-// inside its foot; centred on it. Null without a window: the placard keeps
+// A note about a choice made in a window: under it, else over it, else beside
+// it, so its buttons stay free, else inside its foot; centred on it. Null without a window: the placard keeps
 // its own place.
 function note(box, w, h, W, H, s) {
     if (!box || !(box.width > 0)) return null;
@@ -147,6 +147,9 @@ function note(box, w, h, W, H, s) {
     if (below + h + m <= H) return { x: x, y: below };
     var above = box.y - g - h;
     if (above >= m) return { x: x, y: above };
+    var foot = clampY(box.y + box.height - h, h, H, m), right = box.x + box.width + g;
+    if (right + w + m <= W) return { x: right, y: foot };
+    if (box.x - g - w >= m) return { x: box.x - g - w, y: foot };
     return { x: x, y: clampY(box.y + box.height - g - h, h, H, m) };
 }
 

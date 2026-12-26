@@ -422,17 +422,20 @@ Bubble {
         topPadding: Math.round(12 * root.s)
         bottomPadding: Math.round(14 * root.s)
         spacing: Math.round(10 * root.s)
-        // the warning stays beside the buttons however far the rows scroll
+        // the note stays beside the buttons however far the rows scroll
         Shape {
+            id: noteCard
+            readonly property bool warns: !!(root.plan && root.plan.warn)
             visible: root.stage === "plan" && !!(root.plan && root.plan.note)
             width: parent.width
             height: noteText.implicitHeight + Math.round(18 * root.s)
             part: "card"
-            fill: Lithic.alpha(Lithic.amber, 0.1)
-            strokeColor: Lithic.alpha(Lithic.amber, 0.55)
+            fill: warns ? Lithic.alpha(Lithic.amber, 0.1) : Look.inset
+            strokeColor: warns ? Lithic.alpha(Lithic.amber, 0.55) : Look.insetStroke
             strokeWidth: 1
             Symbol {
                 id: warn
+                visible: noteCard.warns
                 anchors.left: parent.left
                 anchors.leftMargin: Math.round(10 * root.s)
                 anchors.verticalCenter: parent.verticalCenter
@@ -443,7 +446,7 @@ Bubble {
             }
             Text2 {
                 id: noteText
-                anchors.left: warn.right
+                anchors.left: noteCard.warns ? warn.right : parent.left
                 anchors.right: parent.right
                 anchors.leftMargin: Math.round(8 * root.s)
                 anchors.rightMargin: Math.round(10 * root.s)

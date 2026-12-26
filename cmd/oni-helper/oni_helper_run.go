@@ -459,6 +459,8 @@ func (h *oniHelper) applyEvent(gen uint64, event oniHelperRunEvent) bool {
 	case "plan":
 		if event.Plan != nil && page.app != nil {
 			page.Plan = &oniPagePlan{HelperPlan: *event.Plan, State: "waiting"}
+			// what it found on the way is not the answer any more
+			page.Show = nil
 		}
 	case "show":
 		page.Show = event.Show

@@ -26,6 +26,7 @@ plan='{"plan":{"id":"p_1","title":"Hide the bar","yes":"Hide","rows":[{"label":"
 case $(cat "$dir/mode" 2>/dev/null) in
 words) echo '{"delta":"There is no such setting."}' ;;
 show) echo '{"tool":"settings_show","ok":true}'; echo '{"show":{"title":"1 setting","items":[{"label":"Bar","detail":"Displays","target":"displays/bar"}]}}' ;;
+found) echo '{"show":{"title":"1 setting","items":[{"label":"Bar","detail":"Displays","target":"displays/bar"}]}}'; echo "$plan" ;;
 old) echo '{"error":"Update Settings to ask it for things.","code":"app-old"}'; exit 1 ;;
 badplan) echo '{"plan":{"id":"p 1","title":"x","yes":"Go","rows":[],"total":0}}' ;;
 planhang) echo "$plan"; : > "$dir/started"; exec /bin/sleep 30 ;;
@@ -50,6 +51,7 @@ apply)
 	garbage) echo 'not json'; exit 0 ;;
 	lying) echo '{"ok":true,"said":"Done","undo":"r_1"}'; exit 1 ;;
 	long) printf '{"ok":true,"said":"'; head -c 100000 /dev/zero | tr '\0' x; echo '","undo":"r_long"}' ;;
+	allow) echo words > "$dir/mode"; echo '{"ok":true,"said":"Allowed. Ask again","undo":"","again":true}' ;;
 	forgot) echo '{"ok":true,"said":"Bar hidden","undo":"r_1"}' ;;
 	named) printf '{"ok":true,"said":"Moved to %s/Pictures and /run/media/marta/STICK","undo":"r_1"}\n' "$HOME" ;;
 	denied) printf '{"ok":false,"code":"failed","said":"Not changed: open %s/x: denied","undo":""}\n' "$HOME"; exit 1 ;;
@@ -222,6 +224,49 @@ func TestAskPlanYesAndPutBack(t *testing.T) {
 		if !strings.Contains(history, want) {
 			t.Fatalf("history lacks %q: %s", want, history)
 		}
+	}
+}
+
+func TestAskAgainAfterAYesThatAllowsAnAnswer(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	fake.set(t, "apply", "allow")
+	askPlanned(t, d, h)
+	decide(t, d, true)
+	f := oniHelperWaitFrame(t, h, "the question asked again", func(f oniHelperFrame) bool {
+		p := askPage(f)
+		return len(f.Pages) == 2 && p.State == "done" && p.Plan == nil
+	})
+	if p := askPage(f); p.Prompt != "hide the bar on my second screen" || p.Turn != 0 || p.Text != "There is no such setting." {
+		t.Fatalf("asked again: %+v", p)
+	}
+	if calls := fake.read("app-calls"); strings.Count(calls, "apply") != 1 || strings.Contains(calls, "drop") {
+		t.Fatalf("app calls: %s", calls)
+	}
+}
+
+func TestAskPlanTakesThePlaceOfWhatWasFound(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	fake.set(t, "mode", "found")
+	askPlanned(t, d, h)
+	if p := askPage(oniHelperTopicFrame(t, h)); p.Show != nil {
+		t.Fatalf("the found list stays above the plan: %+v", p.Show)
+	}
+}
+
+func TestAskWaitsForTheFocusOfABubbleThatJustClosed(t *testing.T) {
+	d, h, _ := newAskTest(t)
+	real, asked := h.focused, 0
+	h.focused = func() oniHelperWindow {
+		if asked++; asked < 3 {
+			return oniHelperWindow{}
+		}
+		return real()
+	}
+	if _, err := oniHelperCall(t, d, "ask", `{"app":"settings","context":{"button":{"x":10,"y":4,"w":32,"h":32}}}`); err != nil {
+		t.Fatal(err)
+	}
+	if asked < 3 {
+		t.Fatalf("looked for the window %d times", asked)
 	}
 }
 

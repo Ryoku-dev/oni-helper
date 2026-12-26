@@ -166,6 +166,9 @@ test('a note sits right under the window that made the choice', () => {
     const edge = { x: 1000, y: 100, width: 270, height: 300 };
     assert.equal(P.note(edge, 400, 48, W, H, 1).x, W - 400 - 12);
     const tall = { x: 100, y: 20, width: 504, height: 760 };
-    assert.deepEqual(P.note(tall, 400, 48, W, H, 1), { x: 152, y: 780 - 8 - 48 });
+    // beside it, so the buttons at its foot stay free
+    assert.deepEqual(P.note(tall, 400, 48, W, H, 1), { x: 612, y: 780 - 48 });
+    assert.deepEqual(P.note({ ...tall, x: 700 }, 400, 48, W, H, 1), { x: 700 - 8 - 400, y: 780 - 48 });
+    assert.deepEqual(P.note({ ...tall, x: 400 }, 400, 48, W, H, 1), { x: 452, y: 780 - 8 - 48 });
     assert.equal(P.note(null, 400, 48, W, H, 1), null);
 });

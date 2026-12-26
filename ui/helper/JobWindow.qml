@@ -25,6 +25,8 @@ Bubble {
     readonly property string stage: Job.stage(root.page, root.pending)
     readonly property var plan: !root.pending && root.page && root.page.plan || null
     readonly property var show: !root.pending && root.page && root.page.show || null
+    // the app's word about the model stands once in a bubble, not under every answer
+    property bool noted: false
     readonly property var shownItems: root.show && root.show.items || []
     readonly property string words: !root.pending && root.page ? String(root.page.text || "") : ""
     readonly property string code: root.page ? String(root.page.code || "") : ""
@@ -334,6 +336,16 @@ Bubble {
                     items: root.shownItems
                     cursor: root.ring ? root.cursor : ""
                     onOpen: target => root.open(target)
+                }
+                Text2 {
+                    visible: text !== "" && !root.noted
+                    width: parent.width
+                    horizontalAlignment: Text.AlignLeft
+                    text: root.show ? String(root.show.note || "") : ""
+                    px: 12
+                    color: Lithic.fg3
+                    wrapMode: Text.Wrap
+                    elide: Text.ElideNone
                 }
             }
 

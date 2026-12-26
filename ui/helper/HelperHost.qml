@@ -1363,6 +1363,7 @@ PanelWindow {
             ask: win.job
             page: win.shown
             pending: win.pending
+            noted: win.helper.pages.slice(0, win.helper.pageIndex).some(p => p.show && p.show.note)
             question: win.pending && win.pendingTurn && win.pendingTurn.prompt ? win.pendingTurn.prompt
                 : String(win.helper.page && (win.helper.page.prompt || win.helper.page.title) || win.pendingTitle)
             leftLine: win.leftLine

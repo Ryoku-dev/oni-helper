@@ -27,7 +27,7 @@ cat > "$dir/in-$n"
 plan='{"plan":{"id":"p_1","title":"Hide the bar","yes":"Hide","rows":[{"label":"Bar on DELL","from":"On","to":"Off"}],"total":1,"note":"","drawn":false}}'
 case $(cat "$dir/mode" 2>/dev/null) in
 words) echo '{"delta":"There is no such setting."}' ;;
-show) echo '{"tool":"settings_show","ok":true}'; echo '{"show":{"title":"1 setting","items":[{"label":"Bar","detail":"Displays","target":"displays/bar"}]}}' ;;
+show) echo '{"tool":"settings_show","ok":true}'; echo '{"show":{"title":"1 setting","items":[{"label":"Bar","detail":"Displays","target":"displays/bar"}],"note":"This model can show settings, not change them."}}' ;;
 found) echo '{"show":{"title":"1 setting","items":[{"label":"Bar","detail":"Displays","target":"displays/bar"}]}}'; echo "$plan" ;;
 old) echo '{"error":"Update Settings to ask it for things.","code":"app-old"}'; exit 1 ;;
 badplan) echo '{"plan":{"id":"p 1","title":"x","yes":"Go","rows":[],"total":0}}' ;;
@@ -546,6 +546,9 @@ func TestAskAnswersWithoutAPlan(t *testing.T) {
 	page := run("show")
 	if page.State != "done" || page.Steps != 1 || page.Show == nil || page.Show.Items[0].Target != "displays/bar" {
 		t.Fatalf("show: %+v", page)
+	}
+	if page.Show.Note != "This model can show settings, not change them." {
+		t.Fatalf("the app's word about the model is lost: %+v", page.Show)
 	}
 	if _, err := oniHelperCall(t, d, "openShown", `{"target":"--help"}`); err == nil {
 		t.Fatal("opened a target that is not on screen")

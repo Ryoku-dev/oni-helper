@@ -219,9 +219,12 @@ ShellRoot {
                 if (!job || win.stageT < 1) return;
                 test.check(!job.rows.visible && !test.seen(root, "and 4 more") && test.seen(root, "2 files stay as they are."), "rows beside a drawn preview");
                 test.check(Math.round(win.stageBox.width) === Math.round(380 * win.s) && win.stageBox.height < 260 * win.s, "a drawn plan is not small: " + win.stageBox);
-                test.page({ state: "done", text: "Here it is.", show: { title: "1 file", items: [{ label: "Tax 2025.pdf", detail: "Documents", target: "t-1" }] } });
+                test.page({ state: "done", text: "Here it is.", show: { title: "1 file", items: [{ label: "Tax 2025.pdf", detail: "Documents", target: "t-1" }], note: "It only shows." } });
                 break;
             case 21:
+                test.check(test.seen(root, "It only shows."), "the app's word about the model is missing");
+                job.noted = true;
+                test.check(!test.seen(root, "It only shows."), "the app's word stands twice in one bubble");
                 test.check(job.stage === "answer" && test.seen(root, "Tax 2025.pdf") && test.seen(root, "1 file"), "no list");
                 test.press(Qt.Key_Down);
                 test.press(Qt.Key_Tab);

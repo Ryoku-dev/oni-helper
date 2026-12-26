@@ -326,6 +326,8 @@ type HelperPlanRow struct {
 type HelperShow struct {
 	Title string           `json:"title"`
 	Items []HelperShowItem `json:"items"`
+	// Note is what the app says about the model, such as that it cannot change anything.
+	Note string `json:"note,omitempty"`
 }
 
 type HelperShowItem struct {
@@ -369,7 +371,7 @@ func (p *HelperPlan) Valid() bool {
 }
 
 func (s *HelperShow) Valid() bool {
-	if !HelperWords(s.Title, 0, 80) || len(s.Items) > 20 {
+	if !HelperWords(s.Title, 0, 80) || !HelperWords(s.Note, 0, 200) || len(s.Items) > 20 {
 		return false
 	}
 	for _, item := range s.Items {

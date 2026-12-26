@@ -114,19 +114,18 @@ SH
 fi
 case $part in
 surfaces) cat >> "$tmp/driver.sh" <<'SH'
-        UI_FIXTURE=1 timeout 12s qs -p "$HOME/motion-ui" > "$HOME/motion" 2>&1
-        UI_FIXTURE=1 timeout 10s qs -p "$HOME/anchor-ui" > "$HOME/anchor" 2>&1
-        grep -q "Oni anchors passed" "$HOME/anchor"
-        UI_FIXTURE=1 timeout 15s qs -p "$HOME/compose-ui" > "$HOME/compose" 2>&1
-        grep -q "Oni compose passed" "$HOME/compose"
-        UI_FIXTURE=1 timeout 15s qs -p "$HOME/title-ui" > "$HOME/title" 2>&1
-        grep -q "Oni title passed" "$HOME/title"
-        UI_FIXTURE=1 timeout 20s qs -p "$HOME/fit-ui" > "$HOME/fit" 2>&1
-        grep -q "Oni fit passed" "$HOME/fit"
-        for design in lithic material adwaita fluent; do
-            UI_FIXTURE=1 LITHIC_DESIGN="$design" timeout 15s qs -p "$HOME/pins-ui" >> "$HOME/pins" 2>&1
-            grep -q "Oni pins passed $design" "$HOME/pins"
-        done
+        # every surface runs, also after one failed
+        surface() { # name, seconds, the line that says it passed, design
+            UI_FIXTURE=1 LITHIC_DESIGN="${4:-}" timeout "$2" qs -p "$HOME/$1-ui" >> "$HOME/$1" 2>&1 || true
+            grep -q "$3" "$HOME/$1" || echo "$1 ${4:-}" >> "$HOME/surfaces-failed"
+        }
+        surface motion 12s "Oni motion passed"
+        surface anchor 10s "Oni anchors passed"
+        surface compose 15s "Oni compose passed"
+        surface title 15s "Oni title passed"
+        surface fit 20s "Oni fit passed"
+        for design in lithic material adwaita fluent; do surface pins 15s "Oni pins passed $design" "$design"; done
+        touch "$HOME/surfaces-ran"
 SH
     ;;
 talk) cat >> "$tmp/driver.sh" <<'SH'
@@ -220,13 +219,15 @@ env -i HOME="$tmp" XDG_RUNTIME_DIR="$tmp" PATH="$tmp:$PATH" UI="$ui" \
 
 logs=()
 for log in motion pins fit anchor compose title job under; do [[ ! -f $tmp/$log ]] || logs+=("$tmp/$log"); done
-failures='TypeError:|ReferenceError:|Unable to assign|Binding loop detected|Motion failed|Pins failed|Fit failed|Compose failed|Title failed|Job failed|invalid context'
+failures='TypeError:|ReferenceError:|Unable to assign|Binding loop detected|Motion failed|Anchor failed|Pins failed|Fit failed|Compose failed|Title failed|Job failed|invalid context'
 if ((${#logs[@]})) && grep -Eq "$failures" "${logs[@]}"; then
     grep -E "$failures" "${logs[@]}" >&2
+    [[ ! -f $tmp/surfaces-failed ]] || echo "Oni Helper on $compositor: failed:" "$(paste -sd, "$tmp/surfaces-failed")" >&2
     exit 1
 fi
 case $part in
-surfaces) grep -q "Oni motion passed" "$tmp/motion"
+surfaces) # the compositor's exit code says nothing about a step that failed inside it
+    [[ -f $tmp/surfaces-ran && ! -f $tmp/surfaces-failed ]] || { echo "Oni Helper on $compositor: failed:" "$(paste -sd, "$tmp/surfaces-failed" 2>/dev/null)" >&2; exit 1; }
     echo "Oni Helper on $compositor: motion, anchors, composer, title, fit and pins passed." ;;
 talk) [[ -f $tmp/image-sent ]]
     echo "Oni Helper on $compositor: setup, question, follow-up, dismissal, reopen and image passed." ;;

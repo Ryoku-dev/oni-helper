@@ -46,7 +46,7 @@ ShellRoot {
             test.check(button && button.visible && (pill.labelled ? button.width > button.height : button.width === button.height),
                 id + (pill.labelled ? " has no name beside it" : " is not an icon button"));
             if (pill.labelled) {
-                const name = button.content.find(child => child.full !== undefined);
+                const name = [...button.children].find(child => child.full !== undefined);
                 test.check(name && name.visible && name.width > 0 && name.width <= pill.labelMax + 1 && name.text.length > 0, id + " name missing or too wide");
             }
             const symbol = button.content.find(child => child.name === button.glyph);

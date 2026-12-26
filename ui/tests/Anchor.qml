@@ -52,7 +52,9 @@ ShellRoot {
                 break;
             case 2:
                 test.check(drop.body.flat.length === 1, "filter failed");
-                test.check(bounds === Qt.rect(drop.x, drop.y, drop.width, drop.height), "language menu moved while filtering");
+                // one match closes the menu round its row, on the side it opened
+                test.check(bounds.x === drop.x && bounds.width === drop.width && bounds.y + bounds.height === drop.y + drop.height && drop.height < bounds.height,
+                    "language menu moved while filtering: " + bounds + " to " + Qt.rect(drop.x, drop.y, drop.width, drop.height));
                 win.openWindow(win.pillRect, "Translate");
                 test.show("window", "Working");
                 break;

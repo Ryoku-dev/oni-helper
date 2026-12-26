@@ -107,11 +107,15 @@ const (
 	noAccount = "Sign in to use Ember"
 	noPlan    = "Ember needs a Ryoku Ember plan"
 	noCountry = "Ember isn’t available in your country yet."
+	noAnswer  = "Could not check Ryoku Ember. Try again."
 )
 
 // NoEmber: the person has none, unlike one whose month is used up or whose
 // account could not be read.
 func NoEmber(why string) bool { return why == noAccount || why == noPlan || why == noCountry }
+
+// Unread: the account did not answer, which says nothing new about it.
+func Unread(why string) bool { return why == noAnswer }
 
 // Account keys can exist without a plan. Use the Hub's public status,
 // never the key command, to tell whether Ember can take a question.
@@ -178,7 +182,7 @@ func (g *Gate) EmberUsage(ctx context.Context) (why, action string, left wire.He
 			return noPlan, "ember-plan", left
 		}
 	}
-	return "Could not check Ryoku Ember. Try again.", "", left
+	return noAnswer, "", left
 }
 
 func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (CompletionResult, error) {

@@ -565,7 +565,7 @@ func (h *oniHelper) refreshStatus(epoch, gen uint64) {
 	if !h.current(epoch) {
 		return
 	}
-	h.frame.Status = status
+	h.setStatusLocked(status)
 	if gen == h.runGen && h.runPage < len(h.frame.Pages) {
 		page := &h.frame.Pages[h.runPage]
 		if page.State == "error" && !status.Ready && status.FixAction != "" {
@@ -611,16 +611,24 @@ func (h *oniHelper) reloadMenu(epoch uint64) {
 		h.frame.Models = append(json.RawMessage(nil), trimmed...)
 	}
 	if statusErr == nil && json.Unmarshal(statusOut, &status) == nil {
-		if h.settings.Target == (gate.Target{}) && gate.NoEmber(status.Why) {
-			status.Instead = oniReadyModel(h.frame.Models)
-		}
-		h.frame.Status = status
+		h.setStatusLocked(status)
 	}
 	var apps []gate.App
 	if appsErr == nil && json.Unmarshal(appsOut, &apps) == nil {
 		h.apps = apps
 	}
 	h.publishLocked()
+}
+
+// setStatusLocked names the ready model beside every state without Ember. Once
+// named it stays while the account cannot be read: with the network gone the
+// next words would otherwise go to Ember.
+func (h *oniHelper) setStatusLocked(status oniHelperStatus) {
+	named := h.frame.Status.Instead != nil && gate.Unread(status.Why)
+	if h.settings.Target == (gate.Target{}) && (named || gate.NoEmber(status.Why)) {
+		status.Instead = oniReadyModel(h.frame.Models)
+	}
+	h.frame.Status = status
 }
 
 // oniReadyModel is the first default nothing speaks against: Ryoni Auto, then

@@ -27,6 +27,7 @@ cat > "$dir/in-$n"
 plan='{"plan":{"id":"p_1","title":"Hide the bar","yes":"Hide","rows":[{"label":"Bar on DELL","from":"On","to":"Off"}],"total":1,"note":"","drawn":false}}'
 case $(cat "$dir/mode" 2>/dev/null) in
 words) echo '{"delta":"There is no such setting."}' ;;
+fail) echo '{"error":"No connection to the model."}'; exit 1 ;;
 show) echo '{"tool":"settings_show","ok":true}'; echo '{"show":{"title":"1 setting","items":[{"label":"Bar","detail":"Displays","target":"displays/bar"}],"note":"This model can show settings, not change them."}}' ;;
 found) echo '{"show":{"title":"1 setting","items":[{"label":"Bar","detail":"Displays","target":"displays/bar"}]}}'; echo "$plan" ;;
 old) echo '{"error":"Update Settings to ask it for things.","code":"app-old"}'; exit 1 ;;
@@ -288,6 +289,71 @@ func TestWithoutEmberATypedQuestionGoesToAReadyModel(t *testing.T) {
 	}
 	if saved := d.settings.read("oni.helper.target"); saved != nil {
 		t.Fatalf("the ready model was saved: %v", saved)
+	}
+}
+
+// The state is read again after a failed answer. With the network gone the
+// account cannot be read either: the model that was named still stays.
+func TestAReadyModelThatFailedKeepsTheNextWords(t *testing.T) {
+	const models = `[{"harness":"ryoni","provider":"pool","model":"auto","name":"Ryoni Auto","default":true,"why":""},{"harness":"ryoni","provider":"ember","model":"ember","name":"Ryoku Ember"}]`
+	steps := map[string][2]string{
+		"retry":     {"regenerate", `{}`},
+		"follow-up": {"followup", `{"prompt":"and this?"}`},
+		"reopened":  {"run", `{"action":"ask","prompt":"once more"}`},
+	}
+	for after, body := range map[string]string{
+		"no plan":    `echo '{"connected":true,"reason":"not_entitled"}'`,
+		"no network": `exit 1`,
+	} {
+		for name, step := range steps {
+			t.Run(name+", "+after, func(t *testing.T) {
+				d, h, fake := newAskTest(t)
+				hub := func(body string) {
+					if err := os.WriteFile(filepath.Join(fake.dir, "ryoku-hub"), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				call := func(method, args string) {
+					if _, err := oniHelperCall(t, d, method, args); err != nil {
+						t.Fatal(method, err)
+					}
+				}
+				hub(`echo '{"connected":true,"reason":"not_entitled"}'`)
+				fake.set(t, "models", models)
+				fake.set(t, "mode", "words")
+				call("ask", `{"app":"settings","context":{}}`)
+				oniHelperWaitFrame(t, h, "the ready model", func(f oniHelperFrame) bool { return f.Status.Instead != nil })
+				call("run", `{"action":"ask","prompt":"make it bigger"}`)
+				oniHelperWaitFrame(t, h, "an answer", func(f oniHelperFrame) bool { return askPage(f).State == "done" })
+				hub(body)
+				fake.set(t, "mode", "fail")
+				call("followup", `{"prompt":"bigger still"}`)
+				oniHelperWaitFrame(t, h, "the failure, then the state read again", func(f oniHelperFrame) bool {
+					return askPage(f).State == "error" && (after == "no plan" || f.Status.Why != "Ember needs a Ryoku Ember plan")
+				})
+				h.refreshStatus(h.epoch, h.runGen)
+				if m := oniHelperTopicFrame(t, h).Status.Instead; m == nil || m.Name != "Ryoni Auto" {
+					t.Errorf("the window names %+v after the failure", m)
+				}
+				fake.set(t, "mode", "words")
+				if name == "reopened" {
+					call("dismiss", "")
+					call("ask", `{"app":"settings","context":{}}`)
+				}
+				before := len(fake.sent(t))
+				call(step[0], step[1])
+				oniHelperWaitFrame(t, h, "the next answer", func(f oniHelperFrame) bool { return askPage(f).State == "done" })
+				sent := fake.sent(t)
+				if len(sent) <= before {
+					t.Fatal("nothing was asked")
+				}
+				for _, s := range sent {
+					if strings.Contains(s, `"provider":"ember"`) {
+						t.Fatalf("words went to Ember: %.120s", s)
+					}
+				}
+			})
+		}
 	}
 }
 

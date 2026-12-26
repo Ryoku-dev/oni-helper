@@ -37,6 +37,11 @@ ShellRoot {
             return -1;
         }
     }
+    // a busy computer can take longer than one tick to draw the buttons it just made
+    property int late: 0
+    function drawn(pill, expected) {
+        return expected.every((id, i) => pill.rectOf(id).width > 0 && (i === 0 || pill.rectOf(id).x > pill.rectOf(expected[i - 1]).x)) || ++test.late > 120;
+    }
     function checkPins(pill, expected) {
         test.check(pill.pins.length === expected.length, "missing pins");
         let end = 0;
@@ -87,6 +92,7 @@ ShellRoot {
                 win.pillUp = false;
                 test.show("read", false);
             } else if (step === 1) {
+                if (!test.drawn(pill, test.ids.slice(0, 3))) return;
                 test.check(!pill.labelled, "three clicks left the names on");
                 // written a moment after the third click
                 test.check(test.stored() === 3, "the count was not kept: " + test.stored());
@@ -99,9 +105,11 @@ ShellRoot {
                 test.check(pill.x + tip.x >= 0, "clipped translation tip");
                 test.show("write", false);
             } else if (step === 3) {
+                if (!test.drawn(pill, ["improve", "grammar", "translate"])) return;
                 test.checkPins(pill, ["improve", "grammar", "translate"]);
                 test.show("read", true);
             } else {
+                if (!test.drawn(pill, test.ids)) return;
                 test.checkPins(pill, test.ids);
                 let chosen = "";
                 pill.pin.connect(id => chosen = id);

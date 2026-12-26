@@ -41,6 +41,9 @@ type oniHelperRunEvent struct {
 	Tokens       int    `json:"tokens"`
 	Error        string `json:"error"`
 	Code         string `json:"code"`
+
+	Plan *wire.HelperPlan `json:"plan"`
+	Show *wire.HelperShow `json:"show"`
 }
 
 // oniHelperSpeakEvent is one speech event (wire.HelperSpeakEvent).
@@ -73,6 +76,7 @@ type oniHelperRunArgs struct {
 	Regenerate bool               `json:"regenerate"`
 	Edit       bool               `json:"edit,omitempty"`
 	Images     []oniHelperImage   `json:"images,omitempty"`
+	App        *wire.HelperApp    `json:"app,omitempty"`
 }
 
 // oniHelperRunRequest is what QML sends to oni.helper.run.
@@ -127,6 +131,12 @@ func (h *oniHelper) startRun(req oniHelperRunRequest) (int, error) {
 	if len(req.Prompt) > oniHelperTextMax || len(req.Text) > oniHelperTextMax || !utf8.ValidString(req.Prompt+req.Text+req.Title) {
 		return 0, errors.New("Text is too large")
 	}
+	h.mu.Lock()
+	ask := h.ask
+	h.mu.Unlock()
+	if ask != nil {
+		return h.startJob(epoch, req)
+	}
 	images, err := h.runImages(req)
 	if err != nil {
 		return 0, err
@@ -171,6 +181,7 @@ func (h *oniHelper) startRun(req oniHelperRunRequest) (int, error) {
 		Context: ctx, Images: images,
 	}
 	stop := h.runStop
+	h.dropWaitingLocked()
 	h.frame.Thread = ""
 	h.frame.Pages = nil
 	h.frame.Undo = false
@@ -341,6 +352,7 @@ func (h *oniHelper) regenerate(model, language, title string) (int, error) {
 // beginPageLocked adds a writing page and starts its run. The caller stops
 // the run that was writing before, after unlocking.
 func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn int) int {
+	h.dropWaitingLocked()
 	if title == "" {
 		title = args.Prompt
 		if title == "" {
@@ -353,7 +365,7 @@ func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn in
 	if n := len(h.frame.Pages); n > 0 && h.frame.Pages[n-1].State == "writing" {
 		h.frame.Pages[n-1].State = "cancelled"
 	}
-	page := oniHelperPage{Turn: turn, Action: args.Action, Prompt: args.Prompt, Title: oniHelperPreview(title, 200), State: "writing"}
+	page := oniHelperPage{Turn: turn, Action: args.Action, Prompt: args.Prompt, Title: oniHelperPreview(title, 200), State: "writing", app: h.ask}
 	if args.Action == "translate" {
 		page.Language = args.Language
 	}
@@ -374,16 +386,22 @@ func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn in
 
 	input, _ := json.Marshal(args)
 	h.publishLocked()
-	h.background(func() { h.stream(ctx, stop, gen, input) })
+	app := h.ask
+	h.background(func() { h.stream(ctx, stop, gen, app, input) })
 	return index
 }
 
-func (h *oniHelper) stream(ctx context.Context, stop context.CancelFunc, gen uint64, input []byte) {
+func (h *oniHelper) stream(ctx context.Context, stop context.CancelFunc, gen uint64, app *oniAskState, input []byte) {
 	defer stop()
 	ended := false
 	err := h.d.engine.Stream(ctx, input, func(line []byte) {
 		var event oniHelperRunEvent
 		if !ended && json.Unmarshal(line, &event) == nil {
+			// a plan nobody will see must not leave its preview behind
+			if event.Kind == "plan" && event.Plan != nil && app != nil && !h.writing(gen) {
+				h.drop(app.app, event.Plan.ID)
+				return
+			}
 			ended = h.applyEvent(gen, event)
 		}
 	}, "helper", "run")
@@ -434,6 +452,14 @@ func (h *oniHelper) applyEvent(gen uint64, event oniHelperRunEvent) bool {
 		if len(page.Text)+len(event.Text) <= oniHelperAnswerMax && utf8.ValidString(event.Text) {
 			page.Text += event.Text
 		}
+	case "tool":
+		page.Steps++
+	case "plan":
+		if event.Plan != nil && page.app != nil {
+			page.Plan = &oniPagePlan{HelperPlan: *event.Plan, State: "waiting"}
+		}
+	case "show":
+		page.Show = event.Show
 	case "done":
 		if event.Text != "" && len(event.Text) <= oniHelperAnswerMax && utf8.ValidString(event.Text) {
 			page.Text = event.Text
@@ -446,9 +472,11 @@ func (h *oniHelper) applyEvent(gen uint64, event oniHelperRunEvent) bool {
 		page.Code = event.Code
 		if event.Code == "cancelled" {
 			page.State = "cancelled"
+			h.dropPageLocked(page)
 		} else {
 			page.State = "error"
 			errored = true
+			h.dropPageLocked(page)
 			if !h.frame.Status.Ready && h.frame.Status.FixAction != "" {
 				page.Fix, page.FixAction = h.frame.Status.Fix, h.frame.Status.FixAction
 			}
@@ -484,6 +512,7 @@ func (h *oniHelper) endPage(gen uint64, state, message, code string) {
 		return
 	}
 	page.State, page.Error, page.Code = state, message, code
+	h.dropPageLocked(page)
 	h.runStop = nil
 	epoch := h.epoch
 	h.publishLocked()
@@ -495,6 +524,12 @@ func (h *oniHelper) endPage(gen uint64, state, message, code string) {
 
 func (h *oniHelper) cancel() {
 	h.mu.Lock()
+	// a job under way in this window is told to finish or roll back what it holds
+	for _, page := range h.frame.Pages {
+		if page.Plan != nil && h.jobs[page.Plan.ID] != nil {
+			h.jobs[page.Plan.ID]()
+		}
+	}
 	stop := h.runStop
 	h.runStop = nil
 	gen := h.runGen
@@ -552,6 +587,7 @@ func (h *oniHelper) reloadMenu(epoch uint64) {
 	actionsOut, actionsErr := h.query(ctx, nil, "", "helper", "actions")
 	modelsOut, modelsErr := h.query(ctx, nil, "", "helper", "models")
 	statusOut, statusErr := h.query(ctx, nil, "", "helper", "status")
+	appsOut, appsErr := h.query(ctx, nil, "", "helper", "apps")
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !h.current(epoch) {
@@ -565,6 +601,10 @@ func (h *oniHelper) reloadMenu(epoch uint64) {
 	}
 	if statusErr == nil && json.Unmarshal(statusOut, &status) == nil {
 		h.frame.Status = status
+	}
+	var apps []gate.App
+	if appsErr == nil && json.Unmarshal(appsOut, &apps) == nil {
+		h.apps = apps
 	}
 	h.publishLocked()
 }

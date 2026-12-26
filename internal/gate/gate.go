@@ -23,6 +23,10 @@ import (
 type Completion struct {
 	Model, Class, Conversation string
 	Messages                   []llm.Message
+	// App is set for a job in an app. Step then hears its tools, plan and
+	// what it shows.
+	App  *wire.HelperApp
+	Step func(wire.HelperStep)
 }
 
 type CompletionResult struct {
@@ -129,6 +133,9 @@ func (g *Gate) Complete(ctx context.Context, c Completion, delta func(string)) (
 	}
 	if g.harness != "" {
 		return g.askRyoni(ctx, c, delta)
+	}
+	if c.App != nil {
+		return out, wire.NewError("no-tools-model", "This model cannot do jobs in apps. Choose another model.")
 	}
 	raw, err := json.Marshal(map[string]any{"model": g.model, "messages": encodeMessages(c.Messages), "stream": true})
 	if err != nil {

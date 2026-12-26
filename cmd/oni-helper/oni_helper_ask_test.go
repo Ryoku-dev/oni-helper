@@ -1,0 +1,432 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"ryoku/oni/internal/engine"
+)
+
+// A fake Ryoni engine and a fake app command. "mode" picks what the engine
+// answers, "apply" what the app does when told to.
+const askEngineScript = `#!/bin/sh
+dir=$(dirname "$0")
+case "$2" in
+apps) printf '[{"id":"settings","name":"Settings","oni":"lightbulb","window":"ryoku-hub","command":["%s/app"]}]\n' "$dir"; exit 0 ;;
+models) echo '[]'; exit 0 ;;
+esac
+n=$(ls "$dir" | grep -c '^in-')
+cat > "$dir/in-$n"
+plan='{"plan":{"id":"p_1","title":"Hide the bar","yes":"Hide","rows":[{"label":"Bar on DELL","from":"On","to":"Off"}],"total":1,"note":"","drawn":false}}'
+case $(cat "$dir/mode" 2>/dev/null) in
+words) echo '{"delta":"There is no such setting."}' ;;
+show) echo '{"tool":"settings_show","ok":true}'; echo '{"show":{"title":"1 setting","items":[{"label":"Bar","detail":"Displays","target":"displays/bar"}]}}' ;;
+old) echo '{"error":"Update Settings to ask it for things.","code":"app-old"}'; exit 1 ;;
+badplan) echo '{"plan":{"id":"p 1","title":"x","yes":"Go","rows":[],"total":0}}' ;;
+planhang) echo "$plan"; : > "$dir/started"; exec /bin/sleep 30 ;;
+*) echo '{"tool":"settings_find","ok":true}'; echo '{"tool":"settings_plan","ok":true}'; echo "$plan" ;;
+esac
+echo '{"done":true}'
+`
+
+const askAppScript = `#!/bin/sh
+dir=$(dirname "$0")
+printf '%s\n' "$*" >> "$dir/app-calls"
+mode=$(cat "$dir/apply" 2>/dev/null)
+case "$1" in
+context) cat "$dir/context" 2>/dev/null || exit 1 ;;
+apply)
+	echo '{"progress":{"done":1,"total":2,"text":"Bar"}}'
+	case "$mode" in
+	stale) echo '{"ok":false,"code":"stale","said":"Settings changed since the preview. Nothing was changed.","undo":""}'; exit 1 ;;
+	gone) echo '{"ok":false,"code":"gone","said":"unknown plan","undo":""}'; exit 1 ;;
+	partial) echo '{"ok":false,"code":"failed","said":"One setting changed.","undo":"r_part"}'; exit 1 ;;
+	garbage) echo 'not json'; exit 0 ;;
+	lying) echo '{"ok":true,"said":"Done","undo":"r_1"}'; exit 1 ;;
+	control) printf '{"ok":true,"said":"Done\\u001b[2J","undo":""}\n' ;;
+	huge) head -c 200000 /dev/zero | tr '\0' x; echo ;;
+	slow) trap 'echo "{\"ok\":false,\"code\":\"failed\",\"said\":\"Stopped halfway.\",\"undo\":\"r_half\"}"; exit 1' TERM
+		: > "$dir/applying"; while :; do /bin/sleep 0.05; done ;;
+	wait) : > "$dir/applying"; while [ ! -e "$dir/go" ]; do /bin/sleep 0.05; done; echo '{"ok":true,"said":"Bar hidden","undo":"r_1"}' ;;
+	*) echo '{"ok":true,"said":"Bar hidden","undo":"r_1"}' ;;
+	esac ;;
+undo) echo '{"ok":true,"said":"Put back","undo":""}' ;;
+esac
+`
+
+type askFake struct{ dir string }
+
+func (f askFake) set(t *testing.T, name, value string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(f.dir, name), []byte(value), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f askFake) read(name string) string {
+	b, _ := os.ReadFile(filepath.Join(f.dir, name))
+	return string(b)
+}
+
+func (f askFake) waitFor(t *testing.T, name, part string) {
+	t.Helper()
+	busWaitFor(t, name+" "+part, func() bool {
+		_, err := os.Stat(filepath.Join(f.dir, name))
+		return err == nil && strings.Contains(f.read(name), part)
+	})
+}
+
+func newAskTest(t *testing.T) (*daemon, *oniHelper, askFake) {
+	t.Helper()
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("ONI_HELPER_MODEL", "")
+	t.Setenv("ONI_HELPER_API_KEY", "")
+	d, h := newOniHelperTest(t, true)
+	f := askFake{dir: t.TempDir()}
+	for name, body := range map[string]string{"ryoku-ryoni-engine": askEngineScript, "app": askAppScript} {
+		if err := os.WriteFile(filepath.Join(f.dir, name), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", f.dir+":"+stubBin+":/usr/bin:/bin")
+	e := engine.New()
+	t.Cleanup(func() {
+		h.configure(false, nil)
+		h.bg.Wait()
+		e.Close()
+	})
+	d.engine = e
+	h.focused = func() oniHelperWindow {
+		return oniHelperWindow{App: "ryoku-hub", Pid: 7, Output: "DP-1", X: 100, Y: 50, Placed: true}
+	}
+	h.readText = func(bool) (string, error) { return "", errors.New("nothing") }
+	return d, h, f
+}
+
+func askPage(f oniHelperFrame) oniHelperPage {
+	if len(f.Pages) == 0 {
+		return oniHelperPage{}
+	}
+	return f.Pages[len(f.Pages)-1]
+}
+
+func askState(t *testing.T, h *oniHelper, state string) oniHelperPage {
+	t.Helper()
+	f := oniHelperWaitFrame(t, h, "plan "+state, func(f oniHelperFrame) bool {
+		p := askPage(f)
+		return p.State == "done" && p.Plan != nil && p.Plan.State == state
+	})
+	return askPage(f)
+}
+
+// askPlanned opens the box and asks until the plan waits.
+func askPlanned(t *testing.T, d *daemon, h *oniHelper) {
+	t.Helper()
+	if _, err := oniHelperCall(t, d, "ask", `{"app":"settings","context":{"where":"Displays","data":{"page":"displays"}}}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oniHelperCall(t, d, "run", `{"prompt":"hide the bar on my second screen"}`); err != nil {
+		t.Fatal(err)
+	}
+	askState(t, h, "waiting")
+}
+
+func decide(t *testing.T, d *daemon, yes bool) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"plan": "p_1", "yes": yes})
+	if _, err := oniHelperCall(t, d, "decide", string(body)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAskPlanYesAndPutBack(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	h.readText = func(bool) (string, error) { return "a password on the clipboard", nil }
+	context := `{"where":"Displays","about":"2 screens","question":"hide it","button":{"x":10,"y":4,"w":32,"h":32},"data":{"page":"displays"}}`
+	if _, err := oniHelperCall(t, d, "ask", `{"app":"settings","context":`+context+`}`); err != nil {
+		t.Fatal(err)
+	}
+	f := oniHelperTopicFrame(t, h)
+	if f.Surface != "composer" || f.Ask == nil || f.Ask.Name != "Settings" || f.Ask.Oni != "lightbulb" || f.Ask.Where != "Displays" ||
+		f.Ask.About != "2 screens" || f.Ask.Question != "hide it" || f.Copied != "" || f.Selection.Text != "" {
+		t.Fatalf("ask frame: %+v", f)
+	}
+	if _, err := oniHelperCall(t, d, "run", `{"prompt":"hide the bar","context":["screen"]}`); err != nil {
+		t.Fatal(err)
+	}
+	page := askState(t, h, "waiting")
+	if page.Steps != 2 || page.Plan.Title != "Hide the bar" || page.Plan.Yes != "Hide" || page.Plan.Rows[0].To != "Off" || page.Undo {
+		t.Fatalf("waiting page: %+v", page)
+	}
+	var sent struct {
+		Messages []struct{ Role, Content string }
+		Tools    struct {
+			Kind, App string
+			Context   json.RawMessage
+		}
+	}
+	input := fake.read("in-0")
+	if json.Unmarshal([]byte(input), &sent) != nil || sent.Tools.Kind != "app" || sent.Tools.App != "settings" ||
+		len(sent.Messages) != 1 || sent.Messages[0].Content != "hide the bar" || !strings.Contains(string(sent.Tools.Context), `"page":"displays"`) ||
+		strings.Contains(input, "password") {
+		t.Fatalf("engine input: %s", input)
+	}
+	fake.set(t, "apply", "wait")
+	decide(t, d, true)
+	decide(t, d, true)
+	progress := oniHelperWaitFrame(t, h, "progress", func(f oniHelperFrame) bool { return askPage(f).Progress != nil })
+	if p := askPage(progress); p.Plan.State != "working" || p.Progress.Done != 1 || p.Progress.Total != 2 {
+		t.Fatalf("working page: %+v", p)
+	}
+	decide(t, d, true)
+	fake.set(t, "go", "")
+	page = askState(t, h, "done")
+	if page.Said != "Bar hidden" || !page.Undo || page.Progress != nil {
+		t.Fatalf("done page: %+v", page)
+	}
+	decide(t, d, true)
+	if calls := fake.read("app-calls"); calls != "apply p_1\n" {
+		t.Fatalf("yes did not run once: %q", calls)
+	}
+	if _, err := oniHelperCall(t, d, "undoPlan", `{"plan":"p_1"}`); err != nil {
+		t.Fatal(err)
+	}
+	page = askState(t, h, "undone")
+	if page.Said != "Put back" || page.Undo || !strings.Contains(fake.read("app-calls"), "undo r_1\n") {
+		t.Fatalf("undone page: %+v", page)
+	}
+	if _, err := oniHelperCall(t, d, "undoPlan", `{"plan":"p_1"}`); err == nil {
+		t.Fatal("put back ran twice")
+	}
+	// the next question's model hears what was planned and what was decided
+	fake.set(t, "mode", "words")
+	if _, err := oniHelperCall(t, d, "followup", `{"prompt":"and the dock?"}`); err != nil {
+		t.Fatal(err)
+	}
+	fake.waitFor(t, "in-1", "and the dock?")
+	history := fake.read("in-1")
+	for _, want := range []string{`"app":"settings"`, "[Plan shown: Hide the bar]", "The person said yes. Bar hidden", "The person had it put back. Put back"} {
+		if !strings.Contains(history, want) {
+			t.Fatalf("history lacks %q: %s", want, history)
+		}
+	}
+}
+
+func TestAskNoAndNewQuestionDropThePlan(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	askPlanned(t, d, h)
+	decide(t, d, false)
+	fake.waitFor(t, "app-calls", "drop p_1")
+	if f := oniHelperTopicFrame(t, h); f.Surface != "none" || f.Ask != nil || f.Notice != "" {
+		t.Fatalf("no left the box open: %+v", f)
+	}
+	if _, err := oniHelperCall(t, d, "decide", `{"plan":"p_1","yes":true}`); !errors.Is(err, errOniPlanGone) {
+		t.Fatalf("a dropped plan took a yes: %v", err)
+	}
+
+	fake.set(t, "app-calls", "")
+	askPlanned(t, d, h)
+	fake.set(t, "mode", "words")
+	if _, err := oniHelperCall(t, d, "followup", `{"prompt":"only on weekdays"}`); err != nil {
+		t.Fatal(err)
+	}
+	fake.waitFor(t, "app-calls", "drop p_1")
+	f := oniHelperWaitFrame(t, h, "words", func(f oniHelperFrame) bool { return len(f.Pages) == 2 && f.Pages[1].State == "done" })
+	if f.Pages[0].Plan != nil || f.Pages[1].Text != "There is no such setting." {
+		t.Fatalf("pages: %+v", f.Pages)
+	}
+	if history := fake.read("in-2"); !strings.Contains(history, "did not take that plan") {
+		t.Fatalf("history: %s", history)
+	}
+	if strings.Contains(fake.read("app-calls"), "apply") {
+		t.Fatal("something was applied")
+	}
+}
+
+func TestAskDismissSwitchOffAndCancel(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	askPlanned(t, d, h)
+	h.dismiss()
+	fake.waitFor(t, "app-calls", "drop p_1")
+
+	// while working, the job finishes and says so in a notice with put back
+	fake.set(t, "app-calls", "")
+	fake.set(t, "apply", "wait")
+	askPlanned(t, d, h)
+	decide(t, d, true)
+	fake.waitFor(t, "applying", "")
+	h.dismiss()
+	fake.set(t, "go", "")
+	f := oniHelperWaitFrame(t, h, "notice", func(f oniHelperFrame) bool { return f.Notice != "" })
+	if f.Notice != "Bar hidden" || !f.Undo || f.Surface != "none" || strings.Contains(fake.read("app-calls"), "drop") {
+		t.Fatalf("notice: %+v %q", f, fake.read("app-calls"))
+	}
+	if _, err := oniHelperCall(t, d, "undo", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	fake.waitFor(t, "app-calls", "undo r_1")
+	oniHelperWaitFrame(t, h, "put back", func(f oniHelperFrame) bool { return f.Notice == "Put back" && !f.Undo })
+
+	// Stop sends SIGTERM and takes the app's last word
+	fake.set(t, "apply", "slow")
+	os.Remove(filepath.Join(fake.dir, "applying"))
+	askPlanned(t, d, h)
+	decide(t, d, true)
+	fake.waitFor(t, "applying", "")
+	if _, err := oniHelperCall(t, d, "cancel", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	page := askState(t, h, "failed")
+	if page.Said != "Stopped halfway." || !page.Undo {
+		t.Fatalf("cancelled page: %+v", page)
+	}
+
+	fake.set(t, "app-calls", "")
+	askPlanned(t, d, h)
+	h.configure(false, nil)
+	fake.waitFor(t, "app-calls", "drop p_1")
+}
+
+func TestAskRunEndsDropPlans(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	if _, err := oniHelperCall(t, d, "ask", `{"app":"settings"}`); err != nil {
+		t.Fatal(err)
+	}
+	fake.set(t, "mode", "planhang")
+	if _, err := oniHelperCall(t, d, "run", `{"prompt":"hide the bar"}`); err != nil {
+		t.Fatal(err)
+	}
+	oniHelperWaitFrame(t, h, "plan", func(f oniHelperFrame) bool { return askPage(f).Plan != nil })
+	if _, err := oniHelperCall(t, d, "cancel", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	fake.waitFor(t, "app-calls", "drop p_1")
+	f := oniHelperTopicFrame(t, h)
+	if p := askPage(f); p.State != "cancelled" || p.Plan != nil {
+		t.Fatalf("cancelled: %+v", p)
+	}
+}
+
+func TestAskRefusalsFromTheApp(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	for mode, want := range map[string]struct{ code, said string }{
+		"stale":   {"stale", "Settings changed since the preview. Nothing was changed."},
+		"gone":    {"gone", "This plan is too old. Ask again."},
+		"partial": {"failed", "One setting changed."},
+		"garbage": {"failed", "Settings did not say what it did. Check it before you try again."},
+		"lying":   {"failed", "Settings did not say what it did. Check it before you try again."},
+		"control": {"failed", "Settings did not say what it did. Check it before you try again."},
+		"huge":    {"failed", "Settings did not say what it did. Check it before you try again."},
+	} {
+		fake.set(t, "apply", mode)
+		askPlanned(t, d, h)
+		decide(t, d, true)
+		page := askState(t, h, "failed")
+		if page.Code != want.code || page.Said != want.said || page.Undo != (mode == "partial") {
+			t.Fatalf("%s: %+v", mode, page)
+		}
+		h.dismiss()
+	}
+}
+
+func TestAskAnswersWithoutAPlan(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	run := func(mode string) oniHelperPage {
+		t.Helper()
+		fake.set(t, "mode", mode)
+		if _, err := oniHelperCall(t, d, "ask", `{"app":"settings"}`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := oniHelperCall(t, d, "run", `{"prompt":"where is the bar"}`); err != nil {
+			t.Fatal(err)
+		}
+		return askPage(oniHelperWaitFrame(t, h, mode, func(f oniHelperFrame) bool { s := askPage(f).State; return s == "done" || s == "error" }))
+	}
+	if page := run("old"); page.Code != "app-old" || page.Error != "Update Settings to ask it for things." {
+		t.Fatalf("old: %+v", page)
+	}
+	if page := run("badplan"); page.State != "error" || page.Plan != nil {
+		t.Fatalf("bad plan: %+v", page)
+	}
+	page := run("show")
+	if page.State != "done" || page.Steps != 1 || page.Show == nil || page.Show.Items[0].Target != "displays/bar" {
+		t.Fatalf("show: %+v", page)
+	}
+	if _, err := oniHelperCall(t, d, "openShown", `{"target":"--help"}`); err == nil {
+		t.Fatal("opened a target that is not on screen")
+	}
+	if _, err := oniHelperCall(t, d, "openShown", `{"target":"displays/bar"}`); err != nil {
+		t.Fatal(err)
+	}
+	if calls := fake.read("app-calls"); calls != "open displays/bar\n" {
+		t.Fatalf("calls: %q", calls)
+	}
+}
+
+func TestAskByKey(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	open := func() oniHelperFrame {
+		t.Helper()
+		h.dismiss()
+		if _, err := oniHelperCall(t, d, "toggle", `{}`); err != nil {
+			t.Fatal(err)
+		}
+		return oniHelperTopicFrame(t, h)
+	}
+	// the app says it is not open: the usual question box
+	if f := open(); f.Surface != "composer" || f.Ask != nil {
+		t.Fatalf("context failed: %+v", f)
+	}
+	fake.set(t, "context", `{"where":"Displays"}`)
+	if f := open(); f.Ask == nil || f.Ask.App != "settings" || f.Ask.Where != "Displays" {
+		t.Fatalf("key in the app: %+v", f.Ask)
+	}
+	h.readText = func(primary bool) (string, error) { return "selected words", nil }
+	if f := open(); f.Ask != nil || f.Selection.Text != "selected words" {
+		t.Fatalf("key with a selection: %+v", f)
+	}
+	h.readText = func(bool) (string, error) { return "", errors.New("nothing") }
+	h.focused = func() oniHelperWindow { return oniHelperWindow{App: "org.example.Editor", Pid: 9, Output: "DP-1"} }
+	if f := open(); f.Ask != nil || f.Surface != "composer" {
+		t.Fatalf("key in another app: %+v", f)
+	}
+}
+
+func TestAskCommandExitCodes(t *testing.T) {
+	d, h, _ := newAskTest(t)
+	testSocket(t, d)
+	if err := run([]string{"ask", "settings"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"ask", "nothing"}); err == nil || !strings.Contains(err.Error(), "cannot ask") {
+		t.Fatalf("unknown app: %v", err)
+	}
+	if err := run([]string{"decide", "p_1", "yes"}); err == nil || err.Error() != errOniPlanGone.Error() {
+		t.Fatalf("decide without a plan: %v", err)
+	}
+	if err := run([]string{"decide", "p_1", "maybe"}); err == nil {
+		t.Fatal("maybe was taken")
+	}
+	// without Ryoni the box opens and says so
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", t.TempDir())
+	h.mu.Lock()
+	h.apps = nil
+	h.mu.Unlock()
+	if err := run([]string{"ask", "files"}); err != nil {
+		t.Fatal(err)
+	}
+	if f := oniHelperTopicFrame(t, h); f.Ask == nil || f.Ask.Code != "no-ryoni" || f.Ask.Why != "Install Ryoni to use this." {
+		t.Fatalf("without Ryoni: %+v", f.Ask)
+	}
+	t.Setenv("PATH", path)
+	h.configure(false, nil)
+	var code exitCode
+	if err := run([]string{"ask", "settings"}); !errors.As(err, &code) || code != 3 {
+		t.Fatalf("switched off: %v", err)
+	}
+}

@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -153,10 +155,21 @@ func (g *Gate) EmberStatus(ctx context.Context) (why, action string) {
 
 func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (CompletionResult, error) {
 	var out CompletionResult
+	var tools any
+	var step func(wire.HelperStep)
+	missing := "Install Ryoni to use this model."
+	if c.App != nil {
+		tools = map[string]any{"kind": "app", "app": c.App.ID, "context": c.App.Context}
+		step, missing = c.Step, "Install Ryoni to use this."
+		if step == nil {
+			step = func(wire.HelperStep) {}
+		}
+	}
 	raw, err := json.Marshal(struct {
 		Target
 		Messages []message `json:"messages"`
-	}{Target{g.harness, g.provider, g.model}, encodeMessages(c.Messages)})
+		Tools    any       `json:"tools,omitempty"`
+	}{Target{g.harness, g.provider, g.model}, encodeMessages(c.Messages), tools})
 	if err != nil || len(raw) > 16<<20 {
 		return out, wire.NewError(wire.CodeTooLarge, "The question is too large for Ryoni.")
 	}
@@ -174,7 +187,11 @@ func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (
 	reader, writer := io.Pipe()
 	cmd.Stdout = writer
 	if err := cmd.Start(); err != nil {
-		return out, wire.NewError(wire.CodeUnavailable, "Install Ryoni to use this model.")
+		code := wire.CodeUnavailable
+		if c.App != nil {
+			code = "no-ryoni"
+		}
+		return out, wire.NewError(code, missing)
 	}
 	finished := make(chan error, 1)
 	go func() {
@@ -182,7 +199,7 @@ func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (
 		writer.Close()
 		finished <- err
 	}()
-	text, problem := readRyoni(reader, delta)
+	text, problem := readRyoni(reader, delta, step)
 	reader.Close()
 	if problem != nil && ctx.Err() == nil {
 		cancel()
@@ -203,18 +220,65 @@ func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (
 	return CompletionResult{Text: text, Model: g.model, ModelName: g.model, Provider: g.provider, ProviderName: g.provider}, nil
 }
 
-func readRyoni(r io.Reader, delta func(string)) (string, error) {
+var frameCode = regexp.MustCompile(`^[a-z][a-z-]{0,31}$`)
+
+// Apps lists the apps that can be asked, from Ryoni's table.
+func Apps(ctx context.Context) ([]App, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ryoku-ryoni-engine", "oni-helper", "apps")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	var all []App
+	if errors.Is(err, exec.ErrNotFound) {
+		return nil, wire.NewError("no-ryoni", "Install Ryoni to use this.")
+	}
+	if err != nil || len(out) > 1<<20 || json.Unmarshal(out, &all) != nil {
+		return nil, wire.NewError(wire.CodeUnavailable, "Update Ryoni to ask apps for things.")
+	}
+	apps := all[:0]
+	for _, app := range all {
+		if app.valid() && len(apps) < 64 {
+			apps = append(apps, app)
+		}
+	}
+	return apps, nil
+}
+
+// App is one row of that table: how to reach an app and what to call it.
+type App struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Oni     string   `json:"oni"`
+	Window  string   `json:"window"`
+	Command []string `json:"command"`
+}
+
+var appID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+func (a App) valid() bool {
+	return appID.MatchString(a.ID) && wire.HelperWords(a.Name, 1, 64) && wire.HelperWords(a.Oni, 0, 64) && wire.HelperWords(a.Window, 0, 200) &&
+		len(a.Command) > 0 && len(a.Command) <= 8 && !slices.Contains(a.Command, "")
+}
+
+// readRyoni reads the engine's frames. step is nil outside an app's job, where
+// only words may come back.
+func readRyoni(r io.Reader, delta func(string), step func(wire.HelperStep)) (string, error) {
 	// Say what happened. The popup offers another model beside the words,
 	// so they never send the person to Ryoni's settings.
 	invalid := wire.NewError(wire.CodeUnavailable, "Ryoni sent a reply Oni Helper could not read.")
 	var text strings.Builder
-	finished := false
+	finished, answered := false, false
 	in := bufio.NewScanner(io.LimitReader(r, responseLimit+1))
 	in.Buffer(nil, 2<<20)
 	for in.Scan() {
 		var part struct {
-			Delta, Error string
-			Done         bool
+			Delta, Error, Code, Tool string
+			Done                     bool
+			Plan                     *wire.HelperPlan
+			Show                     *wire.HelperShow
 		}
 		if finished || json.Unmarshal(in.Bytes(), &part) != nil {
 			return "", invalid
@@ -223,7 +287,19 @@ func readRyoni(r io.Reader, delta func(string)) (string, error) {
 			if len(part.Error) > 300 || strings.IndexFunc(part.Error, unicode.IsControl) >= 0 {
 				return "", invalid
 			}
-			return "", wire.NewError(wire.CodeUnavailable, part.Error)
+			code := wire.CodeUnavailable
+			if step != nil && frameCode.MatchString(part.Code) {
+				code = part.Code
+			}
+			return "", wire.NewError(code, part.Error)
+		}
+		if step != nil && (part.Tool != "" || part.Plan != nil || part.Show != nil) {
+			if part.Done || part.Delta != "" || !wire.HelperWords(part.Tool, 0, 64) || part.Plan != nil && !part.Plan.Valid() || part.Show != nil && !part.Show.Valid() {
+				return "", invalid
+			}
+			answered = answered || part.Plan != nil || part.Show != nil
+			step(wire.HelperStep{Tool: part.Tool, Plan: part.Plan, Show: part.Show})
+			continue
 		}
 		if part.Done == (part.Delta != "") {
 			return "", invalid
@@ -243,7 +319,7 @@ func readRyoni(r io.Reader, delta func(string)) (string, error) {
 		return "", invalid
 	case !finished:
 		return "", wire.NewError(wire.CodeUnavailable, "Ryoni stopped before the answer was complete.")
-	case text.Len() == 0:
+	case text.Len() == 0 && !answered:
 		return "", wire.NewError(wire.CodeUnavailable, "Ryoni sent an empty answer.")
 	}
 	return text.String(), nil

@@ -595,6 +595,10 @@ func (h *oniHelper) undoWrite() error {
 	}
 	h.publishLocked()
 	h.mu.Unlock()
+	if undo != nil && undo.job != nil {
+		h.undoClosed(undo.job)
+		return nil
+	}
 	if undo == nil || undo.target == nil {
 		return errors.New("There is nothing to undo")
 	}

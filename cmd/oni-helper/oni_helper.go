@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"ryoku/oni/internal/gate"
+	"ryoku/oni/wire"
 )
 
 // Oni Helper is the small window that acts on selected text. The daemon
@@ -101,6 +102,14 @@ type oniHelperPage struct {
 	// pick is the model a Regenerate chevron asked for. It is a one-off
 	// for that answer, so follow-ups on it stay on it.
 	pick string
+	// A job in an app: how many tools ran, and what came of it.
+	Steps    int              `json:"steps,omitempty"`
+	Plan     *oniPagePlan     `json:"plan,omitempty"`
+	Progress *oniProgress     `json:"progress,omitempty"`
+	Said     string           `json:"said,omitempty"`
+	Undo     bool             `json:"undo,omitempty"`
+	Show     *wire.HelperShow `json:"show,omitempty"`
+	app      *oniAskState
 }
 
 type oniHelperStatus struct {
@@ -136,6 +145,7 @@ type oniHelperFrame struct {
 	Keyboard  bool               `json:"keyboard"`
 	Anchor    oniHelperAnchor    `json:"anchor"`
 	Selection oniHelperSelection `json:"selection"`
+	Ask       *oniAsk            `json:"ask,omitempty"`
 	Copied    string             `json:"copied"`
 	Thread    string             `json:"thread"`
 	Page      int                `json:"page"`
@@ -209,6 +219,7 @@ type oniHelperUndo struct {
 	text    string            // what to put back
 	browser *oniHelperBrowserSelection
 	expect  string
+	job     *oniJobUndo // what an app did after its window was closed
 }
 
 type oniHelper struct {
@@ -236,6 +247,10 @@ type oniHelper struct {
 	runStop context.CancelFunc
 
 	runPage int
+
+	ask  *oniAskState // set while the window asks an app
+	apps []gate.App   // Ryoni's table, kept until the next menu refresh
+	jobs map[string]context.CancelFunc
 
 	first oniHelperRunArgs // the thread's first run, which an edited first question runs again
 
@@ -376,6 +391,11 @@ func (h *oniHelper) configure(oniOn bool, raw json.RawMessage) {
 	if h.on != on || reset || browserOff {
 		h.epoch++
 	}
+	if !on {
+		for _, stop := range h.jobs {
+			stop()
+		}
+	}
 	if h.on && (!on || reset || browserOff && h.selection.Source == "browser") {
 		if h.runStop != nil {
 			h.runStop()
@@ -465,6 +485,8 @@ func oniHelperStrings(list []string, max int) []string {
 // clearLocked forgets everything one surface held: the selection, the
 // thread, the reading and the write-back targets. The caller stops what ran.
 func (h *oniHelper) clearLocked() {
+	h.dropWaitingLocked()
+	h.ask, h.frame.Ask = nil, nil
 	h.runGen++
 	h.speakGen++
 	h.runStop, h.speakStop = nil, nil
@@ -514,16 +536,18 @@ func (h *oniHelper) toggle() error {
 		h.dismiss()
 		return nil
 	}
-	return h.show(true)
+	return h.show(true, true)
 }
 
 // open is Super+Shift+O: the pill at the selection with the keyboard, or
 // the composer when nothing is selected.
 func (h *oniHelper) open() error {
-	return h.show(false)
+	return h.show(false, false)
 }
 
-func (h *oniHelper) show(composer bool) error {
+// show reads the selection and presents it. With key set and nothing
+// selected, a window of an app that can be asked opens its own question box.
+func (h *oniHelper) show(composer, key bool) error {
 	epoch, err := h.access()
 	if err != nil {
 		return err
@@ -535,6 +559,9 @@ func (h *oniHelper) show(composer bool) error {
 	sel, target, anchor, err := h.capture(win)
 	if err != nil {
 		return err
+	}
+	if key && sel.Text == "" && !sel.HasImage && h.askFocused(epoch, win) {
+		return nil
 	}
 	return h.present(epoch, sel, target, anchor, composer)
 }

@@ -1,0 +1,521 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os/exec"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"ryoku/oni/internal/gate"
+	"ryoku/oni/wire"
+)
+
+// Asking an app: the app's button, or the key in its window, opens the question
+// box for it. The model plans; the app's own command does the plan once the
+// person says yes.
+
+const (
+	oniAskContextMax = 64 << 10
+	oniAskJobLongest = 10 * time.Minute
+	oniAskStopWait   = 10 * time.Second
+)
+
+var errOniPlanGone = errors.New("This plan is too old. Ask again.")
+
+// oniAsk is what the window shows of the app being asked. Code and Why are set
+// when it cannot be asked at all.
+type oniAsk struct {
+	App      string `json:"app"`
+	Name     string `json:"name"`
+	Oni      string `json:"oni"`
+	Where    string `json:"where"`
+	About    string `json:"about"`
+	Question string `json:"question"`
+	Why      string `json:"why,omitempty"`
+	Code     string `json:"code,omitempty"`
+}
+
+// oniAskState is the daemon's own side of it: the command to run and the
+// context to hand on unchanged.
+type oniAskState struct {
+	app     gate.App
+	context json.RawMessage
+}
+
+// oniPagePlan is a plan and where it stands: waiting, working, done, failed,
+// undoing or undone.
+type oniPagePlan struct {
+	wire.HelperPlan
+	State   string `json:"state"`
+	receipt string
+}
+
+type oniProgress struct {
+	Done  int    `json:"done"`
+	Total int    `json:"total"`
+	Text  string `json:"text"`
+}
+
+type oniAppResult struct {
+	OK   bool   `json:"ok"`
+	Code string `json:"code"`
+	Said string `json:"said"`
+	Undo string `json:"undo"`
+}
+
+// oniJobUndo is put back for a job whose window is gone.
+type oniJobUndo struct {
+	app     gate.App
+	receipt string
+}
+
+// lookupApp is Ryoni's row for an app, by its id or the window's app id. A
+// miss reads the table again only with fresh set: the key is pressed in every
+// window, and must not start Ryoni each time.
+func (h *oniHelper) lookupApp(match func(gate.App) bool, fresh bool) (gate.App, error) {
+	h.mu.Lock()
+	apps := h.apps
+	h.mu.Unlock()
+	if i := slices.IndexFunc(apps, match); i >= 0 {
+		return apps[i], nil
+	}
+	if apps != nil && !fresh {
+		return gate.App{}, errOniHelperNoAnswer
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := h.d.engine.Call(ctx, nil, "helper", "apps")
+	if err != nil {
+		if !fresh {
+			// a Ryoni that cannot say is asked again at the next menu refresh
+			h.mu.Lock()
+			h.apps = []gate.App{}
+			h.mu.Unlock()
+		}
+		return gate.App{}, err
+	}
+	var read []gate.App
+	if json.Unmarshal(out, &read) != nil {
+		return gate.App{}, wire.NewError(wire.CodeUnavailable, "Update Ryoni to ask apps for things.")
+	}
+	h.mu.Lock()
+	h.apps = read
+	h.mu.Unlock()
+	if i := slices.IndexFunc(read, match); i >= 0 {
+		return read[i], nil
+	}
+	return gate.App{}, wire.NewError(wire.CodeNotFound, "Oni Helper cannot ask this app yet. Update Ryoni.")
+}
+
+// askApp opens the question box for an app, with the context its button sent.
+func (h *oniHelper) askApp(id string, raw json.RawMessage) error {
+	epoch, err := h.access()
+	if err != nil {
+		return err
+	}
+	var given struct {
+		Where    string         `json:"where"`
+		About    string         `json:"about"`
+		Question string         `json:"question"`
+		Button   *oniHelperRect `json:"button"`
+	}
+	if len(raw) == 0 {
+		raw = json.RawMessage(`{}`)
+	}
+	if len(raw) > oniAskContextMax || !utf8.Valid(raw) || !strings.HasPrefix(strings.TrimSpace(string(raw)), "{") || json.Unmarshal(raw, &given) != nil {
+		return errors.New("Oni Helper could not read what the app sent.")
+	}
+	if len(id) > 32 {
+		return errors.New("Oni Helper cannot ask this app yet.")
+	}
+	ask := oniAsk{App: id, Where: oniAskLine(given.Where, 80), About: oniAskLine(given.About, 80)}
+	if len(given.Question) <= oniHelperTextMax {
+		ask.Question = given.Question
+	}
+	app, err := h.lookupApp(func(a gate.App) bool { return a.ID == id }, true)
+	switch {
+	case wire.CodeOf(err) == "no-ryoni":
+		ask.Name, ask.Why, ask.Code = id, "Install Ryoni to use this.", "no-ryoni"
+	case err != nil:
+		return errors.New(oniSentence(err))
+	default:
+		ask.Name, ask.Oni = app.Name, app.Oni
+	}
+	win := h.focused()
+	// the button's box is only worth something in the app's own window
+	var ext *oniTextExtents
+	if b := given.Button; b != nil && win.App == app.Window && b.X >= 0 && b.Y >= 0 && b.W > 0 && b.H > 0 && b.X < 1<<15 && b.Y < 1<<15 && b.W < 1<<12 && b.H < 1<<12 {
+		ext = &oniTextExtents{screen: *b, window: *b}
+	}
+	return h.presentAsk(epoch, ask, &oniAskState{app: app, context: raw}, h.extentsAnchor(win, ext))
+}
+
+// askFocused is the key pressed with nothing selected: it reports whether the
+// focused window's app opened its own question box.
+func (h *oniHelper) askFocused(epoch uint64, win oniHelperWindow) bool {
+	if win.App == "" {
+		return false
+	}
+	app, err := h.lookupApp(func(a gate.App) bool { return a.Window == win.App }, false)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, app.Command[0], append(slices.Clone(app.Command[1:]), "context")...)
+	cmd.WaitDelay = 100 * time.Millisecond
+	pipe, err := cmd.StdoutPipe()
+	if err != nil || cmd.Start() != nil {
+		return false
+	}
+	out, readErr := io.ReadAll(io.LimitReader(pipe, oniAskContextMax+1))
+	if len(out) > oniAskContextMax {
+		cancel()
+	}
+	if cmd.Wait() != nil || readErr != nil {
+		return false
+	}
+	return h.askApp(app.ID, out) == nil
+}
+
+func (h *oniHelper) presentAsk(epoch uint64, ask oniAsk, state *oniAskState, anchor oniHelperAnchor) error {
+	h.mu.Lock()
+	if !h.current(epoch) {
+		h.mu.Unlock()
+		return errOniHelperOff
+	}
+	stopRun, stopSpeak := h.runStop, h.speakStop
+	h.clearLocked()
+	h.undo = nil
+	h.browser = nil
+	if ask.Code == "" {
+		h.ask = state
+	}
+	h.selection = oniHelperSelection{Mode: "read", App: state.app.Window}
+	h.frame.Selection = h.selection
+	h.frame.Ask = &ask
+	h.frame.Seq++
+	h.frame.Keyboard = true
+	h.frame.Anchor = anchor
+	h.frame.Surface = "composer"
+	h.publishLocked()
+	h.mu.Unlock()
+	if stopRun != nil {
+		stopRun()
+	}
+	if stopSpeak != nil {
+		stopSpeak()
+	}
+	h.background(func() { h.refreshMenu(epoch) })
+	return nil
+}
+
+// startJob is a first question to the app. Nothing of the screen, the
+// clipboard or a page goes with it.
+func (h *oniHelper) startJob(epoch uint64, req oniHelperRunRequest) (int, error) {
+	if req.Prompt == "" {
+		return 0, errors.New("Type what you want first")
+	}
+	h.mu.Lock()
+	if !h.current(epoch) || h.ask == nil {
+		h.mu.Unlock()
+		return 0, errOniHelperOff
+	}
+	args := oniHelperRunArgs{Action: "ask", Prompt: req.Prompt, Model: req.Model, App: &wire.HelperApp{ID: h.ask.app.ID, Context: h.ask.context}}
+	stop := h.runStop
+	h.dropWaitingLocked()
+	h.frame.Thread = ""
+	h.frame.Pages = nil
+	h.first = args
+	index := h.beginPageLocked(args, req.Title, 0)
+	h.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	return index, nil
+}
+
+func (h *oniHelper) writing(gen uint64) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return gen == h.runGen && h.on
+}
+
+// noteLocked tells the thread what became of its plan. The engine only keeps
+// a line in memory, and it has to be there before the next question.
+func (h *oniHelper) noteLocked(thread, line string) {
+	if thread == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, _ = h.d.engine.Call(ctx, []byte(line), "helper", "note", thread)
+}
+
+// drop makes the app forget a plan and clear its preview.
+func (h *oniHelper) drop(app gate.App, plan string) {
+	h.background(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, app.Command[0], append(slices.Clone(app.Command[1:]), "drop", plan)...)
+		cmd.WaitDelay = time.Second
+		_ = cmd.Run()
+	})
+}
+
+func (h *oniHelper) dropPageLocked(page *oniHelperPage) {
+	if page.Plan == nil || page.Plan.State != "waiting" || page.app == nil {
+		return
+	}
+	h.drop(page.app.app, page.Plan.ID)
+	page.Plan = nil
+}
+
+func (h *oniHelper) dropWaitingLocked() {
+	for i := range h.frame.Pages {
+		if page := &h.frame.Pages[i]; page.Plan != nil && page.Plan.State == "waiting" {
+			h.noteLocked(h.frame.Thread, "The person did not take that plan. Nothing was changed.")
+			h.dropPageLocked(page)
+		}
+	}
+}
+
+func (h *oniHelper) planPageLocked(plan string) *oniHelperPage {
+	for i := range h.frame.Pages {
+		if page := &h.frame.Pages[i]; page.Plan != nil && page.Plan.ID == plan && page.app != nil {
+			return page
+		}
+	}
+	return nil
+}
+
+// decide is the person's yes or no. A yes runs the plan once however often it
+// is pressed; a no closes the window.
+func (h *oniHelper) decide(plan string, yes bool) error {
+	h.mu.Lock()
+	page := h.planPageLocked(plan)
+	if page == nil || page.Plan.State != "waiting" {
+		_, running := h.jobs[plan]
+		h.mu.Unlock()
+		if page != nil || yes && running {
+			return nil
+		}
+		return errOniPlanGone
+	}
+	if !yes {
+		h.noteLocked(h.frame.Thread, "The person said no to that plan. Nothing was changed.")
+		h.dropPageLocked(page)
+		h.mu.Unlock()
+		h.dismiss()
+		return nil
+	}
+	page.Plan.State = "working"
+	h.runJobLocked(page.app.app, "apply", plan, plan, h.frame.Thread)
+	h.publishLocked()
+	h.mu.Unlock()
+	return nil
+}
+
+// undoPlan puts back what a plan did, while its window is up.
+func (h *oniHelper) undoPlan(plan string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	page := h.planPageLocked(plan)
+	if page == nil || page.Plan.receipt == "" || page.Plan.State != "done" && page.Plan.State != "failed" {
+		return errors.New("There is nothing to put back")
+	}
+	page.Plan.State, page.Undo = "undoing", false
+	h.runJobLocked(page.app.app, "undo", page.Plan.receipt, plan, h.frame.Thread)
+	h.publishLocked()
+	return nil
+}
+
+// undoClosed is Undo on the notice of a job that ended after its window closed.
+func (h *oniHelper) undoClosed(job *oniJobUndo) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.runJobLocked(job.app, "undo", job.receipt, "", "")
+}
+
+// runJobLocked runs apply or undo on its own: closing the window does not stop
+// it, turning the helper off or cancel does.
+func (h *oniHelper) runJobLocked(app gate.App, verb, id, plan, thread string) {
+	ctx, stop := context.WithTimeout(context.Background(), oniAskJobLongest)
+	key := plan
+	if key == "" {
+		key = id
+	}
+	if h.jobs == nil {
+		h.jobs = map[string]context.CancelFunc{}
+	}
+	h.jobs[key] = stop
+	h.background(func() {
+		defer stop()
+		result := oniRunApp(ctx, app, verb, id, func(p oniProgress) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if page := h.planPageLocked(plan); page != nil {
+				page.Progress = &p
+				h.publishLocked()
+			}
+		})
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		delete(h.jobs, key)
+		h.endJobLocked(app, verb, plan, thread, result)
+	})
+}
+
+func (h *oniHelper) endJobLocked(app gate.App, verb, plan, thread string, result oniAppResult) {
+	switch {
+	case verb == "apply":
+		h.noteLocked(thread, "The person said yes. "+result.Said)
+	case result.OK:
+		h.noteLocked(thread, "The person had it put back. "+result.Said)
+	}
+	if !h.on {
+		return
+	}
+	page := h.planPageLocked(plan)
+	if page == nil {
+		h.setNoticeLocked(result.Said)
+		if verb == "apply" && result.Undo != "" {
+			h.undo = &oniHelperUndo{job: &oniJobUndo{app: app, receipt: result.Undo}}
+			h.frame.Undo = true
+		}
+		h.publishLocked()
+		return
+	}
+	page.Progress, page.Said, page.Code = nil, result.Said, result.Code
+	page.Plan.receipt, page.Undo = result.Undo, result.Undo != ""
+	switch {
+	case !result.OK:
+		page.Plan.State = "failed"
+	case verb == "undo":
+		page.Plan.State, page.Plan.receipt, page.Undo = "undone", "", false
+	default:
+		page.Plan.State = "done"
+	}
+	h.publishLocked()
+}
+
+// oniRunApp runs one of the app's verbs, with the id as one argument, and reads
+// its JSON lines. Everything it prints is checked before it is shown.
+func oniRunApp(ctx context.Context, app gate.App, verb, id string, progress func(oniProgress)) oniAppResult {
+	failed := func(said string) oniAppResult { return oniAppResult{Code: "failed", Said: said} }
+	if !wire.HelperIDValid(id) {
+		return failed(errOniPlanGone.Error())
+	}
+	cmd := exec.CommandContext(ctx, app.Command[0], append(slices.Clone(app.Command[1:]), verb, id)...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.WaitDelay = oniAskStopWait
+	reader, writer := io.Pipe()
+	cmd.Stdout = writer
+	if cmd.Start() != nil {
+		return failed("Update " + app.Name + " to ask it for things.")
+	}
+	finished := make(chan error, 1)
+	go func() {
+		err := cmd.Wait()
+		writer.Close()
+		finished <- err
+	}()
+	var last []byte
+	in := bufio.NewScanner(reader)
+	in.Buffer(nil, 64<<10)
+	for in.Scan() {
+		last = append(last[:0], in.Bytes()...)
+		var line struct{ Progress *oniProgress }
+		if utf8.Valid(last) && json.Unmarshal(last, &line) == nil && line.Progress != nil {
+			p := *line.Progress
+			if p.Done >= 0 && p.Total >= 0 && wire.HelperWords(p.Text, 0, 200) {
+				progress(p)
+			}
+		}
+	}
+	if in.Err() != nil {
+		// keep draining, so a command that says too much can still finish
+		last = nil
+		_, _ = io.Copy(io.Discard, reader)
+	}
+	exit := <-finished
+	var result struct {
+		OK   *bool
+		Code string
+		Said string
+		Undo string
+	}
+	if !utf8.Valid(last) || json.Unmarshal(last, &result) != nil || result.OK == nil || !wire.HelperWords(result.Said, 1, 300) ||
+		result.Undo != "" && !wire.HelperIDValid(result.Undo) || *result.OK && exit != nil {
+		if ctx.Err() != nil {
+			return failed("Stopped. Check what changed in " + app.Name + ".")
+		}
+		return failed(app.Name + " did not say what it did. Check it before you try again.")
+	}
+	out := oniAppResult{OK: *result.OK, Said: result.Said, Undo: result.Undo}
+	if !out.OK {
+		out.Code = result.Code
+		if !slices.Contains([]string{"stale", "gone", "denied", "failed"}, out.Code) {
+			out.Code = "failed"
+		}
+		if out.Code == "gone" {
+			out.Said = errOniPlanGone.Error()
+		}
+	}
+	return out
+}
+
+// openShown opens one of the things a tool found. Only a target on screen is
+// taken.
+func (h *oniHelper) openShown(target string) error {
+	h.mu.Lock()
+	var app gate.App
+	for _, page := range h.frame.Pages {
+		if page.app != nil && page.Show != nil && slices.ContainsFunc(page.Show.Items, func(i wire.HelperShowItem) bool { return i.Target == target }) {
+			app = page.app.app
+		}
+	}
+	h.mu.Unlock()
+	if len(app.Command) == 0 {
+		return errors.New("This is not on screen any more. Ask again.")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, app.Command[0], append(slices.Clone(app.Command[1:]), "open", target)...)
+	cmd.WaitDelay = time.Second
+	if cmd.Run() != nil {
+		return errors.New(app.Name + " could not open this.")
+	}
+	return nil
+}
+
+// oniAskLine is a line from the app as the window shows it: one line, bounded.
+func oniAskLine(text string, most int) string {
+	text = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return ' '
+		}
+		return r
+	}, text))
+	if runes := []rune(text); len(runes) > most {
+		return string(runes[:most])
+	}
+	return text
+}
+
+func oniSentence(err error) string {
+	var we *wire.Error
+	if errors.As(err, &we) && we.Message != "" {
+		return we.Message
+	}
+	return err.Error()
+}

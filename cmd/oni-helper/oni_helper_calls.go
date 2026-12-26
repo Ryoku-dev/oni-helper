@@ -42,7 +42,45 @@ func (h *oniHelper) registerCalls(d *daemon) {
 
 	call("toggle", "helper", func(json.RawMessage) (any, error) { return none(h.toggle()) })
 	call("open", "helper", func(json.RawMessage) (any, error) { return none(h.open()) })
-	call("summon", "helper", func(json.RawMessage) (any, error) { return none(h.show(true)) })
+	call("summon", "helper", func(json.RawMessage) (any, error) { return none(h.show(true, false)) })
+	call("ask", "helper", func(raw json.RawMessage) (any, error) {
+		var a struct {
+			App     string          `json:"app"`
+			Context json.RawMessage `json:"context"`
+		}
+		if err := decode(raw, &a); err != nil {
+			return nil, err
+		}
+		return none(h.askApp(a.App, a.Context))
+	})
+	call("decide", "helper-quick", func(raw json.RawMessage) (any, error) {
+		var a struct {
+			Plan string `json:"plan"`
+			Yes  bool   `json:"yes"`
+		}
+		if err := decode(raw, &a); err != nil {
+			return nil, err
+		}
+		return none(h.decide(a.Plan, a.Yes))
+	})
+	call("undoPlan", "helper-quick", func(raw json.RawMessage) (any, error) {
+		var a struct {
+			Plan string `json:"plan"`
+		}
+		if err := decode(raw, &a); err != nil {
+			return nil, err
+		}
+		return none(h.undoPlan(a.Plan))
+	})
+	call("openShown", "helper-write", func(raw json.RawMessage) (any, error) {
+		var a struct {
+			Target string `json:"target"`
+		}
+		if err := decode(raw, &a); err != nil {
+			return nil, err
+		}
+		return none(h.openShown(a.Target))
+	})
 	call("region", "helper", func(raw json.RawMessage) (any, error) {
 		var a struct {
 			Output string `json:"output"`

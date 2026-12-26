@@ -169,6 +169,13 @@ func (e *Engine) Call(ctx context.Context, stdin []byte, args ...string) ([]byte
 			st.Fix, st.FixAction = "", ""
 		}
 		return json.Marshal(st)
+	case "apps":
+		return result(gate.Apps(ctx))
+	case "note":
+		if len(args) == 3 {
+			e.helper.Note(args[2], string(stdin))
+			return nil, nil
+		}
 	case "actions":
 		return result(e.helper.Actions())
 	case "models":

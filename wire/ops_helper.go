@@ -1,5 +1,13 @@
 package wire
 
+import (
+	"encoding/json"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
 // TopicHelper carries the events of one or more concurrent runs.
 const TopicHelper = "helper"
 
@@ -179,6 +187,9 @@ type HelperRunArgs struct {
 	// on a new thread or a follow-up. Only a model that reads pictures
 	// answers; Auto picks one.
 	Images []HelperImage `json:"images,omitempty"`
+	// App makes a new thread a job in that app: the question is sent as typed,
+	// with the app's tools. Follow-ups keep it.
+	App *HelperApp `json:"app,omitempty"`
 	// Wait keeps the call open until the run ends: every HelperEvent also
 	// goes to the caller as a call event named TopicHelper, and closing the
 	// connection stops the run. ryoni helper run waits.
@@ -210,6 +221,9 @@ const (
 	HelperEventDone     = "done"
 	HelperEventError    = "error"
 	HelperEventApproval = "approval"
+	HelperEventTool     = "tool"
+	HelperEventPlan     = "plan"
+	HelperEventShow     = "show"
 )
 
 // HelperEvent is one step of a run on TopicHelper. Delta carries the next
@@ -230,6 +244,9 @@ type HelperEvent struct {
 	Tokens       int    `json:"tokens,omitempty"`
 	Error        string `json:"error,omitempty"`
 	Code         string `json:"code,omitempty"`
+	// Plan and Show come with the events of those kinds.
+	Plan *HelperPlan `json:"plan,omitempty"`
+	Show *HelperShow `json:"show,omitempty"`
 }
 
 // HelperContinueResult is the Ryoni chat the thread went on in.
@@ -262,4 +279,86 @@ type HelperExcerpt struct {
 // HelperExcerptsResult is every excerpt, newest first.
 type HelperExcerptsResult struct {
 	Excerpts []HelperExcerpt `json:"excerpts"`
+}
+
+// HelperApp names the app a thread asks. Context is what the app's button
+// sent; only the app's own tool server reads its data.
+type HelperApp struct {
+	ID      string          `json:"app"`
+	Context json.RawMessage `json:"context"`
+}
+
+// HelperPlan is a change an app has worked out and not yet made.
+type HelperPlan struct {
+	ID    string          `json:"id"`
+	Title string          `json:"title"`
+	Yes   string          `json:"yes"`
+	Rows  []HelperPlanRow `json:"rows"`
+	Total int             `json:"total"`
+	Note  string          `json:"note"`
+	Drawn bool            `json:"drawn"`
+}
+
+type HelperPlanRow struct {
+	Label string `json:"label"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+}
+
+// HelperShow is what a tool found, for the person to open.
+type HelperShow struct {
+	Title string           `json:"title"`
+	Items []HelperShowItem `json:"items"`
+}
+
+type HelperShowItem struct {
+	Label  string `json:"label"`
+	Detail string `json:"detail"`
+	Target string `json:"target"`
+}
+
+// HelperStep is one thing a job in an app did: a tool it used, the plan it
+// ended with, or something to show.
+type HelperStep struct {
+	Tool string
+	Plan *HelperPlan
+	Show *HelperShow
+}
+
+var helperID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// HelperIDValid holds for a plan id and an undo receipt.
+func HelperIDValid(id string) bool { return helperID.MatchString(id) }
+
+// HelperWords holds for a line a person can be shown: bounded in characters,
+// valid UTF-8 and free of control characters.
+func HelperWords(text string, least, most int) bool {
+	n := utf8.RuneCountInString(text)
+	return n >= least && n <= most && utf8.ValidString(text) && (least == 0 || strings.TrimSpace(text) != "") &&
+		strings.IndexFunc(text, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }) < 0
+}
+
+func (p *HelperPlan) Valid() bool {
+	if !HelperIDValid(p.ID) || !HelperWords(p.Title, 1, 80) || !HelperWords(p.Yes, 1, 24) || !HelperWords(p.Note, 0, 300) ||
+		len(p.Rows) > 50 || p.Total < len(p.Rows) {
+		return false
+	}
+	for _, row := range p.Rows {
+		if !HelperWords(row.Label, 1, 200) || !HelperWords(row.From, 0, 200) || !HelperWords(row.To, 0, 200) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *HelperShow) Valid() bool {
+	if !HelperWords(s.Title, 0, 80) || len(s.Items) > 20 {
+		return false
+	}
+	for _, item := range s.Items {
+		if !HelperWords(item.Label, 1, 200) || !HelperWords(item.Detail, 0, 200) || !HelperWords(item.Target, 1, 1024) {
+			return false
+		}
+	}
+	return true
 }

@@ -39,6 +39,16 @@ type thread struct {
 	last     string // the newest run
 	answer   string // the newest answer
 	used     time.Time
+	// app is set for a job in an app: no system rule of Oni's, no fences.
+	app *wire.HelperApp
+}
+
+// ruled is how many messages stand before the first question.
+func (t *thread) ruled() int {
+	if t.app != nil {
+		return 0
+	}
+	return 1
 }
 
 // run is one answer in progress.
@@ -125,6 +135,7 @@ func (s *Service) Run(args wire.HelperRunArgs, watch func(wire.HelperEvent)) (wi
 			defer func() { go s.o.UsedLanguage(lang) }()
 		}
 	}
+	req.App = t.app
 	s.wg.Add(1)
 	go s.answer(ctx, r, req)
 	return wire.HelperRunResult{Run: r.id, Thread: t.id}, r.done, nil
@@ -140,6 +151,9 @@ func threadLanguage(args wire.HelperRunArgs, set settings.Helper) string {
 
 // newThreadLocked builds the first turn of a thread from its action.
 func (s *Service) newThreadLocked(args wire.HelperRunArgs, images []llm.Image, set settings.Helper) (*thread, error) {
+	if args.App != nil {
+		return s.newJobLocked(args, set)
+	}
 	id := strings.TrimSpace(args.Action)
 	prompt := strings.TrimSpace(args.Prompt)
 	if id == "" && prompt != "" {
@@ -196,19 +210,48 @@ func (s *Service) newThreadLocked(args wire.HelperRunArgs, images []llm.Image, s
 		{Role: llm.RoleSystem, Content: f.system()},
 		{Role: llm.RoleUser, Content: user, Images: images},
 	}
+	s.keepLocked(t)
+	return t, nil
+}
+
+func (s *Service) keepLocked(t *thread) {
 	s.threads[t.id] = t
 	s.order = append(s.order, t.id)
 	for len(s.order) > threadsMax {
 		s.dropLocked(s.order[0])
 	}
+}
+
+// newJobLocked starts a thread that asks an app: the question as typed, and
+// the app's tools. Ryoni writes the system rule.
+func (s *Service) newJobLocked(args wire.HelperRunArgs, set settings.Helper) (*thread, error) {
+	prompt := strings.TrimSpace(args.Prompt)
+	if prompt == "" {
+		return nil, wire.NewError(wire.CodeInvalid, "Type what you want first.")
+	}
+	t := &thread{id: newID(), action: askAction, app: args.App, used: s.o.Now(), class: wire.HelperClassStandard, model: set.ModelAsk,
+		messages: []llm.Message{{Role: llm.RoleUser, Content: prompt}}}
+	s.keepLocked(t)
 	return t, nil
+}
+
+// Note adds what became of a plan to the answer that proposed it, so the next
+// question's model knows.
+func (s *Service) Note(id, line string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t := s.threads[id]; t != nil && t.app != nil {
+		if n := len(t.messages); t.messages[n-1].Role == llm.RoleAssistant {
+			t.messages[n-1].Content += "\n" + line
+		}
+	}
 }
 
 // next adds a follow-up, takes back the last answer for a regenerate, or
 // replaces the last question and its answer for an edit.
 func (t *thread) next(args wire.HelperRunArgs, images []llm.Image) error {
 	if args.Regenerate {
-		if n := len(t.messages); n > 2 && t.messages[n-1].Role == llm.RoleAssistant {
+		if n := len(t.messages); n > t.ruled()+1 && t.messages[n-1].Role == llm.RoleAssistant {
 			t.messages = t.messages[:n-1]
 		}
 		return nil
@@ -223,16 +266,16 @@ func (t *thread) next(args wire.HelperRunArgs, images []llm.Image) error {
 		}
 		// the first question is the action on the selection, not words
 		// the person typed, so it is asked again as a new thread instead
-		if len(t.messages) <= 2 {
+		if len(t.messages) <= t.ruled()+1 {
 			return wire.NewError(wire.CodeInvalid, "Ask it again as a new question.")
 		}
 		t.messages = t.messages[:len(t.messages)-1]
 	}
-	if len(t.messages) >= 1+2*threadTurns {
+	if len(t.messages) >= t.ruled()+2*threadTurns {
 		return wire.NewError(wire.CodeTooLarge, "This thread is long. Start a new question.")
 	}
 	// a follow-up after a failed answer replaces the unanswered question
-	if t.messages[len(t.messages)-1].Role == llm.RoleUser && len(t.messages) > 2 {
+	if t.messages[len(t.messages)-1].Role == llm.RoleUser && len(t.messages) > t.ruled()+1 {
 		t.messages = t.messages[:len(t.messages)-1]
 	}
 	t.messages = append(t.messages, llm.Message{Role: llm.RoleUser, Content: prompt, Images: images})
@@ -276,6 +319,23 @@ func (s *Service) answer(ctx context.Context, r *run, req gate.Completion) {
 			}
 		}
 	}()
+	// what the job showed goes into the thread, as an answer may be only that
+	var shown []string
+	if req.App != nil {
+		req.Step = func(step wire.HelperStep) {
+			flush()
+			switch {
+			case step.Plan != nil:
+				shown = append(shown, "[Plan shown: "+step.Plan.Title+"]")
+				s.emit(r, wire.HelperEvent{Kind: wire.HelperEventPlan, Plan: step.Plan})
+			case step.Show != nil:
+				shown = append(shown, "[Shown: "+step.Show.Title+"]")
+				s.emit(r, wire.HelperEvent{Kind: wire.HelperEventShow, Show: step.Show})
+			case step.Tool != "":
+				s.emit(r, wire.HelperEvent{Kind: wire.HelperEventTool, Text: step.Tool})
+			}
+		}
+	}
 	res, err := s.o.Gate.Complete(ctx, req, func(d string) {
 		mu.Lock()
 		pending.WriteString(d)
@@ -291,7 +351,11 @@ func (s *Service) answer(ctx context.Context, r *run, req gate.Completion) {
 	if t != nil && t.running == r.id {
 		t.running = ""
 		if err == nil {
-			t.messages = append(t.messages, llm.Message{Role: llm.RoleAssistant, Content: res.Text})
+			content := res.Text
+			if len(shown) > 0 {
+				content = strings.TrimSpace(content + "\n" + strings.Join(shown, "\n"))
+			}
+			t.messages = append(t.messages, llm.Message{Role: llm.RoleAssistant, Content: content})
 			t.answer = res.Text
 		}
 	}

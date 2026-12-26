@@ -222,6 +222,7 @@ func TestWithoutEmberATypedQuestionGoesToAReadyModel(t *testing.T) {
 	const auto = `{"harness":"ryoni","provider":"pool","model":"auto","name":"Ryoni Auto","group":"ryoni","default":true,"why":%s}`
 	const ember = `{"harness":"ryoni","provider":"ember","model":"ember","name":"Ryoku Ember","group":"ember"}`
 	const pi = `{"harness":"pi","provider":"acme","model":"big","name":"Big","group":"pi"},{"harness":"pi","provider":"acme","model":"small","name":"Small","group":"pi","default":true}`
+	const here = `{"harness":"omp","provider":"ollama","model":"near","name":"Near","group":"omp","default":true,"local":true}`
 	list := func(why string) string {
 		return "[" + strings.Replace(auto, "%s", why, 1) + "," + ember + "," + pi + "]"
 	}
@@ -235,6 +236,8 @@ func TestWithoutEmberATypedQuestionGoesToAReadyModel(t *testing.T) {
 	for _, c := range []struct{ name, models, ember, saved, want string }{
 		{"auto first", list(`""`), "false", "", "ryoni/pool/auto"},
 		{"then the default of Pi", list(`"Connect a free provider in Ryoni"`), "false", "", "pi/acme/small"},
+		{"one on this computer last", "[" + here + "," + pi + "]", "false", "", "pi/acme/small"},
+		{"one on this computer alone", "[" + here + "]", "false", "", "omp/ollama/near"},
 		{"nothing ready", "[" + ember + "]", "false", "", ""},
 		{"Ember works", list(`""`), `true,"active":true`, "", ""},
 		{"the month is used up", list(`""`), `true,"reason":"limit_reached"`, "", ""},

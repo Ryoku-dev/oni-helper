@@ -663,22 +663,29 @@ func (h *oniHelper) setStatusLocked(status oniHelperStatus) {
 }
 
 // oniReadyModel is the first default nothing speaks against: Ryoni Auto, then
-// the one Pi or OMP uses itself.
+// the one Pi or OMP uses itself. One on this computer comes last, as it can
+// only show settings.
 func oniReadyModel(raw json.RawMessage) *oniHelperModel {
 	var rows []struct {
 		oniHelperModel
 		Default bool   `json:"default"`
+		Local   bool   `json:"local"`
 		Why     string `json:"why"`
 	}
 	if json.Unmarshal(raw, &rows) != nil {
 		return nil
 	}
-	for _, row := range rows {
-		if row.Default && row.Why == "" && row.ID != "" {
+	var here *oniHelperModel
+	for i := range rows {
+		if row := &rows[i]; !row.Default || row.Why != "" || row.ID == "" {
+			continue
+		} else if !row.Local {
 			return &row.oniHelperModel
+		} else if here == nil {
+			here = &row.oniHelperModel
 		}
 	}
-	return nil
+	return here
 }
 
 // keep keeps the selection (or text) as a local excerpt.

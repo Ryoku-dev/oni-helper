@@ -96,7 +96,7 @@ ShellRoot {
                 test.composer.text = "Rename these by date";
                 test.composer.submit();
                 test.called('run {"prompt":"Rename these by date"}');
-                test.page({ state: "writing" });
+                test.page({ state: "writing", modelName: "Ryoku Ember", providerName: "your plan" });
                 break;
             case 1:
                 if (!job || win.stageT < 1) return;
@@ -155,7 +155,7 @@ ShellRoot {
                 test.called('decide {"plan":"p_1","yes":true}');
                 test.press(Qt.Key_Return);
                 test.check(test.calls.filter(c => c.startsWith("decide")).length === 1, "yes twice");
-                test.planned("working", { progress: { done: 3, total: 12, text: "IMG_2044.jpg" } });
+                test.planned("working", { progress: { done: 3, total: 12, text: "IMG_2044.jpg" }, modelName: "Ryoku Ember", providerName: "your plan" });
                 break;
             case 7:
                 test.check(job.stage === "working" && test.seen(root, "Working, 3 of 12") && test.seen(root, "IMG_2044.jpg") && !test.seen(root, "No"), "no progress");
@@ -164,9 +164,11 @@ ShellRoot {
                 test.press(Qt.Key_Tab);
                 test.press(Qt.Key_Return);
                 test.called("cancel {}");
-                test.planned("done", { said: "12 files renamed", undo: true });
+                test.check(!test.seen(root, "<b>Ryoku Ember</b> · your plan"), "a job still at work is signed");
+                test.planned("done", { said: "12 files renamed", undo: true, model: "Auto", modelName: "Ryoku Ember", providerName: "your plan" });
                 break;
             case 8:
+                test.check(test.seen(root, "<b>Ryoku Ember</b> · your plan"), "the answer does not say who gave it");
                 test.check(job.stage === "done" && test.seen(root, "12 files renamed") && test.seen(root, "Put back"), "no result");
                 test.check(job.cursor === "@follow" && job.follow.input.activeFocus, "the next question has no field");
                 const before = test.calls.length;

@@ -5,6 +5,7 @@ import Quickshell
 import Lithic
 import Ryoku.Ui.Singletons
 import "look"
+import "answer.js" as Answer
 import "job.js" as Job
 
 // A job asked of an app. Not a chat: the question, what would change, one of
@@ -315,7 +316,8 @@ Bubble {
                     // what stands under the rows stays in view too
                     maxList: Math.max(Math.round(40 * root.s), root.maxHeight - head.height - foot.height
                         - change.y - y - Math.round((more > 0 ? 30 : 8) * root.s)
-                        - (said.visible ? said.height + col.spacing : 0) - (working.visible ? working.height + col.spacing : 0))
+                        - (said.visible ? said.height + col.spacing : 0) - (working.visible ? working.height + col.spacing : 0)
+                        - (signature.visible ? signature.height + col.spacing : 0))
                 }
             }
 
@@ -424,6 +426,20 @@ Bubble {
                         color: Lithic.fg3
                     }
                 }
+            }
+            // who gave it, as under an answer about selected text
+            Text2 {
+                id: signature
+                readonly property var names: root.page && !working.visible && !root.tight ? [String(root.page.modelName || ""), String(root.page.providerName || "")] : ["", ""]
+                visible: names[0] !== ""
+                width: parent.width
+                horizontalAlignment: Text.AlignLeft
+                text: visible ? "<b>" + Answer.escape(names[0]) + "</b>" + (names[1] !== "" && names[1] !== names[0] ? " · " + Answer.escape(names[1]) : "") : ""
+                textFormat: Text.StyledText
+                px: 12
+                color: Lithic.fg3
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
             }
         }
     }

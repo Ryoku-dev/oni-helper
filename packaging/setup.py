@@ -72,7 +72,12 @@ def apply(install, add_shortcuts, no_start):
     if not install and not RECEIPT.exists():
         return
     old = json.loads(RECEIPT.read_text()) if RECEIPT.exists() else {}
-    owned = {HOME / name: value for name, value in old.get("files", {}).items()}
+    # "writing" holds what installs that were cut off had begun to put in place
+    begun = old.get("writing", [])
+    owned = {}
+    for part in [old.get("files", {}), *begun]:
+        for name, value in part.items():
+            owned.setdefault(HOME / name, set()).add(value)
     owner(UNIT, "the Oni Helper service file")
     want_binds = install and (add_shortcuts or bool(old.get("shortcuts")))
     files = {}
@@ -119,8 +124,8 @@ def apply(install, add_shortcuts, no_start):
                 if parent.is_symlink():
                     raise SystemExit(f"Refusing to install through a symbolic link at {parent}")
         check_file(path)
-        # an install cut off half way left some of these very files and the old record
-        if path.exists() and path.read_bytes() != files.get(path) and digest(path.read_bytes()) != owned.get(path):
+        # an install from before "writing" that was cut off left some of these very files
+        if path.exists() and path.read_bytes() != files.get(path) and digest(path.read_bytes()) not in owned.get(path, ()):
             raise SystemExit(f"Refusing to overwrite an unrecognized or edited file at {path}")
     binds = bind_shortcuts(old, asked=add_shortcuts) if want_binds else []
     if not install:
@@ -130,12 +135,15 @@ def apply(install, add_shortcuts, no_start):
         run(sys.executable, ROOT / "browser/register.py", "cleanup")
         if not no_start:
             run("systemctl", "--user", "disable", "--now", UNIT.name)
+    new = {str(path.relative_to(HOME)): digest(data) for path, data in files.items()}
+    if install:
+        write(RECEIPT, json.dumps({**old, "writing": [*begun, new]}, indent=2).encode(), 0o600)
     for path, data in files.items():
         write(path, data, 0o755 if path in (BINARY, REMOVE) else 0o644)
     for path in owned.keys() - files.keys():
         path.unlink(missing_ok=True)
     if install:
-        record = {"files": {str(path.relative_to(HOME)): digest(data) for path, data in files.items()},
+        record = {"files": new,
                   "shortcuts": binds, "revision": revision(),
                   # Ryoni's own copy, which the service may renew from Ryoni
                   "bundled": PREBUILT.is_file() and (ROOT / "REVISION").is_file()}

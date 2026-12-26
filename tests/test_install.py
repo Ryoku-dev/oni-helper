@@ -155,6 +155,27 @@ binds {{
         self.ui.write_text("mine")
         self.assertIn("edited file", self.invoke("--no-start", fail=True))
 
+    def test_a_version_after_one_that_was_cut_off_is_installed(self):
+        # B stops after some files, and the person gets C before B is ever tried again
+        self.invoke("--no-start")
+        receipt = self.ui.parents[1] / ".install.json"
+        code = ("import sys; sys.path.insert(0, %r); sys.argv = ['setup.py', 'install', '--no-start']\n"
+                "import setup\nfrom pathlib import Path\nread, put, left = Path.read_bytes, setup.write, [%d]\n"
+                "Path.read_bytes = lambda p: read(p) + (b'\\n// B' if p.suffix == '.qml' and str(p).startswith(%r) else b'')\n"
+                "def write(*args):\n    left[0] -= 1\n    if left[0] < 0: raise SystemExit('power cut')\n    put(*args)\n"
+                "setup.write = write\nsetup.apply(True, False, True)")
+        for writes in (30, 45):
+            cut = subprocess.run([sys.executable, "-c", code % (str(ROOT / "packaging"), writes, str(ROOT / "ui"))],
+                                 env=self.env, capture_output=True, text=True)
+            self.assertIn("power cut", cut.stderr)
+        qml = [p for p in self.ui.parent.rglob("*.qml") if p.read_bytes().endswith(b"// B")]
+        self.assertTrue(qml, "the cut came before any file of B")
+        self.invoke("--no-start")
+        self.assertNotIn("writing", json.loads(receipt.read_text()))
+        self.assertFalse([p for p in qml if p.read_bytes().endswith(b"// B")])
+        self.ui.write_text("mine")
+        self.assertIn("edited file", self.invoke("--no-start", fail=True))
+
     def test_a_prebuilt_copy_without_a_revision_file_still_names_the_commit(self):
         # Ryoni compares this record with the bundle it carries. A blank one
         # makes it run the installer again at every start.

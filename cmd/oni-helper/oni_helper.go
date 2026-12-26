@@ -121,8 +121,16 @@ type oniHelperStatus struct {
 	Fix       string `json:"fix"`
 	FixAction string `json:"fixAction"`
 	Model     string `json:"model"`
+	// Instead takes typed questions while the person has no Ember and chose no
+	// model. It is never saved, and the field shows its name first.
+	Instead *oniHelperModel `json:"instead,omitempty"`
 
 	wire.HelperLeft
+}
+
+type oniHelperModel struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type oniHelperSpeak struct {
@@ -397,6 +405,9 @@ func (h *oniHelper) configure(oniOn bool, raw json.RawMessage) {
 	// Ryoni's page starts over, as the old thread was not asked about it.
 	reset := changed && s.Target != h.soft
 	h.soft = gate.Target{}
+	if changed {
+		h.frame.Status.Instead = nil
+	}
 	browserOff := !s.browserOn() && h.settings.browserOn()
 	if h.on != on || reset || browserOff {
 		h.epoch++

@@ -103,6 +103,16 @@ func Ryoni(t Target) *Gate {
 	return g
 }
 
+const (
+	noAccount = "Sign in to use Ember"
+	noPlan    = "Ember needs a Ryoku Ember plan"
+	noCountry = "Ember isn’t available in your country yet."
+)
+
+// NoEmber: the person has none, unlike one whose month is used up or whose
+// account could not be read.
+func NoEmber(why string) bool { return why == noAccount || why == noPlan || why == noCountry }
+
 // Account keys can exist without a plan. Use the Hub's public status,
 // never the key command, to tell whether Ember can take a question.
 func (g *Gate) EmberStatus(ctx context.Context) (why, action string) {
@@ -147,13 +157,13 @@ func (g *Gate) EmberUsage(ctx context.Context) (why, action string, left wire.He
 		case "free_asks_paused":
 			return "Free asks are used up for everyone right now. Choose another model.", "", left
 		case "unsupported_country":
-			return "Ember isn’t available in your country yet.", "", left
+			return noCountry, "", left
 		case "account_on_hold":
 			return "This account is on hold. Write to contact@ryoku.dev.", "", left
 		case "consent_required":
 			return "Accept the current Account terms to use Ember", "ember-account", left
 		case "not_entitled":
-			return "Ember needs a Ryoku Ember plan", "ember-plan", left
+			return noPlan, "ember-plan", left
 		}
 	}
 	var account struct {
@@ -162,10 +172,10 @@ func (g *Gate) EmberUsage(ctx context.Context) (why, action string, left wire.He
 	}
 	if read(&account, "account", "status") {
 		if account.State == "signed_out" {
-			return "Sign in to use Ember", "ember-sign-in", left
+			return noAccount, "ember-sign-in", left
 		}
 		if account.State == "signed_in" && account.Ember.Entitlement != nil && !*account.Ember.Entitlement {
-			return "Ember needs a Ryoku Ember plan", "ember-plan", left
+			return noPlan, "ember-plan", left
 		}
 	}
 	return "Could not check Ryoku Ember. Try again.", "", left

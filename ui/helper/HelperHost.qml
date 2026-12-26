@@ -562,6 +562,7 @@ PanelWindow {
         const want = h.surface;
         if (fresh) {
             win.ring = h.frame.keyboard === true;
+            win.pressed = false;
             win.expectPage = -1;
             if (want === "pill") {
                 // a new selection: the pill; a pinned window stays
@@ -608,8 +609,9 @@ PanelWindow {
     function run(id, from, extra) {
         win.job = null;
         // the model cannot answer: say why in place, with another model one
-        // step away, never a silent switch
-        if (win.helper.status.ready === false) {
+        // step away, never a silent switch. A typed question had the name in sight
+        if (win.helper.status.ready === false && !(win.standIn && extra && extra.prompt)) {
+            win.pressed = true;
             win.closeMenu();
             if (win.pillUp) win.origin = "pill";
             win.unfold("composer", from);
@@ -689,7 +691,11 @@ PanelWindow {
         win.unfold("dict", from);
         win.takeKeys();
     }
-    readonly property string modelName: win.helper.status.ready === false
+    // a model that may take typed questions while there is no Ember
+    readonly property bool standIn: !!win.helper.status.instead
+    // the box stands here for a one-press action, which only the chosen model may answer
+    property bool pressed: false
+    readonly property string modelName: win.helper.status.ready === false && !win.standIn
         ? I18n.tr("Choose a model") : String(win.helper.modelNow.name || win.helper.status.model)
     function rememberDraft() {
         const it = stageLoader.item;
@@ -995,6 +1001,7 @@ PanelWindow {
             open: win.menuOwner === "pill" ? (win.menu === "lang" ? "translate:list" : win.menu) : ""
             onMark: {
                 win.job = null;
+                win.pressed = false;
                 win.closeMenu();
                 win.origin = "pill";
                 win.context = { screen: false, copied: false };
@@ -1229,7 +1236,7 @@ PanelWindow {
             voice: String(win.helper.speak.voice || "")
             context: win.contextChips
             harness: String(win.helper.frame.harness || "")
-            setup: win.helper.status.ready === false ? String(win.helper.status.why || win.modelName) : ""
+            setup: win.helper.status.ready === false && (win.pressed || !win.standIn) ? String(win.helper.status.why || win.modelName) : ""
             fix: String(win.helper.status.fixAction || "")
             modelName: win.modelName
             oniModel: !!win.helper.modelNow.oni

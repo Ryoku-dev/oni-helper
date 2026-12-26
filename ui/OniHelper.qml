@@ -28,7 +28,8 @@ Scope {
     readonly property var status: oni.frame.status || ({ ready: true })
     readonly property var speak: oni.frame.speak || ({ state: "idle" })
     readonly property var models: oni.frame.models || []
-    readonly property string model: String(oni.frame.model || "")
+    // without Ember and with none chosen, the one that takes typed questions meanwhile
+    readonly property string model: String(oni.status.instead ? oni.status.instead.id : oni.frame.model || "")
 
     // what outlives one window: kept here, the window reads it
     property var drafts: ({})
@@ -149,7 +150,7 @@ Scope {
 
     // the model menu: Ryoni's list in groups; without one, the current model
     readonly property var modelGroups: Models.groups(oni.models.length ? oni.models
-        : [{ id: oni.model, name: String(oni.status.model || I18n.tr("Current model")), group: "chosen" }], oni.model, I18n.tr)
+        : [{ id: oni.model, name: String((oni.status.instead || {}).name || oni.status.model || I18n.tr("Current model")), group: "chosen" }], oni.model, I18n.tr)
     readonly property var modelNow: {
         for (let g = 0; g < oni.modelGroups.length; g++)
             for (let r = 0; r < oni.modelGroups[g].rows.length; r++)

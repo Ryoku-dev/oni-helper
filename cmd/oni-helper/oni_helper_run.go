@@ -373,6 +373,11 @@ func (h *oniHelper) beginPageLocked(args oniHelperRunArgs, title string, turn in
 	if args.Regenerate {
 		page.pick = args.Model
 	}
+	// only words the person typed below the model's name; a one-press action
+	// stays with Ember and its reason
+	if m := h.frame.Status.Instead; m != nil && args.Model == "" && args.Prompt != "" {
+		args.Model = m.ID
+	}
 	h.frame.Pages = append(h.frame.Pages, page)
 	index := len(h.frame.Pages) - 1
 	h.frame.Page = index
@@ -606,6 +611,9 @@ func (h *oniHelper) reloadMenu(epoch uint64) {
 		h.frame.Models = append(json.RawMessage(nil), trimmed...)
 	}
 	if statusErr == nil && json.Unmarshal(statusOut, &status) == nil {
+		if h.settings.Target == (gate.Target{}) && gate.NoEmber(status.Why) {
+			status.Instead = oniReadyModel(h.frame.Models)
+		}
 		h.frame.Status = status
 	}
 	var apps []gate.App
@@ -613,6 +621,25 @@ func (h *oniHelper) reloadMenu(epoch uint64) {
 		h.apps = apps
 	}
 	h.publishLocked()
+}
+
+// oniReadyModel is the first default nothing speaks against: Ryoni Auto, then
+// the one Pi or OMP uses itself.
+func oniReadyModel(raw json.RawMessage) *oniHelperModel {
+	var rows []struct {
+		oniHelperModel
+		Default bool   `json:"default"`
+		Why     string `json:"why"`
+	}
+	if json.Unmarshal(raw, &rows) != nil {
+		return nil
+	}
+	for _, row := range rows {
+		if row.Default && row.Why == "" && row.ID != "" {
+			return &row.oniHelperModel
+		}
+	}
+	return nil
 }
 
 // keep keeps the selection (or text) as a local excerpt.

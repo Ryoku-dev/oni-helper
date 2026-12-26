@@ -203,6 +203,19 @@ ShellRoot {
                 if (!win || win.view !== "composer") return;
                 test.check(win.setupLine === "Sign in to use Ember",
                     "the composer hid the reason Oni cannot answer: " + win.setupLine);
+                test.frame(8, "composer", "", {}, { ready: false, why: "Sign in to use Ember", instead: { id: "ryoni/pool/auto", name: "Ryoni Auto" } });
+                break;
+            case 14:
+                // a ready model takes typed questions, under its own name
+                test.check(win.view === "composer" && win.setupLine === "" && win.modelName === "Ryoni Auto",
+                    "the box is not ready to type: " + win.setupLine + " / " + win.modelName);
+                // a one-press action would send before the name was read
+                win.run("explain", win.stageTo, {});
+                test.check(win.view === "composer" && win.setupLine === "Sign in to use Ember", "a one-press action went past the reason");
+                test.frame(9, "composer", "", {}, { ready: false, why: "Sign in to use Ember", instead: { id: "ryoni/pool/auto", name: "Ryoni Auto" } });
+                test.check(win.setupLine === "", "the reason of the last press stays");
+                win.run("ask", win.stageTo, { prompt: "What is this?" });
+                test.check(win.view === "window", "a typed question was not sent");
                 console.log("Oni motion passed", Lithic.design);
                 Qt.quit();
                 break;

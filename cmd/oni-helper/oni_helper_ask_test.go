@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -19,7 +20,7 @@ const askEngineScript = `#!/bin/sh
 dir=$(dirname "$0")
 case "$2" in
 apps) printf '[{"id":"settings","name":"Settings","oni":"lightbulb","window":"ryoku-hub","command":["%s/app"]},{"id":"files","name":"Ryofiles","oni":"cat","window":"ryofiles","command":["%s/app"],"noContext":true}]\n' "$dir" "$dir"; exit 0 ;;
-models) echo '[]'; exit 0 ;;
+models) cat "$dir/models" 2>/dev/null || echo '[]'; exit 0 ;;
 esac
 n=$(ls "$dir" | grep -c '^in-')
 cat > "$dir/in-$n"
@@ -77,6 +78,18 @@ func (f askFake) set(t *testing.T, name, value string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(f.dir, name), []byte(value), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// sent is what each model call was given, oldest first.
+func (f askFake) sent(t *testing.T) (all []string) {
+	t.Helper()
+	for i := 0; ; i++ {
+		body := f.read("in-" + strconv.Itoa(i))
+		if body == "" {
+			return all
+		}
+		all = append(all, body)
 	}
 }
 
@@ -192,6 +205,89 @@ func TestAskTellsWhereTheWindowIs(t *testing.T) {
 	ext.screen = ext.window
 	if got := h.extentsAnchor(win, ext); got.Rect == nil || got.Within != nil {
 		t.Fatalf("selected text: %+v %+v", got.Rect, got.Within)
+	}
+}
+
+// Without Ember and with no model chosen, a typed question goes to the ready
+// model whose name the box shows. A one-press action names none, so nothing of
+// the selection may leave.
+func TestWithoutEmberATypedQuestionGoesToAReadyModel(t *testing.T) {
+	hub := func(t *testing.T, f askFake, state string) {
+		body := "#!/bin/sh\ncase \"$*\" in\n*ember*) echo '{\"connected\":" + state + "}' ;;\n*) echo '{\"state\":\"signed_out\"}' ;;\nesac\n"
+		if err := os.WriteFile(filepath.Join(f.dir, "ryoku-hub"), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const auto = `{"harness":"ryoni","provider":"pool","model":"auto","name":"Ryoni Auto","group":"ryoni","default":true,"why":%s}`
+	const ember = `{"harness":"ryoni","provider":"ember","model":"ember","name":"Ryoku Ember","group":"ember"}`
+	const pi = `{"harness":"pi","provider":"acme","model":"big","name":"Big","group":"pi"},{"harness":"pi","provider":"acme","model":"small","name":"Small","group":"pi","default":true}`
+	list := func(why string) string {
+		return "[" + strings.Replace(auto, "%s", why, 1) + "," + ember + "," + pi + "]"
+	}
+	reload := func(h *oniHelper) *oniHelperModel {
+		h.mu.Lock()
+		epoch := h.epoch
+		h.mu.Unlock()
+		h.reloadMenu(epoch)
+		return oniHelperTopicFrame(t, h).Status.Instead
+	}
+	for _, c := range []struct{ name, models, ember, saved, want string }{
+		{"auto first", list(`""`), "false", "", "ryoni/pool/auto"},
+		{"then the default of Pi", list(`"Connect a free provider in Ryoni"`), "false", "", "pi/acme/small"},
+		{"nothing ready", "[" + ember + "]", "false", "", ""},
+		{"Ember works", list(`""`), `true,"active":true`, "", ""},
+		{"the month is used up", list(`""`), `true,"reason":"limit_reached"`, "", ""},
+		{"no plan", list(`""`), `true,"reason":"not_entitled"`, "", "ryoni/pool/auto"},
+		{"the person chose Ember", list(`""`), "false", `{"harness":"ryoni","provider":"ember","model":"ember"}`, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, h, fake := newAskTest(t)
+			fake.set(t, "models", c.models)
+			hub(t, fake, c.ember)
+			if c.saved != "" {
+				if err := d.settings.patch("oni.helper.target", json.RawMessage(c.saved)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := ""
+			if m := reload(h); m != nil {
+				got = m.ID
+			}
+			if got != c.want {
+				t.Fatalf("instead %q, want %q", got, c.want)
+			}
+		})
+	}
+
+	d, h, fake := newAskTest(t)
+	fake.set(t, "models", list(`""`))
+	fake.set(t, "mode", "words")
+	hub(t, fake, "false")
+	h.focused = func() oniHelperWindow { return oniHelperWindow{App: "org.example.Editor", Output: "DP-1"} }
+	h.readText = func(bool) (string, error) { return "a private sentence", nil }
+	if _, err := oniHelperCall(t, d, "toggle", ""); err != nil {
+		t.Fatal(err)
+	}
+	reload(h)
+	if _, err := oniHelperCall(t, d, "run", `{"action":"explain"}`); err != nil {
+		t.Fatal(err)
+	}
+	oniHelperWaitFrame(t, h, "the one-press action's end", func(f oniHelperFrame) bool { return askPage(f).State == "error" || askPage(f).State == "done" })
+	for _, sent := range fake.sent(t) {
+		if !strings.Contains(sent, `"provider":"ember"`) {
+			t.Fatalf("a one-press action went to a model nobody saw: %s", sent)
+		}
+	}
+	if _, err := oniHelperCall(t, d, "run", `{"action":"ask","prompt":"What is this?"}`); err != nil {
+		t.Fatal(err)
+	}
+	oniHelperWaitFrame(t, h, "the typed question's answer", func(f oniHelperFrame) bool { return askPage(f).State == "done" })
+	sent := fake.sent(t)
+	if last := sent[len(sent)-1]; !strings.Contains(last, `"model":"auto"`) || !strings.Contains(last, "private sentence") {
+		t.Fatalf("typed question: %s", last)
+	}
+	if saved := d.settings.read("oni.helper.target"); saved != nil {
+		t.Fatalf("the ready model was saved: %v", saved)
 	}
 }
 

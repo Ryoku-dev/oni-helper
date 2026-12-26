@@ -289,6 +289,21 @@ ShellRoot {
                 break;
             case 38:
                 test.check(job.wanted <= job.height, "the result and put back do not fit: " + job.wanted + " in " + job.height);
+                // off the pointer, which rests in the middle of this screen
+                Tokens.uiScales = {};
+                win.winX = 0;
+                win.winY = 0;
+                test.check(!win.keysLent, "a listed plan gave the keyboard away as it ended");
+                test.planned("working", {}, Object.assign({}, test.plan, { drawn: true }));
+                break;
+            case 39: case 40:
+                break;
+            case 41:
+                win.keysLent = false;
+                test.planned("done", { said: "12 files renamed" }, Object.assign({}, test.plan, { drawn: true }));
+                break;
+            case 42:
+                test.check(win.keysLent, "the app's window, where Undo is, does not get the keyboard back");
                 console.log("Oni job passed");
                 Qt.quit();
             }

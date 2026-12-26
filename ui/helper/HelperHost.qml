@@ -111,6 +111,9 @@ PanelWindow {
     // the pointer left a staying job for the app: the keyboard goes with it
     property bool keysLent: false
     onStaysChanged: if (win.stays) win.keysLent = false
+    // a plan drawn in the app's window ends there, where its own Undo is: a pointer
+    // that never was over the bubble cannot leave it to hand the keyboard back
+    onJobStageChanged: if (["done", "failed", "undone"].indexOf(win.jobStage) >= 0 && win.shown.plan.drawn && !overJob.hovered) win.keysLent = true
 
     // ── what shows
     property string view: ""                 // pill | composer | window | dict | shrunk
@@ -997,6 +1000,7 @@ PanelWindow {
                 sourceComponent: win.view === "composer" ? composerC : win.view === "window" ? (win.job ? jobC : windowC) : win.view === "dict" ? dictC : null
                 opacity: 1 - compact.opacity
                 HoverHandler {
+                    id: overJob
                     enabled: win.stays
                     onHoveredChanged: win.keysLent = !hovered
                 }

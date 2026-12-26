@@ -58,6 +58,8 @@ Bubble {
     readonly property real wanted: Math.round(head.height + col.height + foot.height + Math.round(8 * root.s))
     width: Math.round(440 * root.s)
     height: Math.min(root.wanted, root.maxHeight)
+    // a small screen with large text: what is only said beside the plan gives its room to the rows
+    readonly property bool tight: root.stage === "plan" && root.maxHeight < Math.round(480 * root.s)
 
     readonly property var order: {
         let out = [];
@@ -265,7 +267,7 @@ Bubble {
 
             // the model's words: quiet above a plan, the answer without one
             Text2 {
-                visible: !!root.plan && root.stage !== "undone" && root.words !== ""
+                visible: !!root.plan && root.stage !== "undone" && root.words !== "" && !root.tight
                 width: parent.width
                 horizontalAlignment: Text.AlignLeft
                 text: root.words.trim()
@@ -540,7 +542,7 @@ Bubble {
             onSend: text => root.followup(text)
         }
         Text2 {
-            visible: root.leftLine !== ""
+            visible: root.leftLine !== "" && !root.tight
             x: Math.round(6 * root.s)
             width: parent.width - 2 * x
             horizontalAlignment: Text.AlignLeft

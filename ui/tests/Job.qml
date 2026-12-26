@@ -275,6 +275,7 @@ ShellRoot {
                 const bottom = item => item.mapToItem(job, 0, item.height).y;
                 test.check(job.height <= win.tall && win.stageBox.y + win.stageBox.height <= win.tall, "taller than the screen");
                 test.check(bottom(job.rows) <= job.height - 100, "the rows run under the buttons: " + bottom(job.rows) + " of " + job.height);
+                test.check(job.rows.view.height >= Math.min(job.rows.view.contentHeight, 90 * win.s), "too few rows in view: " + job.rows.view.height + " of " + job.rows.view.contentHeight);
                 test.check(test.seen(root, "2 files stay as they are."), "no warning");
                 test.planned("undone", { said: "Put back" });
                 break;

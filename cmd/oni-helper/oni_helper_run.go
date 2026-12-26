@@ -495,9 +495,11 @@ func (h *oniHelper) applyEvent(gen uint64, event oniHelperRunEvent) bool {
 
 	}
 	epoch := h.epoch
+	// the answer took one of the free asks the window counts
+	counted := ended && h.frame.Status.Asks != nil
 	h.publishLocked()
 	h.mu.Unlock()
-	if errored {
+	if errored || counted {
 		h.background(func() { h.refreshStatus(epoch, gen) })
 	}
 	return ended

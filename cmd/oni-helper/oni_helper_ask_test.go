@@ -51,6 +51,8 @@ apply)
 	lying) echo '{"ok":true,"said":"Done","undo":"r_1"}'; exit 1 ;;
 	long) printf '{"ok":true,"said":"'; head -c 100000 /dev/zero | tr '\0' x; echo '","undo":"r_long"}' ;;
 	forgot) echo '{"ok":true,"said":"Bar hidden","undo":"r_1"}' ;;
+	named) printf '{"ok":true,"said":"Moved to %s/Pictures and /run/media/marta/STICK","undo":"r_1"}\n' "$HOME" ;;
+	denied) printf '{"ok":false,"code":"failed","said":"Not changed: open %s/x: denied","undo":""}\n' "$HOME"; exit 1 ;;
 	control) printf '{"ok":true,"said":"Done\\u001b[2J","undo":"r_c"}\n' ;;
 	huge) head -c 200000 /dev/zero | tr '\0' x; echo ;;
 	slow) trap 'echo "{\"ok\":false,\"code\":\"failed\",\"said\":\"Stopped halfway.\",\"undo\":\"r_half\"}"; exit 1' TERM
@@ -59,6 +61,7 @@ apply)
 	*) echo '{"ok":true,"said":"Bar hidden","undo":"r_1"}' ;;
 	esac ;;
 undo)
+	[ "$mode" = stuck ] && { echo '{"ok":false,"code":"failed","said":"Settings did not open.","undo":"r_1"}'; exit 1; }
 	[ "$mode" = forgot ] && { echo '{"ok":false,"code":"gone","said":"This cannot be put back any more.","undo":""}'; exit 1; }
 	echo '{"ok":true,"said":"Put back","undo":""}' ;;
 esac
@@ -545,4 +548,52 @@ func TestAskPutBackOutlivesTheWindow(t *testing.T) {
 	}
 	fake.set(t, "go", "")
 	offered("still working")
+}
+
+func TestAskPutBackThatFailsIsOfferedAgain(t *testing.T) {
+	d, h, fake := newAskTest(t)
+	askPlanned(t, d, h)
+	decide(t, d, true)
+	askState(t, h, "done")
+	h.dismiss()
+	oniHelperWaitFrame(t, h, "offered", func(f oniHelperFrame) bool { return f.PutBack })
+	fake.set(t, "apply", "stuck")
+	if _, err := oniHelperCall(t, d, "undo", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	oniHelperWaitFrame(t, h, "offered again", func(f oniHelperFrame) bool {
+		return f.PutBack && f.Undo && f.Notice == "Settings did not open."
+	})
+	fake.set(t, "apply", "")
+	if _, err := oniHelperCall(t, d, "undo", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	oniHelperWaitFrame(t, h, "put back", func(f oniHelperFrame) bool { return f.Notice == "Put back" && !f.Undo })
+}
+
+// The person reads the app's own words; the model never gets the account's name.
+func TestAskNamesNoAccountToTheModel(t *testing.T) {
+	for mode, want := range map[string]string{"named": "Moved to ~/Pictures and /run/media/…/STICK", "denied": "only in part"} {
+		t.Run(mode, func(t *testing.T) {
+			d, h, fake := newAskTest(t)
+			home := filepath.Join(t.TempDir(), "marta")
+			t.Setenv("HOME", home)
+			fake.set(t, "apply", mode)
+			askPlanned(t, d, h)
+			decide(t, d, true)
+			state := map[string]string{"named": "done", "denied": "failed"}[mode]
+			if said := askState(t, h, state).Said; !strings.Contains(said, home) {
+				t.Fatalf("the person should read the app's words: %q", said)
+			}
+			fake.set(t, "mode", "words")
+			if _, err := oniHelperCall(t, d, "followup", `{"prompt":"and the dock?"}`); err != nil {
+				t.Fatal(err)
+			}
+			fake.waitFor(t, "in-1", "and the dock?")
+			sent := fake.read("in-1")
+			if !strings.Contains(sent, want) || strings.Contains(sent, "marta") {
+				t.Fatalf("sent to the model: %s", sent)
+			}
+		})
+	}
 }

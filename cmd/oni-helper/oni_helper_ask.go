@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -401,18 +404,22 @@ func (h *oniHelper) runJobLocked(app gate.App, verb, id, plan, thread string) {
 }
 
 func (h *oniHelper) endJobLocked(app gate.App, verb, plan, thread string, result oniAppResult) {
+	// why something failed is for the person: such words can hold paths and names
 	switch {
+	case verb == "apply" && result.OK:
+		h.noteLocked(thread, "The person said yes. "+oniNameless(result.Said))
 	case verb == "apply":
-		h.noteLocked(thread, "The person said yes. "+result.Said)
+		h.noteLocked(thread, "The person said yes, but it did not work, or only in part. The app told the person why. Look again before you say what is true now.")
 	case result.OK:
-		h.noteLocked(thread, "The person had it put back. "+result.Said)
+		h.noteLocked(thread, "The person had it put back. "+oniNameless(result.Said))
 	}
 	if !h.on {
 		return
 	}
 	page := h.planPageLocked(plan)
 	if page == nil {
-		if verb == "apply" && result.Undo != "" {
+		// a put back that failed is offered again with the receipt the app still takes
+		if result.Undo != "" {
 			h.offerUndoLocked(app, result.Undo, result.Said)
 		} else {
 			h.setNoticeLocked(result.Said)
@@ -435,6 +442,18 @@ func (h *oniHelper) endJobLocked(app gate.App, verb, plan, thread string, result
 		h.leaveJobsLocked()()
 	}
 	h.publishLocked()
+}
+
+// oniNameless takes the account's name out of a line the model will read: the home
+// folder is "~", and a folder named after the account, as drives have, is "…".
+func oniNameless(line string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || len(home) < 2 {
+		return line
+	}
+	line = strings.ReplaceAll(line, home, "~")
+	name := regexp.QuoteMeta(filepath.Base(home))
+	return regexp.MustCompile(`/`+name+`(/|\b)`).ReplaceAllString(line, "/…$1")
 }
 
 // oniRunApp runs one of the app's verbs, with the id as one argument, and reads

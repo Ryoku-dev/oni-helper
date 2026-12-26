@@ -9,7 +9,8 @@ import (
 
 type Window struct {
 	ID, AppID, Title, Workspace, Output string
-	Pid, FocusOrder, X, Y               int
+	Pid, FocusOrder                     int
+	X, Y, Width, Height                 int
 	Placed                              bool
 }
 type Output struct {

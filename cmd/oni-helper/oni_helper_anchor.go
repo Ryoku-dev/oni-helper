@@ -101,7 +101,7 @@ func oniHelperWindowFromState(state wm.Snapshot) oniHelperWindow {
 			continue
 		}
 		if pid > 0 && w.Pid == pid {
-			return oniHelperWindow{ID: w.ID, App: w.AppID, Title: w.Title, Pid: pid, Output: w.Output, X: w.X, Y: w.Y, Placed: w.Placed}
+			return oniHelperWindow{ID: w.ID, App: w.AppID, Title: w.Title, Pid: pid, Output: w.Output, X: w.X, Y: w.Y, Width: w.Width, Height: w.Height, Placed: w.Placed}
 		}
 		// A compositor can report the browser class without a usable PID.
 		// Keep it for the exclusion check, not for accessibility or write-back.

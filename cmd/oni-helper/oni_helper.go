@@ -60,6 +60,8 @@ type oniHelperAnchor struct {
 	Rect   *oniHelperRect `json:"rect"`
 	Kind   string         `json:"kind"`
 	Up     bool           `json:"up"`
+	// The app's window, for a bubble opened from its Ask button.
+	Within *oniHelperRect `json:"within,omitempty"`
 }
 
 type oniHelperSelection struct {
@@ -290,6 +292,8 @@ type oniHelperWindow struct {
 	Pid    int
 	Output string
 	X, Y   int
+	Width  int
+	Height int
 	Placed bool
 }
 

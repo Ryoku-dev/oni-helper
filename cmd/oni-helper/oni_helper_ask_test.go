@@ -10,6 +10,7 @@ import (
 
 	"ryoku/oni/internal/engine"
 	"ryoku/oni/internal/gate"
+	"ryoku/oni/internal/wm"
 )
 
 // A fake Ryoni engine and a fake app command. "mode" picks what the engine
@@ -152,6 +153,45 @@ func decide(t *testing.T, d *daemon, yes bool) {
 	body, _ := json.Marshal(map[string]any{"plan": "p_1", "yes": yes})
 	if _, err := oniHelperCall(t, d, "decide", string(body)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The bubble lines up with the button inside the app's window, so the UI has to
+// know where that window is. Selected text and an unplaced window have none.
+func TestAskTellsWhereTheWindowIs(t *testing.T) {
+	d, h, _ := newAskTest(t)
+	d.wmMu.Lock()
+	d.wmOutputs = []wm.Output{{Name: "DP-1", X: 1920, Width: 1920, Height: 1200, Scale: 1}}
+	d.wmMu.Unlock()
+	var state wm.Snapshot
+	if err := json.Unmarshal([]byte(`{"focusedOutput":"DP-1","outputs":[{"name":"DP-1","activeWorkspace":"1"}],"windows":[{"appId":"ryoku-hub","workspace":"1","output":"DP-1","pid":7,"x":2240,"y":200,"width":1280,"height":800,"placed":true}]}`), &state); err != nil {
+		t.Fatal(err)
+	}
+	win := oniHelperWindowFromState(state)
+	h.focused = func() oniHelperWindow { return win }
+	ask := func(context string) oniHelperAnchor {
+		if _, err := oniHelperCall(t, d, "ask", `{"app":"settings","context":`+context+`}`); err != nil {
+			t.Fatal(err)
+		}
+		return oniHelperTopicFrame(t, h).Anchor
+	}
+	button := `{"button":{"x":1192,"y":11,"w":36,"h":36}}`
+	got := ask(button)
+	if got.Rect == nil || got.Rect.X != 1512 || got.Within == nil || *got.Within != (oniHelperRect{X: 320, Y: 200, W: 1280, H: 800}) {
+		t.Fatalf("placed window: %+v %+v", got.Rect, got.Within)
+	}
+	if got := ask(`{}`); got.Within != nil {
+		t.Fatalf("no button: %+v", got.Within)
+	}
+	win.Placed = false
+	if got := ask(button); got.Within != nil {
+		t.Fatalf("unplaced window: %+v", got.Within)
+	}
+	win.Placed = true
+	ext := &oniTextExtents{window: oniHelperRect{X: 10, Y: 20, W: 50, H: 15}}
+	ext.screen = ext.window
+	if got := h.extentsAnchor(win, ext); got.Rect == nil || got.Within != nil {
+		t.Fatalf("selected text: %+v %+v", got.Rect, got.Within)
 	}
 }
 

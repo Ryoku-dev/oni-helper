@@ -110,13 +110,23 @@ function roomier(under, over, h, H, m, l) {
     return overlap(o, h, l) < overlap(u, h, l) ? o : u;
 }
 
+// An app's Ask in a window whose place is known lines up with its button, on
+// the side of the window the button is on, and stays inside the window. Any
+// other box, or one the window is too narrow for, is centred on the anchor.
+function lineUp(anchor, w, W, m) {
+    var r = anchor.rect, box = anchor.within;
+    if (!r || !box || w > box.w) return clampX(anchor.x - w / 2, w, W, m);
+    var x = r.x + r.w / 2 > box.x + box.w / 2 ? r.x + r.w - w : r.x;
+    return clampX(clamp(x, box.x, box.x + box.w - w), w, W, m);
+}
+
 // The composer from the shortcut with nothing selected: centred on
 // the pointer, its top 16 below it. Over a cut region (a rect with no
 // selection) it sits centred under the region, else above it, else clamped
 // over it.
 function atPointer(anchor, w, h, W, H, s) {
     var m = margin * s;
-    var x = clampX(anchor.x - w / 2, w, W, m);
+    var x = lineUp(anchor, w, W, m);
     if (anchor.reach > 0 && !anchor.rect) {
         var l = lines(anchor);
         var under = l.bottom + gap * s, over = l.top - gap * s - h;

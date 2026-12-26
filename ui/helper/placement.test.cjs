@@ -173,6 +173,31 @@ test('a note sits right under the window that made the choice', () => {
     assert.equal(P.note(null, 400, 48, W, H, 1), null);
 });
 
+// an app's Ask at 1512,211 (36 px) in a window of 1280 px at 320 on a wide screen, as Settings opens
+const within = { x: 320, y: 200, w: 1280, h: 800 }, asked = (x, box = within) => ({ x: x + 18, y: 247, rect: { x, y: 211, w: 36, h: 36 }, within: box });
+
+test("an app's bubble lines up with its button and stays inside the window", () => {
+    const x = (anchor, w = 504) => P.atPointer(anchor, w, 135, 1920, 1200, 1).x;
+    assert.equal(x(asked(1512)), 1548 - 504);
+    assert.equal(x(asked(340)), 340);
+    // just right of the middle the button's edge would push it out at the left of a small window
+    assert.equal(x(asked(700, { x: 440, y: 200, w: 520, h: 800 })), 440);
+    // a window narrower than the bubble, and one whose place nobody knows: centred, as before
+    assert.equal(x(asked(700, { x: 440, y: 200, w: 480, h: 800 })), 718 - 252);
+    assert.equal(x({ ...asked(1512), within: undefined }), 1530 - 252);
+    // selected text never lines up
+    assert.equal(x({ x: 1500, y: 300, rect: { x: 1400, y: 280, w: 100, h: 20 } }), 1500 - 252);
+});
+
+test("an app's bubble keeps the button's edge as it gets narrower or wider", () => {
+    assert.equal(P.hold(1044, 504, 440, asked(1512), 1920, 1), 1108);
+    assert.equal(P.hold(1108, 440, 380, asked(1512), 1920, 1), 1168);
+    assert.equal(P.hold(1168, 380, 440, asked(1512), 1920, 1), 1108);
+    assert.equal(P.hold(340, 504, 440, asked(340), 1920, 1), 340);
+    // centred: neither edge is nearer, so the left one stays, as before
+    assert.equal(P.hold(1278, 504, 440, { ...asked(1512), within: undefined }, 1920, 1), 1278);
+});
+
 test('a window that changes its width keeps the edge at its button', () => {
     // the button is near the right edge of the screen, then near the left
     assert.equal(P.hold(764, 504, 440, { x: 1240, y: 20 }, W, 1), 828);

@@ -167,7 +167,11 @@ func (h *oniHelper) askApp(id string, raw json.RawMessage) error {
 	if b := given.Button; b != nil && win.App == app.Window && b.X >= 0 && b.Y >= 0 && b.W > 0 && b.H > 0 && b.X < 1<<15 && b.Y < 1<<15 && b.W < 1<<12 && b.H < 1<<12 {
 		ext = &oniTextExtents{screen: *b, window: *b}
 	}
-	return h.presentAsk(epoch, ask, &oniAskState{app: app, context: raw}, h.extentsAnchor(win, ext))
+	anchor := h.extentsAnchor(win, ext)
+	if r := anchor.Rect; r != nil && ext != nil && win.Placed && win.Width > 0 {
+		anchor.Within = &oniHelperRect{X: r.X - ext.window.X, Y: r.Y - ext.window.Y, W: win.Width, H: win.Height}
+	}
+	return h.presentAsk(epoch, ask, &oniAskState{app: app, context: raw}, anchor)
 }
 
 // askFocused is the key pressed with nothing selected: it reports whether the

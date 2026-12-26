@@ -43,19 +43,21 @@ frame = {"on": True, "seq": 1, "surface": "composer",
 print(json.dumps({"frame": frame}), flush=True)
 # Setup must not send any question to an unconfigured harness.
 assert json.loads(input())["method"] == "oni.helper.dismiss"
-frame.update(seq=2, harness="pi", status={"ready": True, "model": "Example"})
+# a question goes out with the model the window names
+model = "pi/acme/example"
+frame.update(seq=2, harness="pi", model=model, status={"ready": True, "model": "Example"})
 print(json.dumps({"frame": frame}), flush=True)
 (home / "ready").touch()
 call = json.loads(input())
 assert call["method"] == "oni.helper.run"
-assert call["args"] == {"action": "ask", "prompt": "Hello Oni"}
+assert call["args"] == {"action": "ask", "prompt": "Hello Oni", "shown": model}
 print(json.dumps({"id": call["id"], "ok": True, "value": {"page": 0}}))
 frame.update(surface="window", selection={"mode": "write", "replace": True}, page=0, pages=[
     {"turn": 0, "action": "ask", "prompt": "Hello Oni", "state": "done", "text": "Hello!"}])
 print(json.dumps({"frame": frame}), flush=True)
 (home / "answered").touch()
 follow = json.loads(input())
-assert follow["method"] == "oni.helper.followup" and follow["args"] == {"prompt": "Shorter please"}, follow
+assert follow["method"] == "oni.helper.followup" and follow["args"] == {"prompt": "Shorter please", "shown": model}, follow
 print(json.dumps({"id": follow["id"], "ok": True, "value": {"page": 1}}))
 frame["pages"].append({"turn": 1, "action": "ask", "prompt": "Shorter please", "state": "done", "text": "Hi"})
 frame["page"] = 1
@@ -67,7 +69,7 @@ assert json.loads(input())["method"] == "oni.helper.dismiss"
 frame.update(surface="composer", seq=3, pages=[], selection={"mode": "read", "source": "browser", "hasImage": True})
 print(json.dumps({"frame": frame}), flush=True)
 call = json.loads(input())
-assert call["method"] == "oni.helper.run" and call["args"] == {"action": "ask", "prompt": "Describe", "imageSeq": 3}, call
+assert call["method"] == "oni.helper.run" and call["args"] == {"action": "ask", "prompt": "Describe", "imageSeq": 3, "shown": model}, call
 (home / "image-sent").touch()
 BRIDGE
 [[ $part != ask ]] || cp "$ui/tests/ask_bridge.py" "$tmp/oni-helper"
@@ -233,8 +235,8 @@ case $part in
 surfaces) # the compositor's exit code says nothing about a step that failed inside it
     [[ -f $tmp/surfaces-ran && ! -f $tmp/surfaces-failed ]] || { echo "Oni Helper on $compositor: failed:" "$(paste -sd, "$tmp/surfaces-failed" 2>/dev/null)" >&2; exit 1; }
     echo "Oni Helper on $compositor: motion, anchors, composer, title, fit and pins passed." ;;
-talk) [[ -f $tmp/image-sent ]]
+talk) [[ -f $tmp/image-sent ]] || { echo "Oni Helper on $compositor: failed: talk" >&2; grep -A4 Traceback "$tmp/output" >&2; exit 1; }
     echo "Oni Helper on $compositor: setup, question, follow-up, dismissal, reopen and image passed." ;;
-ask) [[ -f $tmp/asked-closed ]]
+ask) [[ -f $tmp/asked-closed ]] || { echo "Oni Helper on $compositor: failed: ask" >&2; grep -A4 Traceback "$tmp/output" >&2; exit 1; }
     echo "Oni Helper on $compositor: asking an app, from the box to put back, passed." ;;
 esac

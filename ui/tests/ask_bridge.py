@@ -8,7 +8,8 @@ assert sys.argv[1:] == ["ui"]
 if "UI_FIXTURE" in os.environ:
     sys.stdin.read()
     sys.exit()
-frame = {"on": True, "seq": 1, "surface": "composer", "keyboard": True,
+MODEL = "ryoni/ember/ember"
+frame = {"on": True, "seq": 1, "surface": "composer", "keyboard": True, "model": MODEL,
          "anchor": {"kind": "pointer", "x": 640, "y": 140, "output": "winit"},
          "status": {"ready": True, "model": "Ember", "usedPercent": 38},
          "ask": {"app": "settings", "name": "Settings", "oni": "lightbulb",
@@ -37,7 +38,7 @@ def mark(name):
 
 send()
 mark("asking")
-take("run", {"prompt": "Hide the bar"})
+take("run", {"prompt": "Hide the bar", "shown": MODEL})
 frame.update(surface="window", page=0, pages=[
     {"turn": 0, "action": "ask", "prompt": "Hide the bar", "state": "done", "text": "", "plan": plan}])
 send()
@@ -47,6 +48,6 @@ plan["state"] = "done"
 frame["pages"][0].update(said="The bar on DP-2 is off", undo=True)
 send()
 mark("applied")
-take("followup", {"prompt": "Thanks"})
+take("followup", {"prompt": "Thanks", "shown": MODEL})
 take("dismiss", {})
 mark("asked-closed")

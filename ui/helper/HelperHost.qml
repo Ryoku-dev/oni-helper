@@ -128,7 +128,8 @@ PanelWindow {
     Timer { id: reshaped; interval: 300 }
     onJobStageChanged: {
         reshaped.restart();
-        if (["done", "failed", "undone"].indexOf(win.jobStage) >= 0 && win.shown.plan.drawn && !overJob.hovered) {
+        // keysLent: the person is at work in the app already, and an end is no reason to take the keyboard from it
+        if (["done", "failed", "undone"].indexOf(win.jobStage) >= 0 && win.shown.plan.drawn && !overJob.hovered && !win.keysLent) {
             win.keep();
             win.leaving = true;
         }

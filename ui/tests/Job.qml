@@ -316,6 +316,16 @@ ShellRoot {
                 test.check(!win.keysLent, "a pointer that rests took the keyboard");
                 win.pointerAt(904, 600);
                 test.check(win.keysLent && !win.leaving && !win.catching, "a pointer on its way to the app's own Undo does not bring the keyboard");
+                test.planned("working", {}, Object.assign({}, test.plan, { drawn: true }));
+                break;
+            case 43: case 44:
+                break;
+            case 45:
+                win.lend();
+                test.planned("done", { said: "12 files renamed" }, Object.assign({}, test.plan, { drawn: true }));
+                break;
+            case 46:
+                test.check(win.keysLent && !win.leaving && !win.catching, "the end of a job took the keyboard from whoever works in the app");
                 console.log("Oni job passed");
                 Qt.quit();
             }

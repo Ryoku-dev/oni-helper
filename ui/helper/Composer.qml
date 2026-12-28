@@ -88,10 +88,15 @@ Bubble {
         input.text = value;
         input.cursorPosition = input.text.length;
     }
-    // the app's button may bring a question with it: put in the field, not sent
+    // the app's button may bring a question with it: put in the field, not sent. The Enter
+    // that opened the bubble, held or tapped twice, is no yes to a question nobody has read here
+    property real filledAt: 0
+    function sends(event) { return event.isAutoRepeat !== true && Date.now() - root.filledAt > 600; }
     onAskChanged: Qt.callLater(() => {
         // the box can be gone by now
-        if (root?.ask?.question) root.fill(root.ask.question);
+        if (!root?.ask?.question) return;
+        root.fill(root.ask.question);
+        root.filledAt = Date.now();
     })
     function focusInput() {
         if (root.onboarding) {
@@ -258,7 +263,7 @@ Bubble {
                 Keys.onPressed: event => {
                     const k = event.key;
                     if ((k === Qt.Key_Return || k === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
-                        root.submit();
+                        if (root.sends(event)) root.submit();
                         event.accepted = true;
                     } else if (root.quote && input.text.length === 0 && (k === Qt.Key_Down && !(event.modifiers & Qt.AltModifier) || k === Qt.Key_Slash)) {
                         root.openActions();

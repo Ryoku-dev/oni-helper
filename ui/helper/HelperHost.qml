@@ -1439,6 +1439,7 @@ PanelWindow {
             }
             onModel: win.openMenu("model", "window")
             onApps: win.openApps()
+            onAccount: action => win.openAccount(action)
             onDragBy: (dx, dy) => {
                 win.handled = true;
                 win.winX += dx;

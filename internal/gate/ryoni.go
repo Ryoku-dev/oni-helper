@@ -157,7 +157,11 @@ func (g *Gate) EmberUsage(ctx context.Context) (why, action string, left wire.He
 		case "limit_reached":
 			return "Ember’s usage limit has been reached.", "ember-account", left
 		case "free_asks_used":
-			return "This month’s free asks are used up. Get Ryoku Ember, or choose another model.", "ember-plan", left
+			// the window words this itself, with the time the next one comes back
+			if a := usage.Asks; a != nil && a.Left == 0 && a.Limit > 0 {
+				left.Asks = a
+			}
+			return "You have no free asks left. Get Ryoku Ember, or choose another model.", "ember-plan", left
 		case "free_asks_paused":
 			return "Free asks are used up for everyone right now. Choose another model.", "", left
 		case "unsupported_country":
@@ -202,7 +206,9 @@ func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (
 		Messages []message `json:"messages"`
 		Tools    any       `json:"tools,omitempty"`
 		Names    bool      `json:"names"`
-	}{Target{g.harness, g.provider, g.model}, encodeMessages(c.Messages), tools, true})
+		Ask      string    `json:"ask,omitempty"`
+		Credits  bool      `json:"credits,omitempty"`
+	}{Target{g.harness, g.provider, g.model}, encodeMessages(c.Messages), tools, true, c.Ask, c.Asks != nil})
 	if err != nil || len(raw) > 16<<20 {
 		return out, wire.NewError(wire.CodeTooLarge, "The question is too large for Ryoni.")
 	}
@@ -242,7 +248,7 @@ func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (
 		if c.From != nil {
 			c.From(out.ModelName, out.ProviderName)
 		}
-	})
+	}, c.Asks)
 	reader.Close()
 	if problem != nil && ctx.Err() == nil {
 		cancel()
@@ -311,7 +317,7 @@ func (a App) valid() bool {
 
 // readRyoni reads the engine's frames. step is nil outside an app's job, where
 // only words may come back. from hears who answers, in Ryoni's own words.
-func readRyoni(r io.Reader, delta func(string), step func(wire.HelperStep), from func(string)) (string, error) {
+func readRyoni(r io.Reader, delta func(string), step func(wire.HelperStep), from func(string), asks func(wire.HelperAsks)) (string, error) {
 	// Say what happened. The popup offers another model beside the words,
 	// so they never send the person to Ryoni's settings.
 	invalid := wire.NewError(wire.CodeUnavailable, "Ryoni sent a reply Oni Helper could not read.")
@@ -325,9 +331,17 @@ func readRyoni(r io.Reader, delta func(string), step func(wire.HelperStep), from
 			Done                           bool
 			Plan                           *wire.HelperPlan
 			Show                           *wire.HelperShow
+			Credits                        *wire.HelperAsks
 		}
 		if finished || json.Unmarshal(in.Bytes(), &part) != nil {
 			return "", invalid
+		}
+		if a := part.Credits; a != nil {
+			// a number that cannot be right is no reason to lose the answer
+			if asks != nil && a.Left >= 0 && a.Left <= a.Limit {
+				asks(*a)
+			}
+			continue
 		}
 		if part.From != "" {
 			// a name that cannot be shown is no reason to lose the answer

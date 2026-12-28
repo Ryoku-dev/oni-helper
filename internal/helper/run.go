@@ -2,7 +2,9 @@ package helper
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -35,6 +37,10 @@ type thread struct {
 	// messages are the system rule then user and assistant turns; the
 	// last user turn may be unanswered.
 	messages []llm.Message
+	// ask is the last question's id and answered whether its answer finished:
+	// only a Retry of an unfinished one is the same ask. Kept in memory only.
+	ask      string
+	answered bool
 	running  string // the run in progress, "" for none
 	last     string // the newest run
 	answer   string // the newest answer
@@ -128,9 +134,13 @@ func (s *Service) Run(args wire.HelperRunArgs, watch func(wire.HelperEvent)) (wi
 	r.cancel = cancel
 	s.runs[r.id] = r
 	t.running, t.last, t.used = r.id, r.id, s.o.Now()
+	if !args.Regenerate || t.answered || t.ask == "" {
+		t.ask = askID()
+	}
+	t.answered = false
 	s.touchLocked(t.id)
 	req := gate.Completion{
-		Model: model, Class: t.class, Messages: slices.Clone(t.messages), Conversation: "helper-" + t.id,
+		Model: model, Class: t.class, Messages: slices.Clone(t.messages), Conversation: "helper-" + t.id, Ask: t.ask,
 	}
 	if t.action.ID == wire.HelperActionTranslate {
 		if lang := threadLanguage(args, set); lang != "" && s.o.UsedLanguage != nil {
@@ -141,6 +151,14 @@ func (s *Service) Run(args wire.HelperRunArgs, watch func(wire.HelperEvent)) (wi
 	s.wg.Add(1)
 	go s.answer(ctx, r, req)
 	return wire.HelperRunResult{Run: r.id, Thread: t.id}, r.done, nil
+}
+
+// askID is a random UUID, version 4.
+func askID() string {
+	var b [16]byte
+	rand.Read(b[:])
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
 // threadLanguage is the language a translation runs in.
@@ -347,6 +365,10 @@ func (s *Service) answer(ctx context.Context, r *run, req gate.Completion) {
 		flush()
 		s.emit(r, wire.HelperEvent{Kind: wire.HelperEventStart, Model: label, ModelName: name, ProviderName: provider})
 	}
+	req.Asks = func(asks wire.HelperAsks) {
+		flush()
+		s.emit(r, wire.HelperEvent{Kind: wire.HelperEventCredits, Asks: &asks})
+	}
 	res, err := s.o.Gate.Complete(ctx, req, func(d string) {
 		mu.Lock()
 		pending.WriteString(d)
@@ -360,7 +382,7 @@ func (s *Service) answer(ctx context.Context, r *run, req gate.Completion) {
 	s.mu.Lock()
 	t := s.threads[r.thread]
 	if t != nil && t.running == r.id {
-		t.running = ""
+		t.running, t.answered = "", err == nil
 		// what the person decided is remembered even when the run then failed
 		if err == nil || len(t.notes) > 0 {
 			content := strings.TrimSpace(strings.Join(slices.Concat([]string{res.Text}, shown, t.notes), "\n"))

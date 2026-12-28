@@ -35,6 +35,9 @@ test("the allowance left is shown only when known and Ember can answer", () => {
     assert.equal(job.left({ ready: true, usedPercent: 93.1 }).percent, 6);
     assert.equal(job.left({ ready: true, usedPercent: 0 }).percent, 100);
     assert.deepEqual(job.left({ ready: true, asks: { limit: 20, left: 0 } }), { asks: 0, of: 20 });
+    // the last ask was just taken: the answer still running keeps saying so
+    assert.deepEqual(job.left({ ready: false, asks: { limit: 10, left: 0 } }, true), { asks: 0, of: 10 });
+    assert.equal(job.left({ ready: false, asks: { limit: 10, left: 0 } }), null);
     assert.equal(job.left({ ready: true }), null);
     assert.equal(job.left({ ready: false, usedPercent: 38 }), null);
     assert.equal(job.where({ where: "Downloads", about: "3 files selected" }), "Downloads, 3 files selected");

@@ -19,6 +19,7 @@ Bubble {
     property bool pending: false
     property string question: ""
     property string leftLine: ""
+    property bool leftWarn: false
     property bool rtl: false
     property bool ring: false
     property real maxHeight: 100000
@@ -576,7 +577,7 @@ Bubble {
             horizontalAlignment: Text.AlignLeft
             text: root.leftLine
             px: 11
-            color: Lithic.fg3
+            color: root.leftWarn ? Lithic.amber : Lithic.fg3
         }
     }
     // the model menu unfolds from the foot, where its button is

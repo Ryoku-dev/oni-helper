@@ -32,6 +32,7 @@ Bubble {
     // the app being asked; null for a question about the screen
     property var ask: null
     property string leftLine: ""
+    property bool leftWarn: false
     property bool rtl: false
     readonly property string why: root.ask && root.ask.why || ""
     readonly property string whereLine: Job.where(root.ask)
@@ -321,7 +322,7 @@ Bubble {
                 width: Math.min(implicitWidth, parent.width - Math.round(84 * root.s) - modelChip.width)
                 text: root.leftLine
                 px: 11
-                color: Lithic.fg2
+                color: root.leftWarn ? Lithic.amber : Lithic.fg2
             }
             Row {
                 visible: !root.onboarding

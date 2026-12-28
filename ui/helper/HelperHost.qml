@@ -1208,9 +1208,33 @@ PanelWindow {
     // where the note shows, taken when it opens: by the open surface, so a
     // choice made there is read there, and still while that surface goes
     property var noteAt: null
+    readonly property var allowance: Job.left(win.helper.status, win.writing)
+    readonly property bool lastAsk: !!win.allowance && !!win.allowance.of && (win.allowance.asks === 1 || win.allowance.asks === 0 && win.writing)
     readonly property string leftLine: {
-        const left = Job.left(win.helper.status);
-        return !left ? "" : left.of ? I18n.tr("%1 of %2 free asks left this month").arg(left.asks).arg(left.of) : I18n.tr("Ember, %1% left this month").arg(left.percent);
+        const left = win.allowance;
+        if (!left) return "";
+        if (!left.of) return I18n.tr("Ember, %1% left this month").arg(left.percent);
+        if (win.writing && left.asks === 0) return I18n.tr("Your last free ask is used. This one goes as far as it reaches.");
+        return left.asks === 1 ? I18n.tr("Your last free ask") : I18n.tr("%1 of %2 free asks left").arg(left.asks).arg(left.of);
+    }
+    // Ember cannot take a question because no free ask is left: said here, with the time
+    readonly property string freeGone: {
+        const status = win.helper.status;
+        if (status.ready !== false || !status.asks || status.asks.left !== 0) return "";
+        const at = win.askTime(status.asks.nextAt);
+        return at ? I18n.tr("You have no free asks left. The next one comes back %1. Get Ryoku Ember, or choose another model.").arg(at)
+            : I18n.tr("You have no free asks left. Get Ryoku Ember, or choose another model.");
+    }
+    // "today at 19:00", "tomorrow at 01:00" or "on 30 December at 01:00"; "" when not known
+    function askTime(ms) {
+        const then = new Date(Number(ms) || 0), now = new Date();
+        if (!(then > now)) return "";
+        const tomorrow = new Date();
+        tomorrow.setDate(now.getDate() + 1);
+        const time = Qt.formatTime(then, "HH:mm");
+        if (then.toDateString() === now.toDateString()) return I18n.tr("today at %1").arg(time);
+        if (then.toDateString() === tomorrow.toDateString()) return I18n.tr("tomorrow at %1").arg(time);
+        return I18n.tr("on %1 at %2").arg(then.toLocaleDateString(Qt.locale(I18n.lang), "d MMMM")).arg(time);
     }
     // the window that opens or grows while a note stands would come to lie under it
     onStageBoxChanged: {
@@ -1240,7 +1264,7 @@ PanelWindow {
             voice: String(win.helper.speak.voice || "")
             context: win.contextChips
             harness: String(win.helper.frame.harness || "")
-            setup: win.helper.status.ready === false && (win.pressed || !win.standIn) ? String(win.helper.status.why || win.modelName) : ""
+            setup: win.helper.status.ready === false && (win.pressed || !win.standIn) ? String(win.freeGone || win.helper.status.why || win.modelName) : ""
             fix: String(win.helper.status.fixAction || "")
             modelName: win.modelName
             oniModel: !!win.helper.modelNow.oni
@@ -1248,6 +1272,7 @@ PanelWindow {
             modelOpen: win.menu === "model" && win.menuOwner === "composer"
             ask: win.job
             leftLine: win.leftLine
+            leftWarn: win.lastAsk
             rtl: !!win.job && I18n.rtl
             Component.onCompleted: {
                 const d = win.helper.drafts[win.draftKey];
@@ -1374,6 +1399,7 @@ PanelWindow {
             question: win.pending && win.pendingTurn && win.pendingTurn.prompt ? win.pendingTurn.prompt
                 : String(win.helper.page && (win.helper.page.prompt || win.helper.page.title) || win.pendingTitle)
             leftLine: win.leftLine
+            leftWarn: win.lastAsk
             rtl: I18n.rtl
             ring: win.ring
             away: win.keysLent

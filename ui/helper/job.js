@@ -39,10 +39,11 @@ function where(ask) {
     return [ask.where, ask.about].filter(Boolean).join(", ");
 }
 
-// What is left of this month's Ember: { percent } with the plan, { asks, of }
-// without it, null when not known.
-function left(status) {
-    if (!status || status.ready === false) return null;
+// What is left of Ember: { percent } of this month with the plan, { asks, of }
+// free asks without it, null when not known. An answer still being written
+// keeps its count after the last one is taken.
+function left(status, writing) {
+    if (!status || status.ready === false && !(writing && status.asks)) return null;
     if (status.asks) return { asks: status.asks.left, of: status.asks.limit };
     var used = status.usedPercent;
     return typeof used === "number" && used >= 0 && used <= 100 ? { percent: Math.floor(100 - used) } : null;

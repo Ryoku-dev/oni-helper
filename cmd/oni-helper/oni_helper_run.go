@@ -40,9 +40,11 @@ type oniHelperRunEvent struct {
 	Provider     string `json:"provider"`
 	ModelName    string `json:"modelName"`
 	ProviderName string `json:"providerName"`
-	Tokens       int    `json:"tokens"`
-	Error        string `json:"error"`
-	Code         string `json:"code"`
+	// Asks is what is left of the free asks, in a "credits" event
+	Asks   *wire.HelperAsks `json:"asks"`
+	Tokens int              `json:"tokens"`
+	Error  string           `json:"error"`
+	Code   string           `json:"code"`
 
 	Plan *wire.HelperPlan `json:"plan"`
 	Show *wire.HelperShow `json:"show"`
@@ -512,6 +514,10 @@ func (h *oniHelper) applyEvent(gen uint64, event oniHelperRunEvent) bool {
 		}
 	case "tool":
 		page.Steps++
+	case "credits":
+		if event.Asks != nil {
+			h.frame.Status.Asks, h.frame.Status.UsedPercent = event.Asks, nil
+		}
 	case "plan":
 		if event.Plan != nil && page.app != nil {
 			page.Plan = &oniPagePlan{HelperPlan: *event.Plan, State: "waiting"}

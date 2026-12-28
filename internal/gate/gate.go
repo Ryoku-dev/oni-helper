@@ -29,6 +29,10 @@ type Completion struct {
 	Step func(wire.HelperStep)
 	// From hears which model really answers, once Ryoni knows.
 	From func(name, provider string)
+	// Ask is this question's id: a Retry carries the same one. Asks hears what is
+	// left of the free asks while the answer is written.
+	Ask  string
+	Asks func(wire.HelperAsks)
 }
 
 type CompletionResult struct {

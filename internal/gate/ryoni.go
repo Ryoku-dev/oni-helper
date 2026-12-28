@@ -105,7 +105,7 @@ func Ryoni(t Target) *Gate {
 
 const (
 	noAccount = "Sign in to use Ember"
-	noPlan    = "Ember needs a Ryoku Ember plan"
+	noPlan    = "This needs a Ryoku Ember plan."
 	noCountry = "Ember isn’t available in your country yet."
 	noAnswer  = "Could not check Ryoku Ember. Try again."
 )
@@ -161,9 +161,9 @@ func (g *Gate) EmberUsage(ctx context.Context) (why, action string, left wire.He
 			if a := usage.Asks; a != nil && a.Left == 0 && a.Limit > 0 {
 				left.Asks = a
 			}
-			return "You have no free asks left. Get Ryoku Ember, or choose another model.", "ember-plan", left
+			return "You have no free asks left.", "ember-plan", left
 		case "free_asks_paused":
-			return "Free asks are used up for everyone right now. Choose another model.", "", left
+			return "Free asks are used up for everyone right now.", "", left
 		case "unsupported_country":
 			return noCountry, "", left
 		case "account_on_hold":

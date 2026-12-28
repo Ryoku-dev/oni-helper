@@ -248,6 +248,7 @@ ShellRoot {
                 for (const [code, first] of [["ember-signin", "signin"], ["free_asks_used", "model"], ["entitlement", "model"], ["offline", "retry"]]) {
                     test.page({ state: "error", error: "Refused.", code: code });
                     test.check(job.cursor === first && test.seen(root, "Retry") === (first !== "model"), code + " leads with " + job.cursor);
+                    test.check(test.seen(root, "Refused.") === (code === "offline"), code + " is not said in the window's own words");
                 }
                 test.page({ state: "error", error: "Update Ryofiles to ask it for things.", code: "app-old" });
                 break;

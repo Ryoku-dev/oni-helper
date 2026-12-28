@@ -337,7 +337,7 @@ func TestAReadyModelThatFailedKeepsTheNextWords(t *testing.T) {
 				fake.set(t, "mode", "fail")
 				call("followup", `{"prompt":"bigger still"}`)
 				oniHelperWaitFrame(t, h, "the failure, then the state read again", func(f oniHelperFrame) bool {
-					return askPage(f).State == "error" && (after == "no plan" || f.Status.Why != "Ember needs a Ryoku Ember plan")
+					return askPage(f).State == "error" && (after == "no plan" || f.Status.Why != "This needs a Ryoku Ember plan.")
 				})
 				h.refreshStatus(h.epoch, h.runGen)
 				if m := oniHelperTopicFrame(t, h).Status.Instead; m == nil || m.Name != "Ryoni Auto" {

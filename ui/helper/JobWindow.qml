@@ -35,7 +35,9 @@ Bubble {
     readonly property bool needsApp: root.stage === "error" && (root.code === "app-old" || root.code === "no-ryoni")
     readonly property bool needsSignIn: root.stage === "error" && root.code === "ember-signin"
     // asking again gives the same answer
-    readonly property bool needsPlan: root.stage === "error" && (root.code === "free_asks_used" || root.code === "entitlement")
+    readonly property bool needsPlan: root.stage === "error" && ["free_asks_used", "free_asks_paused", "entitlement"].includes(root.code)
+    // why Ember took no question, in the window's own words
+    property string refusal: ""
     readonly property bool finished: root.stage === "done" || root.stage === "failed" || root.stage === "undone"
     readonly property bool follows: root.finished || root.stage === "answer"
     readonly property bool canUndo: root.finished && !!(root.page && root.page.undo)
@@ -365,6 +367,7 @@ Bubble {
                 id: said
                 readonly property string line: root.finished ? String(root.page.said || "")
                     : root.stage === "stopped" ? I18n.tr("Stopped. Nothing was changed.")
+                    : root.refusal ? root.refusal + "\n" + I18n.tr("Nothing was changed.")
                     : root.stage === "error" ? String(root.page.error || "") || I18n.tr("No answer came back. Try other words, or another model.")
                     : root.stage === "answer" && root.words.trim() === "" && root.shownItems.length === 0
                         ? I18n.tr("No answer came back. Try other words, or another model.") : ""

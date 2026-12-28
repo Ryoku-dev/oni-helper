@@ -80,3 +80,13 @@ test("the arrows reach Read aloud, Copy and Keep; only the foot chip waits for T
     assert.equal(Keys.step(withFoot, "@keep", 1, false), "@read");
     assert.equal(Keys.step(withFoot, "@keep", 1, true), "@chip");
 });
+
+test("the Enter that opened the bubble does not send the question it brought", () => {
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, 'Composer.qml'), 'utf8');
+    const sends = (ago, isAutoRepeat = false) =>
+        new Function('root', 'event', source.match(/function sends\(event\) \{(.*)\}/)[1])({ filledAt: Date.now() - ago }, { isAutoRepeat });
+    assert.equal(sends(250), false);
+    assert.equal(sends(5000, true), false);
+    assert.equal(sends(5000), true);
+    assert.match(source, /if \(root\.sends\(event\)\) root\.submit\(\);/);
+});

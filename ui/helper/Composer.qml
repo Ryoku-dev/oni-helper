@@ -68,6 +68,8 @@ Bubble {
 
     // space between the sends line's text and the card's bottom edge
     readonly property real sendsGap: root.height - (sendsText.y + sendsText.contentHeight)
+    // signed out, signing in is the way on; else another model
+    readonly property bool signIn: root.ember && !root.why && root.fix === "ember-sign-in"
     readonly property bool onboarding: root.setup !== "" || root.why !== ""
     readonly property string sendsLine: Payload.sends({
         quote: root.quote, browser: root.browserQuote, context: root.context, voice: root.voice
@@ -119,14 +121,14 @@ Bubble {
     }
     // the model chip's place in the card, for the menu to unfold from
     function chipRect() {
-        const it = root.onboarding ? setupMain : modelChip;
+        const it = !root.onboarding ? modelChip : root.signIn || !root.ember ? setupAlt : setupMain;
         const p = it.mapToItem(root, 0, 0);
         return Qt.rect(p.x, p.y, it.width, it.height);
     }
     function activate(key) {
         if (key === "@chip" && root.why) root.apps();
-        else if (key === "@chip" && root.onboarding) { if (root.ember) root.model(); else root.settings(); }
-        else if (key === "@alt") { if (root.ember) root.account(); else root.model(); }
+        else if (key === "@chip" && root.onboarding) { if (root.signIn) root.account(); else if (root.ember) root.model(); else root.settings(); }
+        else if (key === "@alt") { if (root.ember && !root.signIn) root.account(); else root.model(); }
         else if (key === "@chip") root.model();
         else if (key === "@close") root.discard();
         else if (key === "@quote") quoteBlock.toggled();
@@ -423,16 +425,17 @@ Bubble {
                 // Ember not ready: another model is the way on, its account the fix
                 Chip {
                     id: setupMain
-                    text: root.why ? I18n.tr("Open Ryoku Apps") : root.ember ? I18n.tr("Choose another model") : I18n.tr("Open Oni Helper settings")
+                    text: root.why ? I18n.tr("Open Ryoku Apps") : root.signIn ? I18n.tr("Sign in") : root.ember ? I18n.tr("Choose another model") : I18n.tr("Open Oni Helper settings")
                     tier: "accent"
-                    trailing: !root.why && root.ember ? "expand_more" : "arrow_outward"
+                    trailing: !root.why && root.ember && !root.signIn ? "expand_more" : "arrow_outward"
                     lit: root.ring && root.cursor === "@chip"
                     focusShown: lit
                     onClicked: root.activate("@chip")
                 }
                 Chip {
+                    id: setupAlt
                     visible: !root.why
-                    text: !root.ember ? I18n.tr("Choose another model") : root.fix === "ember-plan" ? I18n.tr("See plans") : I18n.tr("Open Ryoku Account")
+                    text: !root.ember || root.signIn ? I18n.tr("Choose another model") : root.fix === "ember-plan" ? I18n.tr("See plans") : I18n.tr("Open Ryoku Account")
                     lit: root.ring && root.cursor === "@alt"
                     focusShown: lit
                     onClicked: root.activate("@alt")

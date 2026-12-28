@@ -46,15 +46,15 @@ esac
 	e := setup(t, "", "")
 	for _, c := range []struct{ ember, account, why string }{
 		{`{"connected":false}`, `{"state":"signed_out"}`, "Sign in to use Ember"},
-		{`{"connected":false}`, `{"state":"signed_in","ember":{"entitlement":false}}`, "Ember needs a Ryoku Ember plan"},
+		{`{"connected":false}`, `{"state":"signed_in","ember":{"entitlement":false}}`, "This needs a Ryoku Ember plan."},
 		{`{"connected":true,"active":true}`, `{}`, ""},
 		{`{}`, `{"state":"unavailable"}`, "Could not check Ryoku Ember. Try again."},
 		{`{"connected":true,"active":false,"reason":"unsupported_country"}`, `{"state":"signed_in","ember":{"entitlement":true}}`, "Ember isn’t available in your country yet."},
 		{`{"connected":true,"active":false,"reason":"account_on_hold"}`, `{"state":"signed_in","ember":{"entitlement":true}}`, "This account is on hold. Write to contact@ryoku.dev."},
 		{`{"connected":true,"active":false,"reason":"consent_required"}`, `{"state":"signed_in","ember":{"entitlement":true}}`, "Accept the current Account terms to use Ember"},
-		{`{"connected":true,"active":true,"reason":"free_asks_used","asks":{"limit":20,"left":0}}`, `{}`, "You have no free asks left. Get Ryoku Ember, or choose another model."},
-		{`{"connected":true,"active":true,"reason":"free_asks_paused","asks":{"limit":20,"left":9}}`, `{}`, "Free asks are used up for everyone right now. Choose another model."},
-		{`{"connected":true,"active":false,"reason":"not_entitled"}`, `{}`, "Ember needs a Ryoku Ember plan"},
+		{`{"connected":true,"active":true,"reason":"free_asks_used","asks":{"limit":20,"left":0}}`, `{}`, "You have no free asks left."},
+		{`{"connected":true,"active":true,"reason":"free_asks_paused","asks":{"limit":20,"left":9}}`, `{}`, "Free asks are used up for everyone right now."},
+		{`{"connected":true,"active":false,"reason":"not_entitled"}`, `{}`, "This needs a Ryoku Ember plan."},
 	} {
 		t.Setenv("EMBER", c.ember)
 		t.Setenv("ACCOUNT", c.account)

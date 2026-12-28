@@ -1221,17 +1221,29 @@ PanelWindow {
     readonly property string freeGone: {
         const status = win.helper.status;
         if (status.ready !== false || !status.asks || status.asks.left !== 0) return "";
-        const at = win.askTime(status.asks.nextAt);
-        return at ? I18n.tr("You have no free asks left. The next one comes back %1. Get Ryoku Ember, or choose another model.").arg(at)
-            : I18n.tr("You have no free asks left. Get Ryoku Ember, or choose another model.");
+        return win.refusal("free_asks_used");
     }
-    // "today at 19:00", "tomorrow at 01:00" or "on 30 December at 01:00"; "" when not known
+    // why Ember took no question, in the person's own language and clock; "" when it is something else
+    function refusal(code) {
+        switch (code) {
+        case "ember-signin": return I18n.tr("Sign in to use Ember");
+        case "entitlement": return I18n.tr("This needs a Ryoku Ember plan.");
+        case "free_asks_paused": return I18n.tr("Free asks are used up for everyone right now.");
+        case "free_asks_used": {
+            const asks = win.helper.status.asks, at = asks && asks.left === 0 ? win.askTime(asks.nextAt) : "";
+            return at ? I18n.tr("You have no free asks left. The next one comes back %1.").arg(at)
+                : I18n.tr("You have no free asks left.");
+        }
+        }
+        return "";
+    }
+    // "today at 7:00 PM", "tomorrow at 01:00" or "on 30 December at 01:00"; "" when not known
     function askTime(ms) {
         const then = new Date(Number(ms) || 0), now = new Date();
         if (!(then > now)) return "";
         const tomorrow = new Date();
         tomorrow.setDate(now.getDate() + 1);
-        const time = Qt.formatTime(then, "HH:mm");
+        const time = TimeFormat.format(then);
         if (then.toDateString() === now.toDateString()) return I18n.tr("today at %1").arg(time);
         if (then.toDateString() === tomorrow.toDateString()) return I18n.tr("tomorrow at %1").arg(time);
         return I18n.tr("on %1 at %2").arg(then.toLocaleDateString(Qt.locale(I18n.lang), "d MMMM")).arg(time);
@@ -1264,7 +1276,7 @@ PanelWindow {
             voice: String(win.helper.speak.voice || "")
             context: win.contextChips
             harness: String(win.helper.frame.harness || "")
-            setup: win.helper.status.ready === false && (win.pressed || !win.standIn) ? String(win.freeGone || win.helper.status.why || win.modelName) : ""
+            setup: win.helper.status.ready === false && (win.pressed || !win.standIn) ? win.freeGone || I18n.tr(String(win.helper.status.why || "")) || win.modelName : ""
             fix: String(win.helper.status.fixAction || "")
             modelName: win.modelName
             oniModel: !!win.helper.modelNow.oni
@@ -1438,6 +1450,7 @@ PanelWindow {
                 win.helper.call("regenerate", {}, win.settleCall);
             }
             onModel: win.openMenu("model", "window")
+            refusal: jobView.stage === "error" ? win.refusal(jobView.code) : ""
             onApps: win.openApps()
             onAccount: action => win.openAccount(action)
             onDragBy: (dx, dy) => {

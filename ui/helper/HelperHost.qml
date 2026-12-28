@@ -1272,6 +1272,7 @@ PanelWindow {
             modelOpen: win.menu === "model" && win.menuOwner === "composer"
             ask: win.job
             leftLine: win.leftLine
+            freeLine: win.allowance && win.allowance.of ? win.leftLine : ""
             leftWarn: win.lastAsk
             rtl: !!win.job && I18n.rtl
             Component.onCompleted: {

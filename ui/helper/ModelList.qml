@@ -212,7 +212,7 @@ Bubble {
                             required property var modelData
                             readonly property bool cur: r.modelData.id === root.cursor
                             // the row under the cursor spells out what its badges say
-                            readonly property string sub: [String(r.modelData.provider || ""), String(r.modelData.note || ""),
+                            readonly property string sub: [String(r.modelData.provider || ""), r.modelData.note ? I18n.tr(r.modelData.note) : "",
                                 r.cur && r.modelData.vision ? I18n.tr("reads pictures") : "",
                                 r.cur && r.modelData.tools ? I18n.tr("uses tools") : "",
                                 r.cur && r.modelData.local ? I18n.tr("on this computer") : ""].filter(t => t !== "" && t !== String(r.modelData.name)).join(" · ")

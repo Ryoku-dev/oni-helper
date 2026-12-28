@@ -19,6 +19,7 @@ Bubble {
     property bool pending: false
     property string question: ""
     property string leftLine: ""
+    property bool leftWarn: false
     property bool rtl: false
     property bool ring: false
     property real maxHeight: 100000
@@ -32,6 +33,9 @@ Bubble {
     readonly property string words: !root.pending && root.page ? String(root.page.text || "") : ""
     readonly property string code: root.page ? String(root.page.code || "") : ""
     readonly property bool needsApp: root.stage === "error" && (root.code === "app-old" || root.code === "no-ryoni")
+    readonly property bool needsSignIn: root.stage === "error" && root.code === "ember-signin"
+    // asking again gives the same answer
+    readonly property bool needsPlan: root.stage === "error" && (root.code === "free_asks_used" || root.code === "entitlement")
     readonly property bool finished: root.stage === "done" || root.stage === "failed" || root.stage === "undone"
     readonly property bool follows: root.finished || root.stage === "answer"
     readonly property bool canUndo: root.finished && !!(root.page && root.page.undo)
@@ -51,6 +55,7 @@ Bubble {
     signal retry()
     signal model()
     signal apps()
+    signal account(string action)
     signal dragBy(real dx, real dy)
     signal dragDone()
 
@@ -68,7 +73,8 @@ Bubble {
         let out = [];
         if (root.stage === "plan") out = ["yes", "no"];
         else if (root.stage === "looking" || root.stage === "working") out = ["stop"];
-        else if (root.stage === "error") out = root.needsApp ? ["apps", "retry", "model"] : ["retry", "model"];
+        else if (root.stage === "error") out = root.needsPlan ? ["model", "plans"]
+            : root.needsApp ? ["apps", "retry", "model"] : root.needsSignIn ? ["signin", "retry", "model"] : ["retry", "model"];
         else if (root.stage === "stopped") out = ["retry"];
         else {
             out = root.shownItems.map((_, i) => "show:" + i);
@@ -100,7 +106,8 @@ Bubble {
     }
 
     // a new stage puts the keyboard where the next press belongs
-    readonly property string stageKey: root.stage + (root.plan ? root.plan.id : "")
+    // (home too: an error's kind may be known a moment after the error)
+    readonly property string stageKey: root.stage + (root.plan ? root.plan.id : "") + root.home
     function arrive() {
         if (root.stage === "plan") {
             flick.contentY = 0;
@@ -145,6 +152,8 @@ Bubble {
         case "stop": root.stop(); break;
         case "undo": root.undo(root.plan.id); break;
         case "apps": root.apps(); break;
+        case "signin": root.account("ember-sign-in"); break;
+        case "plans": root.account("ember-plan"); break;
         case "retry": root.retry(); break;
         case "model": root.model(); break;
         case "close": root.close(); break;
@@ -542,10 +551,19 @@ Bubble {
                 onClicked: root.apps()
             }
             Chip {
-                visible: root.stage === "error" || root.stage === "stopped"
+                visible: root.needsSignIn
+                text: I18n.tr("Sign in")
+                trailing: "arrow_outward"
+                tier: "accent"
+                lit: root.lit("signin")
+                focusShown: lit
+                onClicked: root.activate("signin")
+            }
+            Chip {
+                visible: root.stage === "error" && !root.needsPlan || root.stage === "stopped"
                 text: I18n.tr("Retry")
                 glyph: "refresh"
-                tier: root.needsApp ? "quiet" : "accent"
+                tier: root.needsApp || root.needsSignIn ? "quiet" : "accent"
                 lit: root.lit("retry")
                 focusShown: lit
                 onClicked: root.retry()
@@ -554,9 +572,18 @@ Bubble {
                 visible: root.stage === "error"
                 text: I18n.tr("Choose another model")
                 trailing: "expand_more"
+                tier: root.needsPlan ? "accent" : "quiet"
                 lit: root.lit("model")
                 focusShown: lit
                 onClicked: root.model()
+            }
+            Chip {
+                visible: root.needsPlan
+                text: I18n.tr("See plans")
+                trailing: "arrow_outward"
+                lit: root.lit("plans")
+                focusShown: lit
+                onClicked: root.activate("plans")
             }
         }
         FollowUp {
@@ -576,7 +603,7 @@ Bubble {
             horizontalAlignment: Text.AlignLeft
             text: root.leftLine
             px: 11
-            color: Lithic.fg3
+            color: root.leftWarn ? Lithic.amber : Lithic.fg3
         }
     }
     // the model menu unfolds from the foot, where its button is

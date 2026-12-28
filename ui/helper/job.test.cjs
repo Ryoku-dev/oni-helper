@@ -33,8 +33,14 @@ test("a plan reads as one sentence, without rows when the app draws them", () =>
 test("the allowance left is shown only when known and Ember can answer", () => {
     assert.equal(job.left({ ready: true, usedPercent: 38 }).percent, 62);
     assert.equal(job.left({ ready: true, usedPercent: 93.1 }).percent, 6);
+    // under one percent still answers, so it does not read as nothing left
+    assert.equal(job.left({ ready: true, usedPercent: 99.4 }).percent, 1);
+    assert.equal(job.left({ ready: true, usedPercent: 100 }).percent, 0);
     assert.equal(job.left({ ready: true, usedPercent: 0 }).percent, 100);
     assert.deepEqual(job.left({ ready: true, asks: { limit: 20, left: 0 } }), { asks: 0, of: 20 });
+    // the last ask was just taken: the answer still running keeps saying so
+    assert.deepEqual(job.left({ ready: false, asks: { limit: 10, left: 0 } }, true), { asks: 0, of: 10 });
+    assert.equal(job.left({ ready: false, asks: { limit: 10, left: 0 } }), null);
     assert.equal(job.left({ ready: true }), null);
     assert.equal(job.left({ ready: false, usedPercent: 38 }), null);
     assert.equal(job.where({ where: "Downloads", about: "3 files selected" }), "Downloads, 3 files selected");

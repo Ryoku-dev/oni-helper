@@ -3,9 +3,11 @@ package helper
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -784,5 +786,53 @@ func TestSavedActionEditsInPlace(t *testing.T) {
 	}
 	if _, err := f.s.SaveAction(wire.HelperActionSaveArgs{ID: wire.HelperActionExplain, Title: "x", Prompt: "y"}); wire.CodeOf(err) != wire.CodeInvalid {
 		t.Fatalf("saving over a built-in: %v", err)
+	}
+}
+
+// askGate fails while err is set and keeps the id each question was asked under.
+type askGate struct {
+	stubGate
+	mu   sync.Mutex
+	asks []string
+	err  error
+}
+
+func (g *askGate) Complete(_ context.Context, c gate.Completion, _ func(string)) (gate.CompletionResult, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.asks = append(g.asks, c.Ask)
+	c.Asks(wire.HelperAsks{Limit: 10, Left: 0})
+	return gate.CompletionResult{Text: "ok"}, g.err
+}
+
+func TestARetryKeepsItsAskId(t *testing.T) {
+	g := &askGate{stubGate: stubGate{status: wire.GateStatus{On: true}}, err: errors.New("lost the connection")}
+	f := newService(t, g, nil)
+	thread := ""
+	for _, args := range []wire.HelperRunArgs{
+		{Prompt: "one"},
+		{Regenerate: true}, // Retry after a failure
+		{Regenerate: true}, // and again, this time it answers
+		{Regenerate: true}, // a finished one asked again
+		{Prompt: "two"},
+		{Prompt: "two, edited", Edit: true},
+	} {
+		args.Thread = thread
+		started, done, err := f.s.Run(args, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-done
+		thread = started.Thread
+		g.mu.Lock()
+		if len(g.asks) == 2 {
+			g.err = nil
+		}
+		g.mu.Unlock()
+	}
+	a := g.asks
+	if !regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).MatchString(a[0]) ||
+		a[1] != a[0] || a[2] != a[0] || a[3] == a[0] || a[4] == a[3] || a[5] == a[4] {
+		t.Fatalf("ask ids %v", a)
 	}
 }

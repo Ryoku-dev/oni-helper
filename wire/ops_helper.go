@@ -61,6 +61,8 @@ type HelperLeft struct {
 type HelperAsks struct {
 	Limit int `json:"limit"`
 	Left  int `json:"left"`
+	// NextAt is when one comes back, in milliseconds; 0 when none is missing or no one said.
+	NextAt int64 `json:"nextAt,omitempty"`
 }
 
 // HelperBrowser is one browser the extension can be added to.
@@ -237,8 +239,10 @@ const (
 	HelperEventError    = "error"
 	HelperEventApproval = "approval"
 	HelperEventTool     = "tool"
-	HelperEventPlan     = "plan"
-	HelperEventShow     = "show"
+	// HelperEventCredits tells Asks, while the answer is written.
+	HelperEventCredits = "credits"
+	HelperEventPlan    = "plan"
+	HelperEventShow    = "show"
 )
 
 // HelperEvent is one step of a run on TopicHelper. Delta carries the next
@@ -263,6 +267,8 @@ type HelperEvent struct {
 	// Plan and Show come with the events of those kinds.
 	Plan *HelperPlan `json:"plan,omitempty"`
 	Show *HelperShow `json:"show,omitempty"`
+	// Asks comes with a "credits" event: what is left of the free asks, told while the answer is written.
+	Asks *HelperAsks `json:"asks,omitempty"`
 }
 
 // HelperContinueResult is the Ryoni chat the thread went on in.

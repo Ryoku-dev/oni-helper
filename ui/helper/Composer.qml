@@ -32,6 +32,8 @@ Bubble {
     // the app being asked; null for a question about the screen
     property var ask: null
     property string leftLine: ""
+    property string freeLine: ""
+    property bool leftWarn: false
     property bool rtl: false
     readonly property string why: root.ask && root.ask.why || ""
     readonly property string whereLine: Job.where(root.ask)
@@ -302,15 +304,16 @@ Bubble {
             }
             }
         }
-        // where the person is and what is selected: what the app will be told
+        // where the person is and what is selected: what the app will be told.
+        // A plain question has its chips below, so its free asks stand here
         Text2 {
-            visible: !!root.ask && !root.onboarding && root.whereLine !== ""
+            visible: !root.onboarding && text !== ""
             x: root.side(Math.round(62 * root.s), width, parent.width)
             width: parent.width - Math.round(78 * root.s)
             horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft
-            text: root.whereLine
+            text: root.ask ? root.whereLine : root.freeLine
             px: 12
-            color: Lithic.fg2
+            color: !root.ask && root.leftWarn ? Lithic.amber : Lithic.fg2
             wrapMode: Text.Wrap
             maximumLineCount: 2
         }
@@ -326,7 +329,7 @@ Bubble {
                 width: Math.min(implicitWidth, parent.width - Math.round(84 * root.s) - modelChip.width)
                 text: root.leftLine
                 px: 11
-                color: Lithic.fg2
+                color: root.leftWarn ? Lithic.amber : Lithic.fg2
             }
             Row {
                 visible: !root.onboarding

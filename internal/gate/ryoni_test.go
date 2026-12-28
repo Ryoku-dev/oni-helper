@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"ryoku/oni/internal/llm"
+	"ryoku/oni/wire"
 )
 
 func TestRyoniHarnessRoute(t *testing.T) {
@@ -64,5 +66,35 @@ esac
 			(!strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "settings")) {
 			t.Fatalf("%s said %q", mode, err)
 		}
+	}
+}
+
+// The question's id goes to Ryoni, and the free asks left come back while it works.
+func TestRyoniCredits(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/usr/bin")
+	t.Setenv("FIXTURE", dir)
+	script := `#!/bin/sh
+cat > "$FIXTURE/in"
+printf '%s\n' '{"credits":{"limit":10,"left":1,"nextAt":1798502400000,"cost":1}}' '{"delta":"Hi"}' '{"credits":{"limit":10,"left":11}}' '{"credits":{"limit":10,"left":0,"nextAt":null}}' '{"done":true}'
+`
+	if err := os.WriteFile(filepath.Join(dir, "ryoku-ryoni-engine"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var got []wire.HelperAsks
+	c := Completion{Messages: []llm.Message{{Role: llm.RoleUser, Content: "q"}}, Ask: "0b9f6c1e-3d1a-4c55-9a0f-2f6f3a1b7c20",
+		Asks: func(a wire.HelperAsks) { got = append(got, a) }}
+	out, err := Ryoni(Ember).Complete(t.Context(), c, func(string) {})
+	want := []wire.HelperAsks{{Limit: 10, Left: 1, NextAt: 1798502400000}, {Limit: 10}}
+	if err != nil || out.Text != "Hi" || !slices.Equal(got, want) {
+		t.Fatal(out, err, got)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "in"))
+	var sent struct {
+		Ask     string
+		Credits bool
+	}
+	if json.Unmarshal(raw, &sent) != nil || sent.Ask != c.Ask || !sent.Credits {
+		t.Fatalf("sent %s", raw)
 	}
 }

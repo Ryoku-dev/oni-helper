@@ -98,3 +98,17 @@ printf '%s\n' '{"credits":{"limit":10,"left":1,"nextAt":1798502400000,"cost":1}}
 		t.Fatalf("sent %s", raw)
 	}
 }
+
+// The window picks its words and its main button by this code: a lost one offers Retry, which gives the same refusal.
+func TestRyoniKeepsWhyAnAppsJobEnded(t *testing.T) {
+	for given, want := range map[string]string{
+		"free_asks_used": "free_asks_used", "free_asks_paused": "free_asks_paused", "account_on_hold": "account_on_hold",
+		"entitlement": "entitlement", "ember-signin": "ember-signin", "Not a code!": wire.CodeUnavailable, "": wire.CodeUnavailable,
+	} {
+		frame, _ := json.Marshal(map[string]string{"error": "No.", "code": given})
+		_, err := readRyoni(strings.NewReader(string(frame)+"\n"), func(string) {}, func(wire.HelperStep) {}, func(string) {}, nil)
+		if got, ok := err.(*wire.Error); !ok || got.Code != want || got.Message != "No." {
+			t.Errorf("%q became %v, want %q", given, err, want)
+		}
+	}
+}

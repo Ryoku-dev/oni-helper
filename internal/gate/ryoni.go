@@ -270,7 +270,7 @@ func (g *Gate) askRyoni(ctx context.Context, c Completion, delta func(string)) (
 	return out, nil
 }
 
-var frameCode = regexp.MustCompile(`^[a-z][a-z-]{0,31}$`)
+var frameCode = regexp.MustCompile(`^[a-z][a-z_-]{0,31}$`)
 
 // Apps lists the apps that can be asked, from Ryoni's table.
 func Apps(ctx context.Context) ([]App, error) {

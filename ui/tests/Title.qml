@@ -6,18 +6,28 @@ import Lithic
 // A multi-line question shows its first line as the window's title, not its lines run together.
 // Then the service refuses: an edited question and one about a picture keep their words, and
 // one closed before the refusal comes stays closed.
+// First of all, a follow-up sent while an answer writes waits for the end of it.
 ShellRoot {
     id: test
     OniHelper {
         id: oni
         function call(method, args, cb) {
+            if (method === "followup") test.asked.push(args.prompt);
             const refuse = () => { if (cb) cb(false, null, "The model is now Example. Ask again to use it."); };
             if (test.late) test.refuse = refuse; else refuse();
         }
     }
     property bool late: false
+    property var asked: []
+    function answer(state) {
+        oni.take({ on: true, seq: 1, surface: "window", keyboard: true, anchor: { kind: "pointer", x: 550, y: 300 },
+            selection: { mode: "read", text: "Simple sentence." }, status: { ready: true, model: "Example" }, actions: [],
+            pages: [{ turn: 0, action: "ask", prompt: "One", title: "One", state, text: "Some words.", error: state === "error" ? "Boom" : "" }] });
+    }
+    // what ends the answer, and whether the waiting question then goes
+    readonly property var ends: [["error", ""], ["edited", ""], ["stopped", ""], ["done", "Two"]]
     property var refuse: null
-    property int seq: 1
+    property int seq: 2
     function compose(selection) {
         oni.take({ on: true, seq: test.seq++, surface: "composer", keyboard: true, anchor: { kind: "pointer", x: 550, y: 300 },
             selection, status: { ready: true, model: "Example" }, actions: [], pages: [] });
@@ -51,11 +61,13 @@ ShellRoot {
         }
         return null;
     }
-    Component.onCompleted: test.show("Short answer.")
+    Component.onCompleted: test.answer("writing")
     Timer {
         id: tick
         property int step: 0
         property int wait: 0
+        property int end: 0
+        property bool ended: false
         interval: 90
         repeat: true
         running: true
@@ -109,6 +121,26 @@ ShellRoot {
                 return;
             }
             if (win.view !== "window") return;
+            if (end < test.ends.length) {
+                const box = test.find(win.contentItem, i => i.cueGap !== undefined);
+                const [how, goes] = test.ends[end];
+                if (!ended) {
+                    if (!box.writing) return;
+                    box.follow.text = "Two";
+                    box.follow.submit();
+                    test.check(test.asked.length === 0 && box.follow.text === "Two", "a follow-up did not wait for the answer");
+                    if (how === "edited") box.follow.text = "Two and";
+                    if (how === "stopped") box.stop();
+                    test.answer(how === "error" ? "error" : "done");
+                    ended = true;
+                    return;
+                }
+                test.check(test.asked.join() === goes, how + ": asked " + test.asked.join());
+                test.check(box.follow.text !== "", how + ": the typed words are lost");
+                ended = false;
+                if (++end < test.ends.length) test.answer("writing"); else { box.follow.text = ""; test.show("Short answer."); }
+                return;
+            }
             if (step === 0) {
                 test.check(test.find(win.contentItem, i => i.text === "p1 one"), "the title is not the first line");
                 test.showFailed();

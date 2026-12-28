@@ -26,6 +26,7 @@ Bubble {
     property string cursor: ""
     readonly property string stage: Job.stage(root.page, root.pending)
     readonly property var plan: !root.pending && root.page && root.page.plan || null
+    readonly property var planWords: Job.words(root.plan, I18n.tr)
     readonly property var show: !root.pending && root.page && root.page.show || null
     // the app's word about the model stands once in a bubble, not under every answer
     property bool noted: false
@@ -309,7 +310,7 @@ Bubble {
                 Text2 {
                     width: parent.width
                     horizontalAlignment: Text.AlignLeft
-                    text: root.plan ? String(root.plan.title || "") : ""
+                    text: root.planWords.title
                     px: 16
                     w: Font.DemiBold
                     color: root.stage === "plan" ? Lithic.fg : Lithic.fg2
@@ -494,7 +495,7 @@ Bubble {
                 anchors.rightMargin: Math.round(10 * root.s)
                 anchors.verticalCenter: parent.verticalCenter
                 horizontalAlignment: Text.AlignLeft
-                text: root.plan ? String(root.plan.note || "") : ""
+                text: root.planWords.note
                 px: 13
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
@@ -508,7 +509,7 @@ Bubble {
             visible: root.stage !== "answer" && (!root.finished || root.canUndo)
             Chip {
                 visible: root.stage === "plan"
-                text: root.plan ? String(root.plan.yes || "") : ""
+                text: root.planWords.yes
                 tier: "accent"
                 h: 36
                 enabled: !!root.plan && root.answered !== root.plan.id

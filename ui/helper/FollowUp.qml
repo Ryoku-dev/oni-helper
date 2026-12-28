@@ -5,11 +5,14 @@ import "look"
 
 // the field at the window's foot: the next question in the same thread, or
 // the last one edited. While an answer writes and nothing is typed, its
-// button is Stop.
+// button is Stop. A question sent meanwhile stays here and goes when the
+// answer is done; after a stop or an error it is the person's to send again.
 Shape {
     id: root
     readonly property real s: Lithic.scaleOf(root)
     property bool writing: false
+    property bool failed: false
+    property bool waiting: false
     property bool editing: false
     property string placeholder: I18n.tr("Ask a follow-up")
     property string cursor: ""            // "@send" when Send holds the keyboard
@@ -29,8 +32,16 @@ Shape {
     strokeColor: root.focused || root.editing ? Look.wellFocus : Look.wellStroke
     strokeWidth: Look.edge(strokeColor)
     function submit() {
-        if (root.hasText) root.send(field.text.trim());
+        if (root.hasText && root.writing) root.waiting = true;
+        else if (root.hasText) root.send(field.text.trim());
         else if (root.stops) root.stop();
+    }
+    // later, because a sent question makes the window write again
+    onWritingChanged: if (!root.writing) Qt.callLater(root.sendWaiting)
+    function sendWaiting() {
+        if (!root.waiting || root.writing) return;
+        root.waiting = false;
+        if (!root.failed) root.submit();
     }
     Symbol {
         id: lead
@@ -59,6 +70,7 @@ Shape {
         Accessible.role: Accessible.EditableText
         Accessible.name: hint.text
         onAccepted: root.submit()
+        onTextChanged: root.waiting = false
         Keys.onEscapePressed: event => {
             if (root.editing) root.cancelEdit();
             else event.accepted = false;
@@ -101,9 +113,9 @@ Shape {
         }
         IconButton {
             box: 32
-            glyph: root.stops ? "stop" : root.editing ? "check" : "arrow_upward"
+            glyph: root.stops ? "stop" : root.waiting ? "schedule" : root.editing ? "check" : "arrow_upward"
             glyphSize: 17
-            label: root.stops ? I18n.tr("Stop the answer") : root.editing ? I18n.tr("Send the edited question") : I18n.tr("Send")
+            label: root.stops ? I18n.tr("Stop the answer") : root.waiting ? I18n.tr("Waiting") : root.editing ? I18n.tr("Send the edited question") : I18n.tr("Send")
             tier: root.hasText ? "accent" : root.stops ? "tonal" : "quiet"
             chosen: root.stops
             enabled: root.hasText || root.stops

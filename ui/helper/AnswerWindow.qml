@@ -50,6 +50,7 @@ Bubble {
     signal settings()
     signal pinToggle()
     signal stop()
+    onStop: followUp.waiting = false
     signal regenerate()
     signal regenerateMenu()
     signal languageMenu()
@@ -612,6 +613,7 @@ Bubble {
                 placeholder: root.modelPicked ? I18n.tr("Ask %1").arg(root.modelName) : I18n.tr("Ask a follow-up")
                 width: parent.width
                 writing: root.writing
+                failed: root.phase !== "done"
                 editing: root.editing
                 ring: root.ring
                 cursor: root.cursor

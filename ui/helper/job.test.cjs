@@ -30,6 +30,16 @@ test("a plan reads as one sentence, without rows when the app draws them", () =>
     assert.equal(job.more({ rows: [], total: 0 }), 0);
 });
 
+test("a plan's fixed words are translated, its yes only together with its title", () => {
+    const known = { "Look inside?": "Hineinsehen?", Allow: "Erlauben", "Read here.": "Hier gelesen." };
+    const de = text => known[text] || text;
+    const plan = { title: "Look inside?", yes: "Allow", note: "Read here." };
+    assert.deepEqual(job.words(plan, de), { title: "Hineinsehen?", yes: "Erlauben", note: "Hier gelesen." });
+    assert.deepEqual(job.words({ ...plan, title: "Move 3 files" }, de), { title: "Move 3 files", yes: "Allow", note: "Read here." });
+    assert.deepEqual(job.words(null, de), { title: "", yes: "", note: "" });
+    assert.equal(job.sentence({ title: "Look inside?", note: "Read here.", total: 0 }, text => de(text)), "Hineinsehen?. Hier gelesen.");
+});
+
 test("the allowance left is shown only when known and Ember can answer", () => {
     assert.equal(job.left({ ready: true, usedPercent: 38 }).percent, 62);
     assert.equal(job.left({ ready: true, usedPercent: 93.1 }).percent, 6);

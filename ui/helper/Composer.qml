@@ -145,7 +145,7 @@ Bubble {
     function key(event) {
         const k = event.key;
         if (root.onboarding && (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space)) {
-            root.activate(root.cursor === "@close" || root.cursor === "@alt" ? root.cursor : "@chip");
+            if (root.sends(event)) root.activate(root.cursor === "@close" || root.cursor === "@alt" ? root.cursor : "@chip");
             return true;
         }
         if (k === Qt.Key_Tab) { root.step(1); return true; }

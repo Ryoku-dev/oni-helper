@@ -90,3 +90,49 @@ test("the Enter that opened the bubble does not send the question it brought", (
     assert.equal(sends(5000), true);
     assert.match(source, /if \(root\.sends\(event\)\) root\.submit\(\);/);
 });
+
+// Runs functions of a QML file as they are shipped, with stand-ins for what they reach.
+function shipped(file, names, world) {
+    const vm = require('node:vm');
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, file), 'utf8');
+    const one = name => (source.match(new RegExp('^    function ' + name + '\\([^\\n]*}$', 'm')) ??
+        source.match(new RegExp('^    function ' + name + '\\([^]*?^    }', 'm')))[0];
+    return { context: vm.runInContext(names.map(one).join('\n') + '; this', vm.createContext({ Date, ...world })), source };
+}
+
+test("while Ember is not ready, only a fresh Enter presses the main button, and it does what it says", () => {
+    const press = (fix, ago, events, cursor = '@chip') => {
+        const got = [], root = { ember: true, why: '', fix, onboarding: true, cursor, filledAt: Date.now() - ago };
+        for (const name of ['account', 'model', 'settings', 'apps', 'discard']) root[name] = () => got.push(name);
+        const { context, source } = shipped('Composer.qml', ['activate', 'sends', 'key'], { root, Qt: { Key_Return: 1, Key_Enter: 2, Key_Space: 3 } });
+        root.signIn = new Function('root', 'return ' + source.match(/property bool signIn: (.*)/)[1])(root);
+        Object.assign(root, { activate: context.activate, sends: context.sends });
+        events.forEach(event => context.key(event));
+        return got;
+    };
+    const enter = { key: 1 }, held = Array(20).fill({ key: 1, isAutoRepeat: true });
+    assert.deepEqual(press('ember-sign-in', 100, held), [], 'held');
+    assert.deepEqual(press('ember-sign-in', 5000, held), [], 'held for long');
+    assert.deepEqual(press('ember-sign-in', 150, [enter]), [], 'a second tap');
+    assert.deepEqual(press('ember-sign-in', 5000, [enter]), ['account']);
+    assert.deepEqual(press('ember-sign-in', 5000, [enter], '@alt'), ['model']);
+    assert.deepEqual(press('ember-plan', 5000, [enter]), ['model']);
+    assert.deepEqual(press('ember-plan', 5000, [enter], '@alt'), ['account']);
+});
+
+test("the time the next free ask comes back names its day", () => {
+    const now = new Date(), at = days => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 1, 0).getTime();
+    class QtDate extends Date { toLocaleDateString(locale, format) { return format + this.getDate(); } } // Qt takes the format as words
+    const words = nextAt => {
+        const tr = text => ({ arg: value => tr(text.replace(/%\d/, value)), toString: () => text });
+        const win = { helper: { status: { asks: { left: 0, limit: 10, nextAt } } } };
+        const { context } = shipped('HelperHost.qml', ['askTime', 'refusal'], { win, Date: QtDate, I18n: { tr, lang: 'en' }, Qt: { locale: () => 'en-GB' }, TimeFormat: { format: () => 'TIME' } });
+        win.askTime = context.askTime;
+        return String(context.refusal('free_asks_used'));
+    };
+    const back = 'You have no free asks left. The next one comes back ';
+    assert.equal(words(at(1)), back + 'tomorrow at TIME.');
+    assert.equal(words(at(3)), back + 'on d MMMM' + new Date(at(3)).getDate() + ' at TIME.');
+    assert.equal(words(at(-1)), 'You have no free asks left.');
+    assert.equal(words(null), 'You have no free asks left.');
+});
